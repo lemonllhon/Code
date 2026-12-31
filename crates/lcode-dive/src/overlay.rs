@@ -301,7 +301,7 @@ impl OverlayState {
 
     /// 普通动作只重绘光标、轨迹和标签所在区域，避免高分辨率多屏每帧分配整张桌面。
     pub fn paint_bounds(&self, screen: (i32, i32, i32, i32), scale: f32) -> (i32, i32, i32, i32) {
-        if !self.cursor_visible || !self.boxes.is_empty() || !self.arrows.is_empty() {
+        if !self.cursor_visible || !self.arrows.is_empty() {
             return screen;
         }
         let (x, y, w, h) = screen;
@@ -315,6 +315,11 @@ impl OverlayState {
         };
         for ripple in &self.ripples {
             include(ripple.x, ripple.y);
+        }
+        // 控件点击自带高亮框。之前只要出现框就回退到整张虚拟桌面，多屏下会拖慢第一帧。
+        for target in &self.boxes {
+            include(target.x, target.y);
+            include(target.x + target.w, target.y + target.h);
         }
         for drag in &self.drags {
             include(drag.from_x, drag.from_y);
@@ -467,7 +472,6 @@ impl OverlayState {
         if self.cursor_visible {
             let cx = self.cursor_x.value - ox;
             let cy = self.cursor_y.value - oy;
-            draw_virtual_cursor(&mut pixmap, cx, cy, scale);
             if let Some(label) = &self.cursor_label {
                 draw_badge_pill(
                     &mut pixmap,
@@ -479,6 +483,7 @@ impl OverlayState {
                     scale,
                 );
             }
+            draw_virtual_cursor(&mut pixmap, cx, cy, scale);
         }
 
         OverlayFrame {
@@ -624,29 +629,43 @@ fn draw_arrow(
 }
 
 fn draw_virtual_cursor(pixmap: &mut Pixmap, x: f32, y: f32, scale: f32) {
+    // 热点必须与实际动作重合。靠近右边、下边时只翻转箭身，避免光标被桌面边缘裁掉。
+    let size = 1.3 * scale;
+    let dx = if x + 16.0 * size > pixmap.width() as f32 {
+        -size
+    } else {
+        size
+    };
+    let dy = if y + 23.0 * size > pixmap.height() as f32 {
+        -size
+    } else {
+        size
+    };
     let mut pb = PathBuilder::new();
     pb.move_to(x, y);
-    pb.line_to(x, y + 19.0 * scale);
-    pb.line_to(x + 4.8 * scale, y + 14.5 * scale);
-    pb.line_to(x + 9.2 * scale, y + 21.0 * scale);
-    pb.line_to(x + 12.2 * scale, y + 19.2 * scale);
-    pb.line_to(x + 8.0 * scale, y + 13.0 * scale);
-    pb.line_to(x + 14.0 * scale, y + 13.0 * scale);
+    pb.line_to(x, y + 19.0 * dy);
+    pb.line_to(x + 4.8 * dx, y + 14.5 * dy);
+    pb.line_to(x + 9.2 * dx, y + 21.0 * dy);
+    pb.line_to(x + 12.2 * dx, y + 19.2 * dy);
+    pb.line_to(x + 8.0 * dx, y + 13.0 * dy);
+    pb.line_to(x + 14.0 * dx, y + 13.0 * dy);
     pb.close();
     if let Some(path) = pb.finish() {
-        let mut fill = Paint::default();
-        fill.set_color(Color::from_rgba8(56, 152, 255, 250));
-        fill.anti_alias = true;
-        pixmap.fill_path(&path, &fill, FillRule::Winding, Transform::identity(), None);
-
         let mut outline = Paint::default();
-        outline.set_color(Color::from_rgba8(255, 255, 255, 245));
+        outline.set_color(Color::from_rgba8(13, 32, 66, 215));
         outline.anti_alias = true;
-        let stroke = Stroke {
-            width: 1.6 * scale,
+        let mut stroke = Stroke {
+            width: 4.0 * scale,
             line_join: LineJoin::Round,
             ..Stroke::default()
         };
+        pixmap.stroke_path(&path, &outline, &stroke, Transform::identity(), None);
+        let mut fill = Paint::default();
+        fill.set_color(Color::from_rgba8(32, 126, 255, 255));
+        fill.anti_alias = true;
+        pixmap.fill_path(&path, &fill, FillRule::Winding, Transform::identity(), None);
+        outline.set_color(Color::from_rgba8(255, 255, 255, 255));
+        stroke.width = 2.0 * scale;
         pixmap.stroke_path(&path, &outline, &stroke, Transform::identity(), None);
     }
 }
@@ -660,8 +679,14 @@ fn draw_badge_pill(
     bg: (u8, u8, u8, u8),
     scale: f32,
 ) {
-    let char_count = label.chars().count().clamp(2, 32) as f32;
-    let est_w = (char_count * 10.0 + 18.0).clamp(52.0, 260.0) * scale;
+    // 中文动作标签至少要为每个全角字留出一个字号，避免四字短标签也被 GDI 截断。
+    let font_px = 11.5;
+    let text_w: f32 = label
+        .chars()
+        .take(32)
+        .map(|c| if c.is_ascii() { 10.0 } else { font_px + 1.0 })
+        .sum();
+    let est_w = (text_w + 18.0).clamp(52.0, 260.0) * scale;
     let h = 22.0 * scale;
     // 靠近右下边缘时向左上折返，避免动作标签落在虚拟屏幕之外。
     let fit = |pos: f32, extent: f32, limit: f32| {
@@ -690,7 +715,7 @@ fn draw_badge_pill(
         },
         text: label.to_string(),
         color_rgb: (248, 250, 252),
-        font_px: 11.5 * scale,
+        font_px: font_px * scale,
         bold: true,
         center: true,
     });

@@ -83,13 +83,23 @@ type DragOptions = { modifiers?: string; strategy?: Strategy };
 
 type AXElement = {
   index: number;
-  kind: string;
+  role: string;
+  name?: string | null;
+  focused?: boolean;
+  editable?: boolean;
+  sensitive?: boolean;
+  enabled?: boolean;
+  visible?: boolean;
+  kind?: string;
   title: string | null;
   value: string | null;
   actions: string[];
 };
 
 interface Target {
+  getState(): Promise<{app: AppRef; window: {window_id: number; focused: boolean}; elements: AXElement[]; text: string}>;
+  clickAndType(index: number, text: string): Promise<void>;
+  typeAtFocus(text: string): Promise<void>;
   getAXState(options?: StateOptions): Promise<string>;
   getScreenshot(
     options?: ObservationOptions & { compareWithPrevious?: boolean },
@@ -139,6 +149,11 @@ interface Target {
 }
 
 interface App extends Target {}
+
+// Observe a foreground app via app.getState() first. A named editable field accepts
+// clickAndType(index, text). For an existing focused field use typeAtFocus(text).
+// Both require a unique non-sensitive target, keep literal text and omit Enter.
+// Re-observe uncertain outcomes. Never replay the complete sequence.
 
 type AppRef = { name?: string; bundle_id?: string; pid?: number; window_id?: number };
 

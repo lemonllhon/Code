@@ -109,10 +109,18 @@ for (const platform of ["win32", "linux", "darwin"]) {
           children: async () => [win],
         }),
       };
+      const events = [];
       const driver = {
         App: { list: async () => [app] },
         inputSim: async () => ({
+          click(target) {
+            assert.equal(target, field);
+            field.focused = true;
+            sibling.focused = false;
+            events.push("click");
+          },
           typeText(text) {
+            events.push(["type", text]);
             pastes++;
             field.value = text;
           },
@@ -167,12 +175,13 @@ for (const platform of ["win32", "linux", "darwin"]) {
         restrictProcess: true,
         injectedGlobals: {
           [Symbol.for("lcode.node-repl.computer-use-bridge")]: {
-            async call(method, args) {
+            async call(method, args, options) {
               return runtime.execute({
                 toolName: method,
                 arguments: args,
                 context: {
                   runtimeScope: "main",
+                  ...(options?.requireForeground === true ? { requireForeground: true } : {}),
                   turnId: "turn",
                   sessionId: "test",
                   workspaceKey: "local",
@@ -230,6 +239,18 @@ for (const platform of ["win32", "linux", "darwin"]) {
           [2, 2, 3, 2, 2, 1],
         );
         assert.ok(!JSON.stringify(mcp).includes("第二行"));
+        events.length = 0;
+        const voice = await session.run(`
+ const {setupComputerUseRuntime}=await import("${url}");
+ const sdk=await setupComputerUseRuntime({globals:globalThis});
+ const app=await sdk.getApp({pid:42,window_id:7});
+ const field=(await app.getState()).elements.find(e=>e.stable_id==="field");
+ await app.clickAndType(field.index,"  带空格  ");
+ await app.getState();
+ await app.typeAtFocus("你好吗？");
+ `);
+        assert.equal(voice.error, undefined);
+        assert.deepEqual(events, ["click", ["type", "  带空格  "], ["type", "你好吗？"]]);
       } finally {
         session.dispose();
         await runtime.dispose();

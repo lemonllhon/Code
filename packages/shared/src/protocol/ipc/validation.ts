@@ -715,6 +715,7 @@ export const hostCuaOperationStateResponseSchema = z
   .object({
     type: z.literal("cua-operation-state"),
     active: z.boolean(),
+    interrupted: z.literal(true).optional(),
     sessionId: nonEmptyStringSchema,
     turnId: nonEmptyStringSchema,
     workspacePath: nonEmptyStringSchema,

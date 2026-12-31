@@ -11,6 +11,7 @@ import type {
   AssistantToHostMessage,
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
+import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
 import { probeDesktopAssistantComponent } from "./desktopAssistantComponentProbe.js";
 import { summarizeVoiceAvailability } from "./desktopAssistantHostBridge.js";
 import {
@@ -220,6 +221,7 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
   const navigations: Array<{ windowId: number; event: DesktopAssistantNavigationEvent }> = [];
   const submitted: Array<{ text: string; mode: string }> = [];
   const takeovers: string[] = [];
+  let notifyTakeover: ((event: CuaTakeoverState) => void) | undefined;
 
   let activeSpawn: SpawnAssistantBridgeOptions | null = null;
   const hostMessages: HostToAssistantMessage[] = [];
@@ -290,6 +292,7 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
       detach() {},
     }),
     createHostBridge: ({ callbacks }) => {
+      notifyTakeover = callbacks.onTakeoverState;
       mockBridge = createMockBridge({
         onSubmit: (text, mode) => submitted.push({ text, mode }),
         onTakeover: (turnId) => takeovers.push(turnId),
@@ -501,6 +504,37 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
   });
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(takeovers, ["turn-cua-7"]);
+  const takeover = {
+    schemaVersion: 1,
+    source: "desktop-assistant",
+    workspaceKey: "/workspace/app",
+    sessionId: "sess-local-1",
+    turnId: "turn-cua-7",
+    seq: 1,
+    state: "stopping",
+    occurredAt: 100,
+  } as const;
+  const shown = () =>
+    hostMessages.filter((m) => m.type === "host.overlayEvent").map((m) => m.event);
+  notifyTakeover!({ ...takeover, turnId: "stale" });
+  assert.deepEqual(shown(), [overlay]);
+  assert.equal(controller.emitOverlayEvent(overlay, takeover.sessionId), true);
+  notifyTakeover!(takeover);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(shown(), [overlay, { kind: "clear" }]);
+  assert.equal(controller.emitOverlayEvent(overlay, takeover.sessionId), false);
+  controller.onCuaOperationStateChanged({
+    type: "cua-operation-state",
+    active: true,
+    sessionId: takeover.sessionId,
+    turnId: "turn-cua-8",
+    workspacePath: takeover.workspaceKey,
+  });
+  assert.equal(controller.emitOverlayEvent(overlay, takeover.sessionId), true);
+  notifyTakeover!({ ...takeover, state: "released", seq: 2 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(shown(), [overlay, { kind: "clear" }, overlay]);
+  assert.equal(controller.getSnapshot().takeoverState, null);
 
   // 7. Re-opening reuses the single running instance instead of spawning a second process.
   const reused = await controller.openForWindow(1, {

@@ -94,7 +94,8 @@ export function forwardTakeoverToAssistant(params: {
   if (!binding || !params.hasBridge) return false;
   if (
     binding.workspaceKey !== params.event.workspaceKey ||
-    binding.sessionId !== params.event.sessionId
+    binding.sessionId !== params.event.sessionId ||
+    (params.activeCuaTurnId !== null && params.activeCuaTurnId !== params.event.turnId)
   )
     return false;
   return (
@@ -198,7 +199,7 @@ export function createAssistantBridgeCallbacks(deps: {
   hasBridge: () => boolean;
   getActiveCuaTurnId: () => string | null;
   onVoiceConfigChanged: () => void;
-  onTakeoverUpdated: (state: CuaTakeoverState["state"]) => void;
+  onTakeoverUpdated: (event: CuaTakeoverState) => void;
   onPendingApprovalChange: (id: string | null) => void;
   onSessionCreated: NonNullable<DesktopAssistantHostBridgeLike["watchSession"]>;
   emitState: () => void;
@@ -232,7 +233,7 @@ export function createAssistantBridgeCallbacks(deps: {
         })
       )
         return;
-      deps.onTakeoverUpdated(event.state);
+      deps.onTakeoverUpdated(event);
       deps.emitState();
     },
     onSessionProgress: (update) => {

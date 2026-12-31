@@ -939,10 +939,15 @@ fn dynamic_island_three_states_preserve_draft_on_reject_and_explain_disabled_mod
     );
     assert!(exp_frame.input_rect.is_some());
     // 新版展开面板已移除冗余的「智能 / 问 / 看 / 做」四段模式切换胶囊，直接输入或语音。
-    assert!(!exp_frame
-        .hits
-        .iter()
-        .any(|h| matches!(h.hit, NotchHit::ModeAuto | NotchHit::ModeAsk | NotchHit::ModeLook | NotchHit::ModeLookDisabled | NotchHit::ModeAct | NotchHit::ModeActDisabled)));
+    assert!(!exp_frame.hits.iter().any(|h| matches!(
+        h.hit,
+        NotchHit::ModeAuto
+            | NotchHit::ModeAsk
+            | NotchHit::ModeLook
+            | NotchHit::ModeLookDisabled
+            | NotchHit::ModeAct
+            | NotchHit::ModeActDisabled
+    )));
 
     // Clicking disabled Act mode explains the exact reason and surfaces 1-click CUA settings link.
     state.explain_mode_unavailable(AssistantMode::Act);
@@ -970,6 +975,27 @@ fn dynamic_island_three_states_preserve_draft_on_reject_and_explain_disabled_mod
 
     // Rejected submit preserves draft text and displays reason; Accepted submit clears & requests collapse.
     state.set_draft("帮我打开日历");
+    for (reason, hint) in [
+        ("pointer_unavailable", "搜索框"),
+        ("no_target_window", "前台"),
+        ("mode_not_allowed", "电脑控制"),
+        ("stale_generation", "未执行"),
+    ] {
+        state.queue_submit(reason).unwrap();
+        state
+            .handle_host_message(HostToAssistantMessage::SubmitAck {
+                request_id: reason.into(),
+                binding_id: "bind-island".into(),
+                binding_generation: 1,
+                status: SubmitAckStatus::Rejected,
+                reason_code: Some(reason.into()),
+                command_id: None,
+            })
+            .unwrap();
+        let notice = state.last_status_notice.as_deref().unwrap();
+        assert!(notice.contains(hint), "{notice}");
+        assert_eq!(state.draft_text, "帮我打开日历");
+    }
     state.queue_submit("req-rej-1").unwrap();
     state
         .handle_host_message(HostToAssistantMessage::SubmitAck {

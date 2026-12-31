@@ -23,9 +23,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
     ShowWindow, GWLP_WNDPROC, HMENU, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
     SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_APP, WM_COMMAND, WM_CTLCOLOREDIT, WM_KEYDOWN, WM_KEYUP, WM_MOUSEWHEEL, WM_SETFONT,
-    WNDCLASSW, WNDPROC, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-    WS_TABSTOP, WS_VISIBLE,
+    WM_APP, WM_COMMAND, WM_CTLCOLOREDIT, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_MOUSEWHEEL,
+    WM_SETFONT, WNDCLASSW, WNDPROC, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP, WS_TABSTOP, WS_VISIBLE,
 };
 
 pub const WM_INPUT_SUBMIT: u32 = WM_APP + 10;
@@ -120,6 +120,11 @@ unsafe extern "system" fn edit_subclass_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
+        WM_KILLFOCUS => {
+            // 切换应用时抬键及结束组词消息可能由新窗口接收。只清理本地编辑状态，不向系统发键。
+            SHIFT_DOWN.store(false, Ordering::Release);
+            IME_COMPOSING.store(false, Ordering::Release);
+        }
         WM_IME_STARTCOMPOSITION => {
             IME_COMPOSING.store(true, Ordering::Release);
         }
@@ -407,4 +412,19 @@ impl NativeInputOverlay {
         }
         OWNER_HWND.store(0, Ordering::Release);
     }
+}
+
+#[test]
+fn input_focus_loss_discards_local_modifiers_and_composition() {
+    unsafe extern "system" fn original(_: HWND, _: u32, _: WPARAM, _: LPARAM) -> LRESULT {
+        LRESULT(9)
+    }
+    ORIG_EDIT_PROC.with(|slot| slot.set(Some(original)));
+    SHIFT_DOWN.store(true, Ordering::Release);
+    IME_COMPOSING.store(true, Ordering::Release);
+    let result = unsafe { edit_subclass_proc(HWND::default(), WM_KILLFOCUS, WPARAM(0), LPARAM(0)) };
+    ORIG_EDIT_PROC.with(|slot| slot.set(None));
+    assert_eq!(result.0, 9);
+    assert!(!SHIFT_DOWN.load(Ordering::Acquire));
+    assert!(!IME_COMPOSING.load(Ordering::Acquire));
 }

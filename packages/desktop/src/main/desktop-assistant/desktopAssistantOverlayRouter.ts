@@ -12,7 +12,11 @@ import { isLocalDesktopWorkspaceContext } from "./desktopAssistantMainController
 import { createPassiveOverlayRenderer } from "./desktopAssistantOverlayBridge.js";
 import type { spawnAssistantBridgeProcess } from "./desktopAssistantProcessTransport.js";
 
-type Source = { windowId: number; sessionId: string; workspaceKey: string };
+type Source = { windowId: number; sessionId: string; workspaceKey: string; turnId?: string };
+type Turn = Source & { turnId: string; active: boolean; interrupted?: boolean };
+function sourceKey(source: Source) {
+  return JSON.stringify([source.windowId, source.workspaceKey, source.sessionId]);
+}
 function matches(a: Source, b: Source) {
   return (
     a.windowId === b.windowId && a.sessionId === b.sessionId && a.workspaceKey === b.workspaceKey
@@ -32,7 +36,7 @@ export function createDesktopAssistantOverlayRouter(params: {
 }) {
   const { options, getCoordinator, getProbe, windowContexts } = params;
   const passive = createPassiveOverlayRenderer(options.spawnProcess);
-  const turns = new Map<string, Source & { turnId: string }>();
+  const turns = new Map<string, Turn>();
   const detached = new Set<number>();
   let owner: Source | undefined;
   let pending: DesktopAssistantOverlayEventPayload[] | undefined;
@@ -55,6 +59,25 @@ export function createDesktopAssistantOverlayRouter(params: {
     void passive.stop();
   }
 
+  function interrupt(source: Source, turnId: string) {
+    const turn = turns.get(sourceKey(source));
+    if (!turn || turn.turnId !== turnId || turn.interrupted) return;
+    // 接管与视觉帧分两条通道到达。撤销设置读取和被动进程的首帧握手，拒绝迟到的动作。
+    turn.interrupted = true;
+    if (owner && matches(owner, turn) && (!owner.turnId || owner.turnId === turnId))
+      clear(source.windowId);
+  }
+
+  function isCurrentContext(source: Source) {
+    const ctx = windowContexts.get(source.windowId);
+    return (
+      ctx &&
+      isLocalDesktopWorkspaceContext(ctx) &&
+      ctx.sessionId === source.sessionId &&
+      (ctx.workspaceIdentity?.trim() || ctx.workspacePath) === source.workspaceKey
+    );
+  }
+
   function operation(
     event: HostCuaOperationStateResponse,
     windowId: number | null,
@@ -66,31 +89,47 @@ export function createDesktopAssistantOverlayRouter(params: {
       sessionId: event.sessionId,
       workspaceKey: resolveWorkspaceKey(event),
     };
-    const key = JSON.stringify([windowId, source.workspaceKey, source.sessionId]);
+    const key = sourceKey(source);
     const previous = turns.get(key);
+    if (event.interrupted) {
+      interrupt(source, event.turnId);
+      if (event.active) return;
+    }
     if (event.active) {
+      if (previous?.turnId === event.turnId && previous.interrupted) return;
       detached.delete(windowId);
-      if (previous && previous.turnId !== event.turnId && owner && matches(source, owner)) clear();
-      turns.set(key, { ...source, turnId: event.turnId });
+      // 上一轮可能已结束但仍在等待组件握手。用画布自身的轮次判断，防止在新任务中补播。
+      if (owner?.turnId && owner.turnId !== event.turnId && matches(source, owner)) clear();
+      turns.set(key, { ...source, turnId: event.turnId, active: true });
     } else {
       // 旧轮次的延迟结束通知不能清掉新任务的光标和接管状态。
       if ((previous?.turnId ?? activeCuaTurnId) !== event.turnId) return;
-      turns.delete(key);
-      // 工具回合可能先于冷启动握手结束。已派发动作沿用 Rust 的动画寿命，
-      // 只有切换、关闭、明确清除等生命周期事件才应立即撤销。
+      // 普通完成可以先于冷启动握手；只记住当前窗口最近一轮，供迟到的已确认帧校验。
+      if (previous && (isCurrentContext(source) || isIsland(source))) previous.active = false;
+      else turns.delete(key);
     }
     if (!isIsland(source)) return;
     return applyCuaOperationStateUpdate({ coordinator: getCoordinator(), event, activeCuaTurnId });
   }
 
-  function resolveOwner(sessionId?: string, windowId?: number, workspaceKey?: string) {
+  function resolveOwner(
+    sessionId?: string,
+    windowId?: number,
+    workspaceKey?: string,
+    turnId?: string,
+  ) {
     const accepts = (source: Source) =>
       !detached.has(source.windowId) &&
       (windowId === undefined || source.windowId === windowId) &&
       (!sessionId || sessionId === source.sessionId) &&
       (!workspaceKey || workspaceKey === source.workspaceKey);
     // 旧管道帧没有 sessionId，仅允许唯一可确定的本地来源。优先使用 Host 的实际执行投影。
-    const candidates: Source[] = [...turns.values()].filter(accepts);
+    // 显式轮次只能绑定 Host 已确认的执行或刚结束的同一轮，不按当前窗口猜测。
+    if (turnId) {
+      const exact = [...turns.values()].filter((turn) => turn.turnId === turnId && accepts(turn));
+      return exact.length === 1 ? exact[0] : undefined;
+    }
+    const candidates: Source[] = [...turns.values()].filter((turn) => turn.active && accepts(turn));
     if (candidates.length === 0) {
       for (const [id, ctx] of windowContexts) {
         if (!ctx.sessionId || !ctx.workspacePath || !isLocalDesktopWorkspaceContext(ctx)) continue;
@@ -113,6 +152,7 @@ export function createDesktopAssistantOverlayRouter(params: {
     sessionId?: string,
     windowId?: number,
     workspaceKey?: string,
+    turnId?: string,
   ): boolean {
     if (
       disposed ||
@@ -120,8 +160,11 @@ export function createDesktopAssistantOverlayRouter(params: {
       !options.readOverlayEnabled
     )
       return false;
-    const source = resolveOwner(sessionId, windowId, workspaceKey);
-    if (!source) return false;
+    const candidate = resolveOwner(sessionId, windowId, workspaceKey, turnId);
+    if (!candidate) return false;
+    const turn = turns.get(sourceKey(candidate));
+    if (turn?.interrupted) return false;
+    const source = turn ?? candidate;
     if (owner && !matches(owner, source)) {
       if (event.kind === "clear") return false;
       clear();
@@ -170,13 +213,17 @@ export function createDesktopAssistantOverlayRouter(params: {
     release,
     operation,
     emitOverlayEvent,
+    onTakeover(windowId: number, event: Pick<Turn, "workspaceKey" | "sessionId" | "turnId">) {
+      const source = { windowId, ...event };
+      if (isIsland(source)) interrupt(source, event.turnId);
+    },
     onBindingChanged(windowId: number) {
       // 复用进程不会触发退出回调。重绑时应丢弃旧会话投影，避免新会话接管旧任务。
       clear(windowId);
       let boundTurn: string | null = null;
       for (const [key, turn] of turns) {
         if (turn.windowId !== windowId) continue;
-        if (isIsland(turn)) boundTurn = turn.turnId;
+        if (isIsland(turn)) boundTurn = turn.active ? turn.turnId : null;
         else turns.delete(key);
       }
       return boundTurn;
@@ -188,13 +235,7 @@ export function createDesktopAssistantOverlayRouter(params: {
     syncContext(windowId: number, context: DesktopAssistantWindowContext) {
       // 偏好保存后 UI 用空补丁同步，撤销旧的在途帧并在下一次动作前重读开关。
       if (Object.keys(context).length === 0) clear();
-      const current = windowContexts.get(windowId);
-      const moved = (source: Source) =>
-        source.windowId === windowId &&
-        (!current ||
-          !isLocalDesktopWorkspaceContext(current) ||
-          current.sessionId !== source.sessionId ||
-          (current.workspaceIdentity?.trim() || current.workspacePath) !== source.workspaceKey);
+      const moved = (source: Source) => source.windowId === windowId && !isCurrentContext(source);
       // 切换可能发生在 Host 已报告开始但动作尚未派发时，此时画布还没有 owner。
       for (const [key, turn] of turns) {
         if (moved(turn)) turns.delete(key);

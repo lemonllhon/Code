@@ -49,7 +49,15 @@ export function mapComputerUseOperationEvent(
     case SessionEventType.TurnStarted:
       return turnId ? { ...baseEvent(event), kind: "turn-started", turnId } : undefined;
     case SessionEventType.TurnComplete:
-      return turnId ? { ...baseEvent(event), kind: "turn-completed", turnId } : undefined;
+      // 用户停止也以 TurnComplete 结束。保留取消事实，避免桌面把尚未绘制的动作当正常完成补播。
+      return turnId
+        ? {
+            ...baseEvent(event),
+            kind: "turn-completed",
+            turnId,
+            ...(payload.resultType === "cancelled" ? { interrupted: true as const } : {}),
+          }
+        : undefined;
     case SessionEventType.TurnError:
       return turnId ? { ...baseEvent(event), kind: "turn-failed", turnId } : undefined;
     case SessionEventType.ToolCallScheduled: {

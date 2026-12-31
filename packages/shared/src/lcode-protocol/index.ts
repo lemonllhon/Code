@@ -1212,6 +1212,7 @@ const lcodeComputerUseTurnStartedEventSchema = lcodeComputerUseOperationEventBas
 const lcodeComputerUseTurnCompletedEventSchema = lcodeComputerUseOperationEventBaseSchema.extend({
   kind: z.literal("turn-completed"),
   turnId: nonEmptyString,
+  interrupted: z.literal(true).optional(),
 });
 const lcodeComputerUseTurnFailedEventSchema = lcodeComputerUseOperationEventBaseSchema.extend({
   kind: z.literal("turn-failed"),

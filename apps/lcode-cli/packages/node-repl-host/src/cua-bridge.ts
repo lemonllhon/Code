@@ -21,7 +21,11 @@ export interface NodeReplCuaBrokerConnection {
 
 export interface ComputerUseRuntimeBridge {
   /** 私有 capability 请求；这里不是 MCP tool 调用，MCP 只承载外层 node_repl。 */
-  call(method: string, input: unknown): Promise<CallToolResult>;
+  call(
+    method: string,
+    input: unknown,
+    options?: { requireForeground?: true },
+  ): Promise<CallToolResult>;
   assertAvailable(): void;
   documentationRoot: string;
 }
@@ -56,14 +60,18 @@ export function createComputerUseBridgeGlobals(input: {
     assertAvailable: () => {
       assertAvailable();
     },
-    call: async (method, methodInput) => {
+    call: async (method, methodInput, options) => {
       const active = assertAvailable();
       const result = await sendCuaBrokerRequest(
         input.broker!,
         {
           method,
           input: methodInput,
-          context: requestContext(active.requestMeta),
+          context: {
+            ...requestContext(active.requestMeta),
+            // 只允许增加前台限制，身份、代次和会话信息仍由 Host 提供。
+            ...(options?.requireForeground === true ? { requireForeground: true } : {}),
+          },
         },
         active.signal,
       );

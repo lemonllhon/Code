@@ -106,11 +106,77 @@ test("a fast completed turn survives cold component discovery and the first hand
   await controller.shutdown();
 });
 
+test("a new turn revokes a cold completed turn before the first handshake", async () => {
+  const gate = Promise.withResolvers<boolean>();
+  const { controller, launches, messages, hello } = fixture(() => gate.promise);
+  await controller.checkComponent();
+  const turn = { type: "cua-operation-state", ...context, active: true, turnId: "first" } as const;
+  controller.onCuaOperationStateChanged(turn, 4);
+  assert.equal(controller.emitOverlayEvent(click, context.sessionId), true);
+  controller.onCuaOperationStateChanged({ ...turn, active: false }, 4);
+  controller.onCuaOperationStateChanged({ ...turn, turnId: "second" }, 4);
+  const next = { ...click, x: 741 };
+  assert.equal(controller.emitOverlayEvent(next, context.sessionId), true);
+  gate.resolve(true);
+  await flush();
+  assert.equal(launches.length, 1);
+  hello();
+  assert.deepEqual(
+    messages.filter((m) => m.type === "host.overlayEvent").map((m) => m.event),
+    [next],
+  );
+  await controller.shutdown();
+});
+
+test("a cancelled passive turn drops pending preferences, pending hello and late frames", async () => {
+  for (const active of [false, true]) {
+    const gate = Promise.withResolvers<boolean>();
+    const { controller, launches, messages, hello, closed } = fixture(() => gate.promise);
+    await controller.checkComponent();
+    const turn = {
+      type: "cua-operation-state",
+      ...context,
+      active: true,
+      turnId: "stopped",
+    } as const;
+    controller.onCuaOperationStateChanged(turn, 4);
+    const send = (turnId: string) =>
+      controller.emitOverlayEvent(
+        click,
+        context.sessionId,
+        undefined,
+        context.workspacePath,
+        turnId,
+      );
+    assert.equal(send("stopped"), true);
+    if (active) {
+      gate.resolve(true);
+      await flush();
+      assert.equal(launches.length, 1);
+    }
+    controller.onCuaOperationStateChanged({ ...turn, active, interrupted: true }, 4);
+    gate.resolve(true);
+    await flush();
+    if (active) {
+      assert.equal(closed.length, 1);
+      hello();
+    } else assert.equal(launches.length, 0);
+    assert.equal(messages.length, 0);
+    assert.equal(send("stopped"), false);
+    assert.equal(controller.emitOverlayEvent(click, context.sessionId), false);
+    controller.onCuaOperationStateChanged({ ...turn, turnId: "next" }, 4);
+    assert.equal(send("stopped"), false);
+    assert.equal(send("next"), true);
+    await controller.shutdown();
+  }
+});
+
 test("authenticated CUA actions reach a passive display without opening or binding the island", async (t) => {
   const { controller, messages, launches, closed, hello } = fixture();
   await controller.checkComponent();
   const bridge = createDesktopAssistantOverlayBridge({
-    onOverlayEvent: (event, sessionId) => controller.emitOverlayEvent(event, sessionId),
+    onOverlayEvent: (event, sessionId, workspaceKey, turnId) =>
+      controller.emitOverlayEvent(event, sessionId, undefined, workspaceKey, turnId),
   });
   t.after(async () => {
     await bridge.close();
@@ -119,6 +185,16 @@ test("authenticated CUA actions reach a passive display without opening or bindi
   await bridge.ready;
   const drag = { kind: "dragPath", fromX: -121, fromY: 234, toX: 80, toY: 91, label: "拖动" };
   const scroll = { kind: "cursorMove", x: 80, y: 91, label: "滚动" };
+  const target = {
+    token: bridge.token,
+    sessionId: context.sessionId,
+    workspaceKey: context.workspacePath,
+    turnId: "current",
+  };
+  controller.onCuaOperationStateChanged(
+    { type: "cua-operation-state", ...context, turnId: target.turnId, active: true },
+    4,
+  );
   await new Promise<void>((resolve, reject) => {
     const socket = createConnection(bridge.socketPath);
     socket.once("error", reject);
@@ -127,7 +203,11 @@ test("authenticated CUA actions reach a passive display without opening or bindi
       [
         { token: bridge.token, sessionId: "other-session", event: click },
         { token: bridge.token, sessionId: 123, event: click },
-        { token: bridge.token, sessionId: context.sessionId, events: [click, drag, scroll] },
+        { ...target, workspaceKey: "different", event: click },
+        { ...target, turnId: 123, event: click },
+        { ...target, turnId: "old", event: click },
+        { ...target, events: [click, drag, scroll] },
+        { ...target, turnId: "old", event: { kind: "clear" } },
       ]
         .map((frame) => JSON.stringify(frame))
         .join("\n") + "\n",
@@ -151,6 +231,28 @@ test("authenticated CUA actions reach a passive display without opening or bindi
   controller.syncWindowContext(4, { ...context, sessionId: "session-b" });
   assert.equal(closed.length, 1);
   assert.equal(controller.emitOverlayEvent(click, context.sessionId), false);
+});
+
+test("turn-scoped frames distinguish windows sharing a session and reject an untracked turn", async () => {
+  const { controller, messages, hello } = fixture();
+  await controller.checkComponent();
+  controller.syncWindowContext(5, context);
+  for (const windowId of [4, 5]) {
+    controller.onCuaOperationStateChanged(
+      { type: "cua-operation-state", ...context, active: true, turnId: String(windowId) },
+      windowId,
+    );
+  }
+  const send = (turnId?: string) =>
+    controller.emitOverlayEvent(click, context.sessionId, undefined, context.workspacePath, turnId);
+  assert.equal(send(), false);
+  assert.equal(send("old"), false);
+  assert.equal(send("5"), true);
+  controller.onOwnerWindowClosed(4);
+  await flush();
+  hello();
+  assert.equal(messages.filter((message) => message.type === "host.overlayEvent").length, 1);
+  await controller.shutdown();
 });
 
 test("disabled, unsupported, remote and ambiguous sources never open an overlay", async () => {

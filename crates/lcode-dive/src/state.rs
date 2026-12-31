@@ -1032,7 +1032,42 @@ impl MinimalShellState {
                                         "Refused protected/password field".into()
                                     }
                                 }
-                                Some("target_changed" | "target_expired") => {
+                                // Helper 不向指针查询暴露可编辑字段，不能把“这里”默认为当前焦点。
+                                Some("pointer_unavailable") => {
+                                    if self.is_zh() {
+                                        "无法定位。请说“点搜索框”或先聚焦再输入".into()
+                                    } else {
+                                        "Name the field or focus it before typing".into()
+                                    }
+                                }
+                                Some("no_target_window" | "window-list-failed") => {
+                                    if self.is_zh() {
+                                        "请将目标窗口切到前台再试".into()
+                                    } else {
+                                        "Bring the target window to the front".into()
+                                    }
+                                }
+                                Some(
+                                    "mode_not_allowed"
+                                    | "permission-required"
+                                    | "permission_required"
+                                    | "helper-incompatible"
+                                    | "unavailable",
+                                ) => {
+                                    if self.is_zh() {
+                                        "请检查电脑控制设置和系统权限".into()
+                                    } else {
+                                        "Check Computer Use settings and permissions".into()
+                                    }
+                                }
+                                Some("stale_generation") => {
+                                    if self.is_zh() {
+                                        "指令已失效，未执行".into()
+                                    } else {
+                                        "Expired command was not run".into()
+                                    }
+                                }
+                                Some("target_changed" | "target_expired" | "window_changed") => {
                                     if self.is_zh() {
                                         "目标窗口已变化或超时，请重新确认".into()
                                     } else {
@@ -1056,7 +1091,14 @@ impl MinimalShellState {
                             });
                             if matches!(
                                 reason_code.as_deref(),
-                                Some("protected_field" | "target_changed" | "target_expired")
+                                Some(
+                                    "protected_field"
+                                        | "target_changed"
+                                        | "target_expired"
+                                        | "window_changed"
+                                        | "no_target_window"
+                                        | "pointer_unavailable"
+                                )
                             ) {
                                 self.selected_target = None;
                                 self.target_preview_status = match reason_code.as_deref() {

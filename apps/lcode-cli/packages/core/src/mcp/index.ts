@@ -19,7 +19,7 @@ import { normalizeMcpToolResultForModel } from "./image-normalization.js";
 import { toMcpToolName, toModelVisibleMcpNamePart } from "./name.js";
 
 import { isLCodeCuaGetAppState, toMcpRuntimeArguments } from "./cua-arguments.js";
-import { cuaTurnGate, isComputerUseCell } from "./cua-takeover.js";
+import { cuaTurnGate, isComputerUseCell, localCuaOwner } from "./cua-takeover.js";
 export { cuaTurnGate, isComputerUseCell } from "./cua-takeover.js";
 export { toMcpToolName } from "./name.js";
 
@@ -223,16 +223,8 @@ function createMcpToolEntry(
     },
     handler: async (input, context) => {
       const owner =
-        isHostNodeReplExecution && isComputerUseCell(input) && context.turnId && context.sessionId
-          ? {
-              sessionId: context.sessionId,
-              turnId: context.turnId,
-              workingDirectory:
-                context.cuaWorkspacePath || context.workspaceRoot || context.workingDirectory,
-              workspaceIdentity: context.workspaceIdentity,
-            }
-          : undefined;
-      const stop = owner ? cuaTurnGate.signalFor(owner) : undefined;
+        isHostNodeReplExecution && isComputerUseCell(input) ? localCuaOwner(context) : undefined;
+      const stop = owner ? cuaTurnGate.signalFor(owner, context.abortSignal) : undefined;
       try {
         const result = await mcpPort.callTool(
           {
@@ -260,15 +252,13 @@ function createMcpToolEntry(
             deliveryKind: context.deliveryKind ?? "desktop-continuous",
           },
           {
-            signal: stop
-              ? context.abortSignal
-                ? AbortSignal.any([context.abortSignal, stop])
-                : stop
-              : context.abortSignal,
+            signal: stop ?? context.abortSignal,
             timeoutMs,
             onProgress: () => context.renewToolDeadline?.(Math.max(timeoutMs, 600_000)),
           },
         );
+        // 部分传输在停止后仍返回成功，迟到的回执不能继续驱动下一步输入。
+        stop?.throwIfAborted();
         // MCP server 会返回大 base64 图片；resultBudget 只看到图片占位文本，
         // 必须在 handler 阶段保存副本并替换模型可见内容，避免 provider 请求体被打爆。
         return normalizeMcpToolResultForModel({
@@ -280,7 +270,7 @@ function createMcpToolEntry(
           toolName: name,
         });
       } finally {
-        if (owner && stop) cuaTurnGate.finish(owner, stop);
+        if (owner && stop) await cuaTurnGate.finish(owner, stop);
       }
     },
     formatModelContent: (output) => formatMcpToolResult(output),

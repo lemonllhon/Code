@@ -167,10 +167,75 @@ export async function describePointer(bridge, ref, signal, ErrorType) {
   return { role: hit.role, name: hit.name, description: hit.description };
 }
 
-export function createGuardedInput({ verification, read, ordinaryCall, ErrorType }) {
+// 结构化观察保留稀疏编号。对调用方只返回副本，不能让脚本修改后续安全校验使用的原始行。
+export function attachFieldActions(app, binding, getState, input, ErrorType) {
+  const write = async (index, text, click) => {
+    if (binding.needsObservation)
+      throw new ErrorType(
+        "Observe the result before any further input. Do not repeat the action.",
+        { code: "STALE_STATE", actionSent: true },
+      );
+    if (
+      !binding.explicitTree ||
+      !Number.isSafeInteger(index) ||
+      index < 0 ||
+      typeof text !== "string" ||
+      !text.length
+    )
+      throw new ErrorType(
+        "First observe a visible editable field with app.getState(). Use non-empty text.",
+        { code: "STALE_STATE" },
+      );
+    const args = { target: { type: "element", index }, app_ref: binding.appRef, strategy: "event" };
+    try {
+      if (click)
+        await input(
+          binding,
+          "left_click",
+          { ...args, mouse_button: "left", click_count: 1 },
+          { afterClickText: text },
+        );
+      else await input(binding, "type", { ...args, text }, {});
+    } catch (error) {
+      if (error?.actionSent) binding.needsObservation = true;
+      throw error;
+    }
+  };
+  Object.defineProperties(app, {
+    elements: { value: async () => structuredClone((await getState()).elements) },
+    getState: {
+      value: async () => {
+        const { app, window, elements, text } = await getState();
+        return structuredClone({ app, window, elements, text });
+      },
+    },
+    clickAndType: { value: (index, text) => write(index, text, true) },
+    typeAtFocus: {
+      value: (text) => write(keyboardTargets(binding.elements ?? [])[0]?.index, text, false),
+    },
+  });
+}
+
+function eligibleField(rows, index, requireFocus) {
+  const candidates = rows.filter((row) => row.index === index);
+  const field = candidates[0];
+  if (
+    candidates.length !== 1 ||
+    field.editable !== true ||
+    field.enabled !== true ||
+    field.visible !== true ||
+    field.sensitive ||
+    /password|secure|protected/iu.test(field.role)
+  )
+    return false;
+  const focused = keyboardTargets(rows);
+  return !requireFocus || (focused.length === 1 && focused[0] === field);
+}
+
+export function createGuardedInput({ verification, read, ordinaryCall, ErrorType, assertOk }) {
   // 普通动作同样复核实际窗口。内部预读与动作在同一取消范围，避免 stop 后迟到的读取再次写入。
   let writing = false;
-  return (binding, method, args) =>
+  return (binding, method, args, voice) =>
     verification.ordinary(method, async (signal) => {
       if (writing)
         throw new ErrorType("Await the pending action before sending another.", {
@@ -194,6 +259,21 @@ export function createGuardedInput({ verification, read, ordinaryCall, ErrorType
           Number.isSafeInteger(ref.window_id) &&
           ref.window_id >= 0;
         const original = binding.stateId;
+        const afterClickText = voice?.afterClickText;
+        const combined = afterClickText !== undefined;
+        const index = args.target?.index;
+        if (
+          voice &&
+          (!pinned ||
+            binding.treeUnavailable ||
+            binding.windowFocused !== true ||
+            !eligibleField(binding.elements ?? [], index, !combined))
+        )
+          throw new ErrorType(
+            "Observe a unique, visible, editable non-sensitive field in the foreground.",
+            { code: "STALE_STATE" },
+          );
+        let clicked = false;
         const preflight = async () => {
           if (!pinned || binding.treeUnavailable) return;
           const state = await read(ref);
@@ -203,21 +283,63 @@ export function createGuardedInput({ verification, read, ordinaryCall, ErrorType
             binding.stateId !== original || state.state_id === original
               ? "stale_observation"
               : guardContext(binding, method, args, state, true);
-          if (reason) {
+          // 点击预期会改变焦点。只接受同一窗口、同一可编辑目标上的这一次变化，不向别处补发输入。
+          if (
+            reason ||
+            (voice &&
+              (!eligibleField(state.elements, index, !combined || clicked) ||
+                state.window.focused !== true))
+          ) {
             binding.contextInvalid = true;
             throw new ErrorType("The target changed. Observe it again before input.", {
               code: "STALE_STATE",
-              details: { reason },
+              details: { reason: reason ?? "focus_changed" },
             });
           }
         };
-        return await ordinaryCall(
+        const result = await ordinaryCall(
           method,
           pinned ? { ...args, app_ref: ref } : args,
           false,
           signal,
           preflight,
+          Boolean(voice),
         );
+        if (!voice) return result;
+        const receipt = assertOk(method, result);
+        if (receipt.action_sent !== true || receipt.dispatch_status === "not_sent")
+          throw new ErrorType("Action not confirmed. Observe before any further input.", {
+            code: "STALE_STATE",
+            actionSent: receipt.action_sent !== false && receipt.dispatch_status !== "not_sent",
+          });
+        if (!combined) return result;
+        clicked = true;
+        // 两步共用一个写入锁和取消信号。stop 后不能为第二步领取新信号，点击成功后也不能整组重试。
+        try {
+          signal.throwIfAborted();
+          const typed = await ordinaryCall(
+            "type",
+            { app_ref: ref, target: args.target, text: afterClickText, strategy: "event" },
+            false,
+            signal,
+            preflight,
+            true,
+          );
+          const confirmation = assertOk("type", typed);
+          if (confirmation.action_sent !== true || confirmation.dispatch_status === "not_sent")
+            throw new ErrorType("Typing not confirmed.", { code: "STALE_STATE" });
+          return typed;
+        } catch (error) {
+          throw new ErrorType(
+            "Click sent. Typing unconfirmed. Observe the field and do not replay the action.",
+            {
+              code: signal.aborted ? "CONTROL_STOPPED" : (error?.code ?? "STALE_STATE"),
+              actionSent: true,
+              dispatchStatus: error?.dispatchStatus,
+              details: error?.details,
+            },
+          );
+        }
       } finally {
         writing = false;
       }
@@ -239,6 +361,7 @@ export function rememberObservation(binding, state, tree = true) {
   binding.windowFocused = state.window.focused;
   binding.fallback = state.window.window_id_fallback === true;
   binding.treeUnavailable = Boolean(state.tree_unavailable_reason);
+  binding.explicitTree = tree;
   if (!tree) return;
   binding.elements = state.elements;
   binding.needsObservation = false;

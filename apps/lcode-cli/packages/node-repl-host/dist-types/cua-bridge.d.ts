@@ -13,7 +13,9 @@ export interface NodeReplCuaBrokerConnection {
 }
 export interface ComputerUseRuntimeBridge {
     /** 私有 capability 请求；这里不是 MCP tool 调用，MCP 只承载外层 node_repl。 */
-    call(method: string, input: unknown): Promise<CallToolResult>;
+    call(method: string, input: unknown, options?: {
+        requireForeground?: true;
+    }): Promise<CallToolResult>;
     assertAvailable(): void;
     documentationRoot: string;
 }

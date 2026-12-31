@@ -45,7 +45,12 @@ export interface DesktopAssistantOverlayBridge {
  * 校验 256-bit 会话令牌及白名单 schema 后驱动 `lcode-dive` 覆盖层渲染。
  */
 export function createDesktopAssistantOverlayBridge(options: {
-  onOverlayEvent: (event: DesktopAssistantOverlayEventPayload, sessionId?: string) => void;
+  onOverlayEvent: (
+    event: DesktopAssistantOverlayEventPayload,
+    sessionId?: string,
+    workspaceKey?: string,
+    turnId?: string,
+  ) => void;
   logger?: {
     warn?: (...args: unknown[]) => void;
   };
@@ -76,10 +81,17 @@ export function createDesktopAssistantOverlayBridge(options: {
     if (typeof record.token !== "string" || !constantTimeTokenEquals(token, record.token)) {
       return;
     }
-    const sessionId = record.sessionId;
+    const { sessionId, workspaceKey, turnId } = record;
     if (
-      sessionId !== undefined &&
-      (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > 256)
+      (sessionId !== undefined &&
+        (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > 256)) ||
+      (workspaceKey !== undefined &&
+        (!sessionId ||
+          typeof workspaceKey !== "string" ||
+          !workspaceKey.trim() ||
+          workspaceKey.length > 2048)) ||
+      (turnId !== undefined &&
+        (!workspaceKey || typeof turnId !== "string" || !turnId.trim() || turnId.length > 256))
     )
       return;
     const rawEvents = Array.isArray(record.events)
@@ -90,7 +102,7 @@ export function createDesktopAssistantOverlayBridge(options: {
     for (const candidate of rawEvents) {
       const validated = desktopAssistantOverlayEventPayloadSchema.safeParse(candidate);
       if (validated.success) {
-        options.onOverlayEvent(validated.data, sessionId);
+        options.onOverlayEvent(validated.data, sessionId, workspaceKey, turnId);
       }
     }
   }

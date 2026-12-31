@@ -1,4 +1,5 @@
 import { resolveWorkspaceKey, type LCodeComputerUseOperationEvent } from "@lcode/shared";
+import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
 import type { PipSessionEvent } from "@lcode/lcode-cua/pip-session";
 
 export interface CuaOperationWorkspaceTarget {
@@ -8,6 +9,7 @@ export interface CuaOperationWorkspaceTarget {
 
 export interface CuaOperationState {
   active: boolean;
+  interrupted?: true;
   sessionId: string;
   turnId: string;
   workspacePath: string;
@@ -20,6 +22,7 @@ export interface CuaOperationStateReporter {
 
 interface CuaOperationTurnTracker {
   accept(workspace: CuaOperationWorkspaceTarget, event: LCodeComputerUseOperationEvent): void;
+  onTakeoverState(event: CuaTakeoverState): void;
   /** 当前是否存在仍在执行 Computer Use 工具的 turn。 */
   hasActiveTurn(): boolean;
   clearWorkspaceKey(workspaceKey: string): void;
@@ -44,6 +47,7 @@ const MAX_SEEN_OPERATION_EVENT_IDS = 8_192;
 function toReportedState(record: ActiveTurnRecord, active: boolean): CuaOperationState {
   return {
     active,
+    ...(record.interrupted ? { interrupted: true } : {}),
     sessionId: record.sessionId,
     turnId: record.turnId,
     workspacePath: record.workspacePath,
@@ -141,10 +145,12 @@ export function createCuaOperationTurnTracker(options: {
     }
   }
 
-  function clearTurn(turnKey: string): void {
+  function clearTurn(turnKey: string, interrupted = true): void {
     const record = activeTurns.get(turnKey);
     if (record) {
       activeTurns.delete(turnKey);
+      // 会话关闭、替换、失败或取消时不能在冷启动后补播。普通完成才允许播完已派发动画。
+      if (interrupted) record.interrupted = true;
       report(record, false);
     }
     const toolPrefix = `${turnKey}\0`;
@@ -238,7 +244,7 @@ export function createCuaOperationTurnTracker(options: {
       });
       const turnKey = turnKeyFor(sessionKey, turnId);
       retireTurn(turnKey);
-      clearTurn(turnKey);
+      clearTurn(turnKey, event.kind === "turn-failed" || event.interrupted === true);
       if (currentTurnBySession.get(sessionKey) === turnId) {
         currentTurnBySession.delete(sessionKey);
       }
@@ -331,6 +337,15 @@ export function createCuaOperationTurnTracker(options: {
 
   return {
     accept,
+    onTakeoverState(event) {
+      if (event.state !== "stopping") return;
+      const key = turnKeyFor(sessionKeyFor(event.workspaceKey, event.sessionId), event.turnId);
+      const record = activeTurns.get(key);
+      if (!record || record.interrupted) return;
+      // 主会话接管直达 Broker。立即撤销视觉帧，但不把正在停止谎报成已经结束。
+      record.interrupted = true;
+      report(record, true, true);
+    },
     hasActiveTurn: () => activeTurns.size > 0,
     clearWorkspaceKey,
     clearAll,

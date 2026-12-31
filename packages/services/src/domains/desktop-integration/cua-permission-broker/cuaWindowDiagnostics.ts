@@ -160,7 +160,11 @@ export function createWindowDiagnostics(options: {
         };
       }
     },
-    async listTargetWindows(workspacePath, workspaceIdentity): Promise<CuaTargetWindowListResult> {
+    async listTargetWindows(
+      workspacePath,
+      workspaceIdentity,
+      query,
+    ): Promise<CuaTargetWindowListResult> {
       try {
         const ctx = await prepareLocalHelperContext({ workspacePath, workspaceIdentity });
         if (!ctx) return { ok: false, reason: "unavailable" };
@@ -170,6 +174,7 @@ export function createWindowDiagnostics(options: {
           workspacePath,
           workspaceIdentity,
           pointerContextAvailable: ctx.pointerContextAvailable,
+          foregroundOnly: query?.foregroundOnly === true,
         });
       } catch (_listErr) {
         void _listErr;

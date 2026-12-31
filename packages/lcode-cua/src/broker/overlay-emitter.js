@@ -5,6 +5,13 @@ import { createConnection } from "node:net";
 const CONNECT_TIMEOUT_MS = 500;
 const MAX_CACHED_SESSIONS = 16;
 const SENSITIVE_ROLE_RE = /password|secure|protected/iu;
+const CONTROL_LABELS = new Map([
+  ["perform_action", "操作控件"],
+  ["set_value", "设置值"],
+  ["select_text", "选择文字"],
+  ["type", "输入文字"],
+  ["paste", "粘贴"],
+]);
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -31,14 +38,20 @@ function trimLabel(raw, fallback) {
   return fallback;
 }
 
-function sessionCacheKey(context) {
-  const ws =
+function workspaceKey(context) {
+  return (
     context?.workspaceIdentity?.trim?.() ||
     context?.workspaceKey?.trim?.() ||
-    context?.workspacePath ||
-    "";
-  const sid = typeof context?.sessionId === "string" ? context.sessionId.trim() : "";
-  return `${ws}\0${sid}`;
+    context?.workspacePath
+  );
+}
+
+function sessionCacheKey(context) {
+  return `${workspaceKey(context) ?? ""}\0${context?.sessionId?.trim?.() ?? ""}`;
+}
+
+function ttlFor(value) {
+  return Number.isFinite(value) ? Math.max(100, Math.min(30_000, Math.round(value))) : undefined;
 }
 
 function resolvePointFromObject(source, key = "coordinate") {
@@ -68,7 +81,10 @@ export function createOverlayEmitter(options = {}) {
     if (disposed || !configured || !Array.isArray(events) || events.length === 0) return false;
     let payload;
     try {
-      payload = `${JSON.stringify({ token, sessionId: context?.sessionId, events })}\n`;
+      // 仅凭会话 ID 无法区分同名工作区与旧轮次迟到的点击或清除帧。
+      const { sessionId, turnId } = context;
+      const source = { sessionId, workspaceKey: workspaceKey(context), turnId };
+      payload = `${JSON.stringify({ token, ...source, events })}\n`;
     } catch (_serializeErr) {
       // 视觉事件序列化失败直接丢弃，绝不阻断 CUA。
       void _serializeErr;
@@ -102,6 +118,7 @@ export function createOverlayEmitter(options = {}) {
     const frameId = state.frame_id;
     const sameWindow =
       prev &&
+      prev.turnId === context?.turnId &&
       pid === prev.pid &&
       windowId === prev.windowId &&
       windowBounds.every((n, index) => n === prev.windowBounds[index]);
@@ -127,7 +144,7 @@ export function createOverlayEmitter(options = {}) {
             frame = { id: frameId, width: ref.width, height: ref.height };
             break;
           }
-        } catch (_invalidImageRef) {
+        } catch {
           // 非协议文本块不参与坐标映射。
           continue;
         }
@@ -147,6 +164,7 @@ export function createOverlayEmitter(options = {}) {
     // 空树与敏感项也替换旧观察，不能沿用上一窗口/上次观察的编号。
     observations.set(key, {
       pid,
+      turnId: context?.turnId,
       windowId,
       windowBounds,
       elements,
@@ -164,6 +182,7 @@ export function createOverlayEmitter(options = {}) {
     const obs = observations.get(sessionCacheKey(context));
     const ref = fallbackArgs?.app_ref;
     if (
+      (obs && obs.turnId !== context?.turnId) ||
       (ref?.pid != null && ref.pid !== obs?.pid) ||
       (ref?.window_id != null && ref.window_id !== obs?.windowId)
     )
@@ -207,6 +226,19 @@ export function createOverlayEmitter(options = {}) {
 
   function buildEventsForToolCall(toolName, rawArgs, context) {
     const args = isPlainObject(rawArgs) ? rawArgs : {};
+    const controlLabel = CONTROL_LABELS.get(toolName);
+    if (controlLabel || toolName === "scroll") {
+      // 键入、粘贴和辅助功能动作不一定挪动鼠标。只有显式目标才可定位，不能猜焦点、
+      // 把语义操作画成一次点击，或将输入值、选区、控件名称带入屏幕标签。
+      if (controlLabel && args.target == null) return [];
+      const resolved = resolveScreenTarget(context, args.target, args);
+      if (!resolved) return [];
+      const [x, y] = resolved.point;
+      const dir = args.scroll_direction ?? args.direction;
+      const scroll = { u: "向上滚动", d: "向下滚动", l: "向左滚动", r: "向右滚动" };
+      const label = controlLabel ?? (typeof dir === "string" ? scroll[dir[0]] : null) ?? "滚动";
+      return [{ kind: "cursorMove", x, y, label }];
+    }
     if (toolName === "left_click" || toolName === "click") {
       const resolved = resolveScreenTarget(context, args.target, args);
       if (!resolved) return [];
@@ -220,8 +252,8 @@ export function createOverlayEmitter(options = {}) {
             : "left";
       const label = button === "right" ? "右键点击" : args.click_count === 2 ? "双击" : "点击";
       const events = [
-        { kind: "cursorMove", x, y, ...(label ? { label } : {}) },
-        { kind: "clickRipple", x, y, button, ...(label ? { label } : {}) },
+        { kind: "cursorMove", x, y, label },
+        { kind: "clickRipple", x, y, button, label },
       ];
       if (resolved.box) {
         events.push({
@@ -232,21 +264,21 @@ export function createOverlayEmitter(options = {}) {
           width: Math.max(1, resolved.box[2]),
           height: Math.max(1, resolved.box[3]),
           style: "focus",
-          ...(label ? { label } : {}),
+          label,
           ttlMs: 1_200,
         });
       }
       return events;
     }
     if (toolName === "left_click_drag" || toolName === "drag") {
+      // SDK 的 to 元组是截图坐标。帧失效或控件被屏蔽时，不能把原值当成屏幕点。
       const from =
-        resolveScreenTarget(context, args.from_target, args, "start_coordinate") ??
-        resolveScreenTarget(context, undefined, args, "from");
-      const to =
-        resolveScreenTarget(context, args.to, args, "coordinate") ??
-        resolveScreenTarget(context, undefined, args, "to");
+        args.from_target === undefined
+          ? (resolveScreenTarget(context, undefined, args, "start_coordinate") ??
+            resolveScreenTarget(context, undefined, args, "from"))
+          : resolveScreenTarget(context, args.from_target, args);
+      const to = resolveScreenTarget(context, args.to, args);
       if (!from || !to) return [];
-      const label = "拖动";
       return [
         {
           kind: "dragPath",
@@ -254,48 +286,23 @@ export function createOverlayEmitter(options = {}) {
           fromY: from.point[1],
           toX: to.point[0],
           toY: to.point[1],
-          ...(label ? { label } : {}),
+          label: "拖动",
         },
       ];
-    }
-    if (toolName === "scroll") {
-      const resolved = resolveScreenTarget(context, args.target, args);
-      if (!resolved) return [];
-      const dir =
-        typeof args.scroll_direction === "string"
-          ? args.scroll_direction
-          : typeof args.direction === "string"
-            ? args.direction
-            : "";
-      const label =
-        { u: "向上滚动", d: "向下滚动", l: "向左滚动", r: "向右滚动" }[dir[0]] ?? "滚动";
-      return [{ kind: "cursorMove", x: resolved.point[0], y: resolved.point[1], label }];
     }
     if (toolName === "highlight_screen") {
       const x = readInt(args.x);
       const y = readInt(args.y);
       const width = readInt(args.width);
       const height = readInt(args.height);
-      if (
-        x === null ||
-        y === null ||
-        width === null ||
-        height === null ||
-        width < 1 ||
-        height < 1
-      ) {
-        return [];
-      }
+      if ([x, y, width, height].includes(null) || width < 1 || height < 1) return [];
       const id =
         typeof args.id === "string" && args.id.trim()
           ? args.id.trim().slice(0, 256)
           : "highlight-1";
       const style = args.style === "teach" || args.style === "warning" ? args.style : "focus";
       const label = trimLabel(args.label);
-      const ttlMs =
-        typeof args.ttlMs === "number" && Number.isFinite(args.ttlMs)
-          ? Math.max(100, Math.min(30_000, Math.round(args.ttlMs)))
-          : undefined;
+      const ttlMs = ttlFor(args.ttlMs);
       return [
         {
           kind: "highlightBox",
@@ -319,10 +326,7 @@ export function createOverlayEmitter(options = {}) {
       const id =
         typeof args.id === "string" && args.id.trim() ? args.id.trim().slice(0, 256) : "guide-1";
       const label = trimLabel(args.label);
-      const ttlMs =
-        typeof args.ttlMs === "number" && Number.isFinite(args.ttlMs)
-          ? Math.max(100, Math.min(30_000, Math.round(args.ttlMs)))
-          : undefined;
+      const ttlMs = ttlFor(args.ttlMs);
       return [
         {
           kind: "arrowHint",
@@ -359,13 +363,7 @@ export function createOverlayEmitter(options = {}) {
       return { point, emit: () => sendEvents(events, context) };
     },
     handleVisualOnlyTool(toolName, rawArgs, context, onVisualAction) {
-      if (
-        toolName !== "highlight_screen" &&
-        toolName !== "show_guide" &&
-        toolName !== "clear_overlay"
-      ) {
-        return null;
-      }
+      if (!["highlight_screen", "show_guide", "clear_overlay"].includes(toolName)) return null;
       if (
         context?.remoteSessionId ||
         context?.clientMode !== "desktop-continuous" ||

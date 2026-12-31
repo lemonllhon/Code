@@ -351,6 +351,7 @@ export interface ICuaPermissionService {
   listTargetWindows?(
     workspacePath: string,
     workspaceIdentity?: string,
+    options?: { foregroundOnly?: boolean },
   ): Promise<CuaTargetWindowListResult>;
   readConfirmedTargetScope?(
     workspacePath: string,

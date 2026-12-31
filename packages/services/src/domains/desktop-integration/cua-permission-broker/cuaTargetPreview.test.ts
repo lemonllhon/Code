@@ -27,18 +27,30 @@ function createFakeRuntime(
   return { runtime, calls, stats: () => ({ closed, disposed }) };
 }
 
-test("listTargetWindowsWithRuntime filters LCode and assistant self windows and preserves focused ordering", async () => {
-  const fake = createFakeRuntime(() => ({
-    isError: false,
-    structuredContent: {
-      windows: [
-        { pid: 100, window_id: 1, app_name: "LCode", title: "LCode Main", focused: true },
-        { pid: 200, window_id: 2, app_name: "lcode-dive.exe", title: "LCode Dive", focused: false },
-        { pid: 300, window_id: 3, app_name: "Notes", title: "Draft", focused: false },
-        { pid: 400, window_id: 4, app_name: "Calculator", title: "Calc", focused: true },
+test("listTargetWindowsWithRuntime resolves app_ref before reading windows and checks both focus signals", async () => {
+  const fake = createFakeRuntime((call) => {
+    if (call.toolName === "list_apps") {
+      return {
+        structuredContent: [
+          { pid: 100, name: "LCode", active: false },
+          { pid: 200, name: "lcode-dive.exe", active: false },
+          { pid: 300, name: "Notes", active: false },
+          { pid: 400, name: "Calculator", active: true },
+        ],
+      };
+    }
+    const { pid } = call.arguments.app_ref as { pid: number };
+    return {
+      structuredContent: [
+        {
+          window_id: pid / 100,
+          title: pid === 400 ? "Calc" : "Draft",
+          focused: true,
+          onscreen: true,
+        },
       ],
-    },
-  }));
+    };
+  });
   const res = await listTargetWindowsWithRuntime(fake.runtime, {
     workspacePath: "/local/ws",
     pointerContextAvailable: true,
@@ -48,15 +60,75 @@ test("listTargetWindowsWithRuntime filters LCode and assistant self windows and 
   assert.equal(res.ok, true);
   if (res.ok) {
     assert.deepEqual(
-      res.windows.map((w) => [w.pid, w.appDisplayName]),
+      res.windows.map((w) => [w.pid, w.appDisplayName, w.windowId, w.focused]),
       [
-        [400, "Calculator"],
-        [300, "Notes"],
+        [400, "Calculator", 4, true],
+        [300, "Notes", 3, false],
       ],
     );
     assert.equal(res.pointerContextAvailable, true);
   }
+  assert.deepEqual(fake.calls, [
+    { toolName: "list_apps", arguments: {} },
+    { toolName: "list_windows", arguments: { app_ref: { pid: 400 } } },
+    { toolName: "list_windows", arguments: { app_ref: { pid: 300 } } },
+  ]);
   assert.deepEqual(fake.stats(), { closed: 1, disposed: 1 });
+});
+
+test("target discovery fails closed on invalid or inaccessible lists", async () => {
+  for (const result of [{ isError: true }, { structuredContent: {} }]) {
+    const fake = createFakeRuntime((call) =>
+      call.toolName === "list_apps"
+        ? { structuredContent: [{ pid: 400, name: "Notes", active: true }] }
+        : result,
+    );
+    const res = await listTargetWindowsWithRuntime(fake.runtime, {
+      workspacePath: "/local/ws",
+      pointerContextAvailable: false,
+    });
+    assert.deepEqual(res, { ok: false, reason: "window-list-failed" });
+    assert.deepEqual(fake.stats(), { closed: 1, disposed: 1 });
+  }
+});
+
+test("automatic voice discovery does not enumerate background apps, hidden or mismatched windows", async () => {
+  const fake = createFakeRuntime(({ toolName }) => ({
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify(
+          toolName === "list_apps"
+            ? [
+                { pid: 10, name: "LCode", active: false },
+                { pid: 11, name: "Editor", active: false },
+                { pid: 12, name: "Notes", active: true },
+              ]
+            : [
+                { window_id: 1, focused: true, onscreen: false },
+                { pid: 11, window_id: 2, focused: true },
+                { window_id: 3, focused: true, title: "Draft" },
+              ],
+        ),
+      },
+    ],
+  }));
+  const res = await listTargetWindowsWithRuntime(fake.runtime, {
+    workspacePath: "/local/ws",
+    pointerContextAvailable: true,
+    foregroundOnly: true,
+  });
+  assert.deepEqual(fake.calls, [
+    { toolName: "list_apps", arguments: {} },
+    { toolName: "list_windows", arguments: { app_ref: { pid: 12 } } },
+  ]);
+  assert.deepEqual(res, {
+    ok: true,
+    pointerContextAvailable: true,
+    windows: [
+      { pid: 12, windowId: 3, appDisplayName: "Notes", windowTitle: "Draft", focused: true },
+    ],
+  });
 });
 
 test("readConfirmedTargetScopeWithRuntime pointer mode returns only role/name/description and refuses password fields without fallback", async () => {

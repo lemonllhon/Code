@@ -103,8 +103,8 @@ export function createAppDesktopAssistantController(deps: {
   });
 
   const overlayBridge = createDesktopAssistantOverlayBridge({
-    onOverlayEvent: (event, sessionId) => {
-      controller.emitOverlayEvent(event, sessionId);
+    onOverlayEvent: (event, sessionId, workspaceKey, turnId) => {
+      controller.emitOverlayEvent(event, sessionId, undefined, workspaceKey, turnId);
     },
     logger: deps.logger,
   });
@@ -186,7 +186,8 @@ export function createAppDesktopAssistantController(deps: {
         source: Electron.UtilityProcess,
         event: import("@lcode/shared").HostCuaOperationStateResponse,
       ) => {
-        indicator.handleState(source, event);
+        // 接管中的视觉撤销不代表又启动了一次操作，不能重置 Windows 指示条的活动期限。
+        if (!event.active || !event.interrupted) indicator.handleState(source, event);
         controller.onCuaOperationStateChanged(event, winId);
       },
       onCuaOverlayEvent: (event: import("@lcode/shared").HostCuaOverlayEventResponse) => {

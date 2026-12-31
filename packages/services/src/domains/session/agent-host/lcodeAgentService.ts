@@ -1057,6 +1057,9 @@ export function createLCodeAgentService(
           },
         })
       : undefined;
+  // 与协调器同生命周期，dispose 时由其统一释放订阅。
+  if (options?.cuaOperationStateReporter && cuaOperationTurnTracker)
+    cuaTakeoverCoordinator.onDidChange(cuaOperationTurnTracker.onTakeoverState);
   // AutomationRepo 也持有 tasks-index.sqlite 连接，disposeAll 需一并收口（见下方 disposeAll 注释）
   const automationRepo = new AutomationRepo();
   const automationService = new AutomationService(automationRepo);

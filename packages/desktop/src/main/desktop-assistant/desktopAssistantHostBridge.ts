@@ -134,6 +134,9 @@ export function createDesktopAssistantHostBridge(params: {
 
   const subscriptions: IDisposable[] = [];
   let disposed = false;
+  // 普通提交与停止/接管不在同一队列。先让正在等窗口、握手或建会话的旧指令失效，
+  // 避免用户停下后，迟到的查询结果又启动一轮。已提交的命令仍由原会话负责取消。
+  let submissionGeneration = 0;
   const dictation = createDesktopAssistantDictationPort(
     voiceService,
     params.callbacks.onDictationEvent,
@@ -235,6 +238,7 @@ export function createDesktopAssistantHostBridge(params: {
       });
     },
     async submitText(input) {
+      const generation = submissionGeneration;
       return dispatchAssistantModeSubmission({
         agentService,
         cuaPermissionService,
@@ -247,6 +251,7 @@ export function createDesktopAssistantHostBridge(params: {
         requestId: input.requestId,
         clientId: assistantClientId,
         ensureReady: ensureAgentV4Handshake,
+        isCurrent: () => !disposed && generation === submissionGeneration,
         onSessionCreated: (sessionId) => {
           if (disposed) return false;
           // 异步创建返回时可能已经换绑，等待 Main 核验原绑定之后再切换监听。
@@ -296,6 +301,7 @@ export function createDesktopAssistantHostBridge(params: {
       await params.callbacks.onBoundsCommitted?.(input);
     },
     async stopExecution(input) {
+      submissionGeneration++;
       await ensureAgentV4Handshake();
       const ack = await agentService.sendConversationCommandV4({
         workspacePath: input.workspacePath,
@@ -314,6 +320,7 @@ export function createDesktopAssistantHostBridge(params: {
       return { status: "rejected", reasonCode: ack.reasonCode };
     },
     async takeOverComputerUse(input) {
+      submissionGeneration++;
       await ensureAgentV4Handshake();
       const ack = await agentService.sendConversationCommandV4({
         workspacePath: input.workspacePath,
@@ -361,10 +368,12 @@ export function createDesktopAssistantHostBridge(params: {
       workspaceIdentity?: string;
       sessionId: string;
     }) => {
+      submissionGeneration++;
       targetStore.invalidateBinding();
       void sessionProjection.watch(target);
     },
     stopWatchingSession: () => {
+      submissionGeneration++;
       targetStore.invalidateBinding();
       sessionProjection.stop();
     },

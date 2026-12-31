@@ -7,7 +7,8 @@ import type {
 } from "@lcode/lcode-cua/broker";
 
 const PROTECTED_ROLE_RE = /password|secure|protected/iu;
-const ASSISTANT_SELF_NAME_RE = /^lcode[ _-]?(?:dive|desktop[ _-]?assistant)(?:\.exe|\.app)?$/iu;
+const ASSISTANT_SELF_NAME_RE =
+  /^lcode(?:[ _-]?(?:dev|preview|dive|desktop[ _-]?assistant))?(?:\.exe|\.app)?$/iu;
 const MAX_CANDIDATE_WINDOWS = 16;
 const MAX_SUMMARY_ELEMENTS = 24;
 
@@ -50,60 +51,48 @@ function buildLocalReadContext(
   };
 }
 
-function extractRawWindows(result: unknown): unknown[] {
-  if (!isRecord(result)) return [];
+function extractList(result: unknown, key: "apps" | "windows"): unknown[] | undefined {
+  if (!isRecord(result) || result.isError === true) return undefined;
   const structured = result.structuredContent;
-  if (isRecord(structured) && Array.isArray(structured.windows)) return structured.windows;
+  if (isRecord(structured) && Array.isArray(structured[key])) return structured[key];
   if (Array.isArray(structured)) return structured;
   const content = Array.isArray(result.content) ? result.content : [];
   for (const block of content) {
     if (!isRecord(block) || block.type !== "text" || typeof block.text !== "string") continue;
     try {
       const parsed: unknown = JSON.parse(block.text);
-      if (isRecord(parsed) && Array.isArray(parsed.windows)) return parsed.windows;
+      if (isRecord(parsed) && Array.isArray(parsed[key])) return parsed[key];
       if (Array.isArray(parsed)) return parsed;
     } catch (_nonJsonBlock) {
       // 忽略非 JSON 文本块，只接受结构化窗口列表。
       void _nonJsonBlock;
     }
   }
-  return [];
+  return undefined;
 }
 
-function normalizeWindowEntry(
-  raw: unknown,
-): (CuaTargetWindowSummary & { bundleId?: string }) | null {
-  if (!isRecord(raw)) return null;
-  const app = isRecord(raw.app) ? raw.app : undefined;
-  const pid = readOptionalPid(raw.pid ?? app?.pid);
+type TargetApp = { pid: number; appDisplayName: string; active: boolean; bundleId?: string };
+
+function normalizeWindowEntry(raw: unknown, app: TargetApp): CuaTargetWindowSummary | null {
+  if (!isRecord(raw) || raw.onscreen === false || raw.window_id_fallback === true) return null;
+  const taggedPid = raw.pid ?? (isRecord(raw.app) ? raw.app.pid : undefined);
+  if (taggedPid !== undefined && readOptionalPid(taggedPid) !== app.pid) return null;
   const rawWindowId = raw.window_id ?? raw.windowId;
   const windowId =
     typeof rawWindowId === "number" && Number.isSafeInteger(rawWindowId) && rawWindowId >= 0
       ? rawWindowId
       : null;
-  if (pid === undefined || windowId === null) return null;
-  const rawAppName =
-    (typeof raw.app_name === "string" && raw.app_name.trim()) ||
-    (typeof raw.appName === "string" && raw.appName.trim()) ||
-    (typeof app?.name === "string" && app.name.trim()) ||
-    `PID ${pid}`;
+  if (windowId === null) return null;
   const rawTitle =
     (typeof raw.title === "string" && raw.title.trim()) ||
     (typeof raw.window_title === "string" && raw.window_title.trim()) ||
-    rawAppName;
-  const bundleId =
-    typeof raw.bundle_id === "string"
-      ? raw.bundle_id
-      : typeof app?.bundle_id === "string"
-        ? app.bundle_id
-        : undefined;
+    app.appDisplayName;
   return {
-    pid,
+    pid: app.pid,
     windowId,
-    appDisplayName: rawAppName.slice(0, 256),
+    appDisplayName: app.appDisplayName,
     windowTitle: rawTitle.slice(0, 256),
-    focused: raw.focused === true || raw.is_focused === true,
-    ...(bundleId ? { bundleId } : {}),
+    focused: app.active && (raw.focused === true || raw.is_focused === true),
   };
 }
 
@@ -114,40 +103,65 @@ export async function listTargetWindowsWithRuntime(
     workspacePath: string;
     workspaceIdentity?: string;
     pointerContextAvailable: boolean;
+    foregroundOnly?: boolean;
     launcherPid?: number;
     assistantPid?: number;
   },
 ): Promise<CuaTargetWindowListResult> {
   const context = buildLocalReadContext(params.workspacePath, params.workspaceIdentity);
   try {
-    const result = await runtime.execute({
-      toolName: "list_windows",
-      arguments: {},
-      context,
-    });
-    if (!isRecord(result) || result.isError === true) {
-      return { ok: false, reason: "window-list-failed" };
-    }
+    // Helper 的 list_windows 必须带 app_ref，返回的每个窗口只含窗口属性，身份来自 list_apps。
+    const apps = extractList(
+      await runtime.execute({ toolName: "list_apps", arguments: {}, context }),
+      "apps",
+    );
+    if (!apps) return { ok: false, reason: "window-list-failed" };
     const excluded = {
       launcherPid: params.launcherPid ?? readOptionalPid(process.env.LCODE_CUA_LAUNCHER_PID),
       assistantPid: params.assistantPid ?? readOptionalPid(process.env.LCODE_DIVE_ASSISTANT_PID),
     };
-    const seen = new Set<string>();
+    const candidates = new Map<number, TargetApp>();
+    for (const raw of apps) {
+      if (!isRecord(raw)) continue;
+      const pid = readOptionalPid(raw.pid);
+      if (pid === undefined || (params.foregroundOnly && raw.active !== true)) continue;
+      const app = {
+        pid,
+        active: raw.active === true,
+        appDisplayName:
+          (typeof raw.name === "string" && raw.name.trim().slice(0, 256)) || "PID " + pid,
+        bundleId: typeof raw.bundle_id === "string" ? raw.bundle_id : undefined,
+      };
+      if (!isSelfOrAssistantWindow(app, excluded)) candidates.set(pid, app);
+    }
+    const ordered = Array.from(candidates.values()).sort(
+      (a, b) => Number(b.active) - Number(a.active),
+    );
+    if (params.foregroundOnly && ordered.length > 1)
+      return { ok: false, reason: "window-list-failed" };
     const windows: CuaTargetWindowSummary[] = [];
-    for (const raw of extractRawWindows(result)) {
-      const normalized = normalizeWindowEntry(raw);
-      if (!normalized) continue;
-      if (isSelfOrAssistantWindow(normalized, excluded)) continue;
-      const key = `${normalized.pid}:${normalized.windowId}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      windows.push({
-        pid: normalized.pid,
-        windowId: normalized.windowId,
-        appDisplayName: normalized.appDisplayName,
-        windowTitle: normalized.windowTitle,
-        focused: normalized.focused,
-      });
+    for (const app of ordered.slice(0, MAX_CANDIDATE_WINDOWS)) {
+      const entries = extractList(
+        await runtime.execute({
+          toolName: "list_windows",
+          arguments: { app_ref: { pid: app.pid } },
+          context,
+        }),
+        "windows",
+      );
+      if (!entries) {
+        // 手动选窗时某个后台应用可能恰好退出，前台查询失败则不再继续。
+        if (app.active) return { ok: false, reason: "window-list-failed" };
+        continue;
+      }
+      const seen = new Set<number>();
+      for (const raw of entries) {
+        const win = normalizeWindowEntry(raw, app);
+        if (!win || seen.has(win.windowId)) continue;
+        seen.add(win.windowId);
+        windows.push(win);
+      }
+      if (windows.length >= MAX_CANDIDATE_WINDOWS) break;
     }
     windows.sort((a, b) => Number(b.focused) - Number(a.focused));
     return {

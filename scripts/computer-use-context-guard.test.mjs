@@ -1,59 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { setupComputerUseRuntime } from "../apps/lcode-cli/plugins/lcode-cua-plugin/scripts/computer-use-client.mjs";
+import { fixture, ref, pointer } from "./computer-use-guard-fixture.mjs";
 
-const ref = { pid: 412, window_id: 29 };
-const pointer = { role: "button", name: "设置", description: null };
 const menu = { role: "AXMenu", visible: true, stable_id: "menu1", index: 3 };
 const goal = { verify: { kind: "appears", role: "status", name: "saved" } };
-
-async function fixture({ read, write, describe } = {}) {
-  let seq = 0;
-  const writes = [],
-    calls = [],
-    output = [],
-    media = [];
-  const globals = {
-    nodeRepl: {
-      write: (text) => output.push(text),
-      emitStructuredResult: (msg) => media.push(msg),
-    },
-    [Symbol.for("lcode.node-repl.computer-use-bridge")]: {
-      async call(method, args) {
-        calls.push([method, args]);
-        if (method === "stop_computer_control") return { content: [] };
-        if (method !== "get_app_state") {
-          writes.push([method, args]);
-          return write?.(args) ?? { content: [], structuredContent: { action_sent: true } };
-        }
-        if (args.pointer_only) {
-          const body = { app: { pid: ref.pid }, window: { window_id: ref.window_id }, pointer };
-          return describe?.(body) ?? { structuredContent: body, content: [] };
-        }
-        const state = {
-          state_id: "s" + ++seq,
-          app: { pid: ref.pid },
-          window: { window_id: ref.window_id, bounds: [0, 0, 100, 200], focused: true },
-          text: "private",
-          elements: [
-            { index: 0, role: "window", stable_id: "win" },
-            { index: 1, role: "button", stable_id: "send", name: "发送", visible: true },
-            { index: 2, role: "text_field", stable_id: "field", focused: true, editable: true },
-          ],
-        };
-        await read?.(state, seq, writes.length);
-        return {
-          structuredContent: state,
-          content: args.include_screenshot
-            ? [{ type: "image", mimeType: "image/png", data: "aW1hZ2U=" }]
-            : [],
-        };
-      },
-    },
-  };
-  const sdk = await setupComputerUseRuntime({ globals });
-  return { sdk, calls, writes, output, media };
-}
 
 test("a read-only pointer query does not bind, capture, emit the original state, or authorize input", async () => {
   const f = await fixture();
@@ -328,4 +278,118 @@ test("a cold-start retry must repeat the preflight if the target changed during 
   const app = await f.sdk.getApp(ref);
   await assert.rejects(app.click(1), { code: "STALE_STATE", actionSent: false });
   assert.equal(f.writes.length, 1);
+});
+
+function editableField(s, writes) {
+  Object.assign(s.elements[2], { enabled: true, visible: true, focused: writes > 0 });
+}
+
+test("one voice instruction uses an observed field and paired event click and typing", async () => {
+  const f = await fixture({
+    read(s, n, count) {
+      editableField(s, count);
+    },
+  });
+  const app = await f.sdk.getApp(ref);
+  const state = await app.getState();
+  assert.equal(state.elements[2].editable, true);
+  state.elements[2].stable_id = "tampered";
+  await app.clickAndType(2, "  你好 world  ");
+  assert.deepEqual(
+    f.writes.map(([method, args]) => [method, args.strategy, args.target.index, args.text]),
+    [
+      ["left_click", "event", 2, undefined],
+      ["type", "event", 2, "  你好 world  "],
+    ],
+  );
+  assert.ok(
+    f.writes.every(
+      ([, args]) => args.app_ref.pid === ref.pid && args.app_ref.window_id === ref.window_id,
+    ),
+  );
+  assert.equal(Object.keys(app).includes("getState"), false);
+  assert.ok(f.writes.every(([, , o]) => o?.requireForeground === true));
+});
+test("voice input never clicks an unsafe field or sends text on lost focus, identity or receipt", async () => {
+  for (const mode of [
+    "sensitive",
+    "disabled",
+    "notEditable",
+    "newFocus",
+    "replaced",
+    "menu",
+    "lost",
+    "stopped",
+    "noReceipt",
+    "ambiguous",
+  ]) {
+    let sdk;
+    const f = await fixture({
+      async read(s, n, count) {
+        editableField(s, count);
+        const field = s.elements[2];
+        if (mode === "sensitive") field.sensitive = true;
+        if (mode === "disabled") field.enabled = false;
+        if (mode === "notEditable") field.editable = false;
+        if (!count) return;
+        if (mode === "newFocus") field.focused = false;
+        if (mode === "replaced") field.stable_id = "another";
+        if (mode === "menu") s.elements.push(menu);
+        if (mode === "lost") s.window.focused = false;
+        if (mode === "stopped") await sdk.stop();
+        if (mode === "ambiguous") s.elements[1].focused = true;
+      },
+      write() {
+        if (mode === "noReceipt") return { content: [] };
+      },
+    });
+    sdk = f.sdk;
+    const app = await sdk.getApp(ref);
+    await app.elements();
+    const clicked = !["sensitive", "disabled", "notEditable"].includes(mode);
+    await assert.rejects(app.clickAndType(2, "hidden"), { actionSent: clicked }, mode);
+    assert.deepEqual(
+      f.writes.map(([m]) => m),
+      clicked ? ["left_click"] : [],
+      mode,
+    );
+    if (clicked) await assert.rejects(app.click(1), { code: "STALE_STATE" });
+  }
+});
+
+test("voice actions require an observed foreground window and a unique safe focus for direct typing", async () => {
+  for (const mode of [
+    "ok",
+    "background",
+    "sensitive",
+    "button",
+    "missing",
+    "ambiguous",
+    "drift",
+    "unobserved",
+  ]) {
+    const f = await fixture({
+      read(s, n) {
+        editableField(s, 1);
+        if (mode === "background") s.window.focused = false;
+        if (mode === "sensitive") s.elements[2].sensitive = true;
+        if (mode === "button" || mode === "ambiguous") s.elements[1].focused = true;
+        if (["missing", "button"].includes(mode) || (mode === "drift" && n > 2))
+          s.elements[2].focused = false;
+      },
+    });
+    const app = await f.sdk.getApp(ref);
+    if (mode !== "unobserved") await app.getState();
+    if (mode === "ok") {
+      await app.typeAtFocus("  你好吗？ ");
+      assert.equal(f.writes[0][1].target.index, 2);
+      assert.equal(f.writes[0][1].text, "  你好吗？ ");
+      assert.equal(f.writes[0][2].requireForeground, true);
+    } else {
+      if (mode === "background" || mode === "unobserved")
+        await assert.rejects(app.clickAndType(2, "a"), { actionSent: false });
+      await assert.rejects(app.typeAtFocus("a"), { actionSent: false });
+      assert.equal(f.writes.length, 0, mode);
+    }
+  }
 });

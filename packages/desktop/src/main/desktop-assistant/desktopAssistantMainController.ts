@@ -187,7 +187,9 @@ export function createDesktopAssistantMainController(
         hasBridge: () => Boolean(activeBridge),
         getActiveCuaTurnId: () => activeCuaTurnId,
         onVoiceConfigChanged: () => void pushConfigSummaryToAssistant(),
-        onTakeoverUpdated: (next) => {
+        onTakeoverUpdated: (event) => {
+          const next = event.state;
+          overlay.onTakeover(windowId, event);
           activeTakeoverState = next;
           if (next === "unknown") p3.recordUnknownOutcome();
           if (next === "released") void flushDeferredIfIdle();

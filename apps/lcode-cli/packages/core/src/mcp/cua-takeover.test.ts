@@ -4,7 +4,7 @@ import { ToolRegistryImpl } from "../tool/registry.js";
 import type { ToolExecutionContext } from "../tool/types.js";
 import { registerMcpTools } from "./index.js";
 import assert from "node:assert/strict";
-import { createCuaTurnGate, isComputerUseCell } from "./cua-takeover.js";
+import { createCuaTurnGate, cuaTurnGate, isComputerUseCell } from "./cua-takeover.js";
 
 const ctx = {
   sessionId: "session",
@@ -95,4 +95,67 @@ test("unknown, mismatched, legacy and denied replies never confirm release", asy
     assert.equal(confirmed, expected);
     if (features.length === 1) assert.deepEqual(methods, ["broker_info"]);
   }
+});
+
+test("stopping a live desktop cell seals its turn and waits for one scoped release", async () => {
+  const controller = new AbortController();
+  const calls: unknown[] = [];
+  const gate = createCuaTurnGate(async (target) => {
+    calls.push(target);
+    return true;
+  });
+  const one = gate.signalFor(ctx, controller.signal);
+  const two = gate.signalFor(ctx);
+  controller.abort();
+  assert.ok(one.aborted && two.aborted);
+  assert.equal(await gate.finish(ctx, one), true);
+  assert.equal(await gate.takeOver(ctx), true);
+  assert.deepEqual(calls, [{ workspaceKey: "id", sessionId: "session", turnId: "t" }]);
+  assert.throws(() => gate.signalFor(ctx), /taken over/);
+});
+
+test("aborting a completed cell cannot cancel a later operation", async () => {
+  const controller = new AbortController();
+  const gate = createCuaTurnGate(async () => false);
+  const one = gate.signalFor(ctx, controller.signal);
+  gate.finish(ctx, one);
+  const two = gate.signalFor(ctx);
+  controller.abort();
+  assert.equal(two.aborted, false);
+  gate.finish(ctx, two);
+  assert.throws(() => gate.signalFor(ctx, controller.signal), { name: "AbortError" });
+  assert.equal(gate.signalFor(ctx).aborted, false);
+});
+
+test("local task stop reaches the release owner even when the MCP transport returns a late success", async (t) => {
+  const controller = new AbortController();
+  const requests: unknown[] = [];
+  const gate = createCuaTurnGate(async (target) => {
+    requests.push(target);
+    return true;
+  });
+  t.mock.method(cuaTurnGate, "signalFor", gate.signalFor);
+  t.mock.method(cuaTurnGate, "finish", gate.finish);
+  const registry = new ToolRegistryImpl();
+  const port = {
+    async callTool(_req: unknown, options: { signal: AbortSignal }) {
+      controller.abort();
+      assert.equal(options.signal.aborted, true);
+      return { content: [] };
+    },
+  } as unknown as McpPort;
+  const [name] = registerMcpTools(registry, port, [
+    { serverName: "node_repl", toolName: "js", inputSchema: { type: "object" } },
+  ]);
+  const entry = registry.get(name!)!;
+  await assert.rejects(
+    async () =>
+      entry.handler({ code: "await setupComputerUseRuntime()" }, {
+        ...ctx,
+        workspaceRoot: "/root",
+        abortSignal: controller.signal,
+      } as unknown as ToolExecutionContext),
+    { name: "AbortError" },
+  );
+  assert.deepEqual(requests, [{ workspaceKey: "id", sessionId: "session", turnId: "t" }]);
 });

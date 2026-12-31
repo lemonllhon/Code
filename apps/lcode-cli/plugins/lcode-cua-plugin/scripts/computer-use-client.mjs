@@ -29,6 +29,7 @@ import { createActionVerification } from "./action-verification.mjs";
 import { attachFastBatchHelpers } from "./fast-batch.mjs";
 import {
   createGuardedInput,
+  attachFieldActions,
   rememberObservation,
   guardContext,
   compareScreenshot,
@@ -580,22 +581,7 @@ function createTarget(ctx, binding) {
       if (error?.actionSent) binding.needsObservation = true;
       throw error;
     }
-    // 这里原先动作后无条件 `binding.stateId = undefined`，逼下一次索引解析先重新观察。
-    //
-    // 为什么去掉（2026-09-12，逆向 codex 后）：
-    // 1. 与我们自己的文档打架。参考文档原样抄了 codex 的动作目录块（标题「Perform one or
-    //    more actions, and then fetch the latest state」，里面就是 click(42) 紧跟 setValue(42)），
-    //    而这条守卫让那种写法必然失败。真机上模型正是照文档写 click(9); setValue(9, ...)，
-    //    然后被拒，白烧两个 cell（一个重新观察、一个重做）。
-    // 2. codex 没有任何等价物。它的模型面里 stateId/stale/generation 出现 0 次，
-    //    set_value({app, elementIndex, value}) 不带任何新鲜度凭证；失效判定在原生服务，
-    //    而且是被动的 —— UIElementTreeInvalidationMonitor 先尝试按特征重取元素，
-    //    只有重取歧义/失败才报 "The element ID is no longer valid"。
-    // 3. 这条守卫没有信息支撑：SDK 只知道"发生过动作"，不知道 UI 是否变化、也不知道那个
-    //    元素还在不在。真正知道的是 Helper —— 索引在观察时就已冻结成 native token，
-    //    元素消失时它本来就 fail-closed。
-    //
-    // 所以保留冻结映射 + Helper 侧校验（与 codex 同档），不再在客户端提前否决。
+    // 保留冻结映射以支持同一 cell 内连续操作，目标变化由每次动作前的原生复核判断。
   };
 
   return {
@@ -907,7 +893,14 @@ export async function setupComputerUseRuntime({ globals }) {
 
   const platform = globals.process?.platform ?? process.platform;
 
-  const ordinaryCall = async (methodName, args, bindingProbe, retrySignal, preflight) => {
+  const ordinaryCall = async (
+    methodName,
+    args,
+    bindingProbe,
+    retrySignal,
+    preflight,
+    requireForeground = false,
+  ) => {
     // not-ready 是 Helper 冷启动的正常一步，不是失败：payload 明确要求"稍等后重试同一
     // 调用"。只在 retryable 为真时重试 —— possibly_sent 的动作绝不重放（见常量注释）。
     for (let attempt = 0; ; attempt += 1) {
@@ -918,7 +911,11 @@ export async function setupComputerUseRuntime({ globals }) {
       bridge.assertAvailable?.();
       let result;
       try {
-        result = await bridge.call(methodName, args ?? {});
+        result = await bridge.call(
+          methodName,
+          args ?? {},
+          requireForeground ? { requireForeground: true } : undefined,
+        );
       } catch (error) {
         // 连接丢失时无法证明原生写入未发生。标记结果未知，禁止冷启动重试重发。
         if (!MUTATING_METHODS.has(methodName) || methodName === "stop_computer_control")
@@ -1031,6 +1028,7 @@ export async function setupComputerUseRuntime({ globals }) {
     verification,
     read,
     ordinaryCall,
+    assertOk,
     ErrorType: ComputerUseError,
   });
   const ctx = { call, globals, platform, verification, input };
@@ -1106,6 +1104,7 @@ export async function setupComputerUseRuntime({ globals }) {
     assertOk("get_app_state", result);
     const state = appStateOf("get_app_state", result);
     rememberObservation(binding, state);
+    binding.explicitTree = false;
     // 绑定成功后把 app_ref 收敛成**解析出来的身份**，不再继续拿模型给的原始字符串。
     //
     // Bug 原因（2026-09-12 真机）：模型写 `getApp("地图")`（Maps 的中文本地化名）。观察成功了
@@ -1167,30 +1166,21 @@ export async function setupComputerUseRuntime({ globals }) {
   const bindApp = async (target, windowId) => {
     const binding = await resolveBinding(target, windowId);
     const app = createTarget(ctx, binding);
-    // getApp 仅绑定窗口，不重复展示状态。需要向调用方交付树时由显式观察方法负责。
-    // 结构化元素视图。Codex 的 Target 只给字符串，但模型写的是代码，单 cell 内
-    // 「观察 → 找元素 → 动作」能省一次往返；树被按优先级裁剪（targeting/format.ts 的
-    // `indices are sparse` 注记）时，它还是模型拿到隐藏元素索引的唯一途径。因此它已被
-    // 提为**文档化成员**（SKILL 的 Keyboard 段 + docs/computer-use.md 的 API 段），
-    // 保持 enumerable:false 只是为了不进 Object.keys —— R2 的「Target 附加成员为 0」
-    // 说的是与 Codex 逐字对齐的**可枚举**面，不是禁止具名逃逸口。
-    Object.defineProperty(app, "elements", {
-      enumerable: false,
-      value: async () => {
-        // elements() 将完整编号表交给调用代码，后续元素动作必须绑定这次观察。
-        // 它不展示树文本，因此下一次 getAXState 仍需返回整棵树。
-        const result = await call("get_app_state", {
-          app_ref: binding.appRef,
-          tree_shown_to_model: true,
-          disable_diffing: true,
-        });
-        assertOk("get_app_state", result);
-        const fresh = appStateOf("get_app_state", result);
-        rememberObservation(binding, fresh);
-        binding.treeSeen = false;
-        return structuredClone(fresh.elements);
-      },
-    });
+    const getState = async () => {
+      // elements() 将完整编号表交给调用代码，后续元素动作必须绑定这次观察。
+      // 它不展示树文本，因此下一次 getAXState 仍需返回整棵树。
+      const result = await call("get_app_state", {
+        app_ref: binding.appRef,
+        tree_shown_to_model: true,
+        disable_diffing: true,
+      });
+      assertOk("get_app_state", result);
+      const fresh = appStateOf("get_app_state", result);
+      rememberObservation(binding, fresh);
+      binding.treeSeen = false;
+      return fresh;
+    };
+    attachFieldActions(app, binding, getState, input, ComputerUseError);
     return app;
   };
 
@@ -1253,7 +1243,15 @@ export async function setupComputerUseRuntime({ globals }) {
       },
     });
   }
-  attachFastBatchHelpers(computer, COMPUTER_METHOD_NAMES, excluded, call, unwrapEnvelope, brokerErrorCodeOf, ComputerUseError);
+  attachFastBatchHelpers(
+    computer,
+    COMPUTER_METHOD_NAMES,
+    excluded,
+    call,
+    unwrapEnvelope,
+    brokerErrorCodeOf,
+    ComputerUseError,
+  );
 
   const cua = {
     async describePointer(ref) {

@@ -17,6 +17,7 @@ import { resolveToolWorkingDirectory } from "../path-policy.js";
 import type { ToolExecutionContext } from "../types.js";
 import { supportsBashBackgroundLifecycle } from "./bash-background-lifecycle.js";
 import { isBashAutoBackgroundEligible } from "./bash-background-policy.js";
+import { assertManagedCuaInput } from "./bash-cua-input.js";
 import { decideBashCwdPolicy } from "./bash-cwd-policy.js";
 import {
   createBashBackgroundPerformanceTelemetry,
@@ -72,6 +73,7 @@ export async function executeBashHandler(
     return emptyBashOutput(parsed);
   }
 
+  await assertManagedCuaInput(parsed.command, context);
   const request = createExecutionRequest(parsed, context, timeoutPolicy);
   const progressTiming: BashProgressTiming = {};
   const commandTelemetry = startBashCommandTelemetry(parsed, context);

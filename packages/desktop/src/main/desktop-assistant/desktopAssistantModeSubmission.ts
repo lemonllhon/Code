@@ -8,8 +8,10 @@ import type {
 } from "@lcode/shared/desktop-assistant";
 import {
   classifyAutoAssistantIntent,
+  managedInputHint,
   resolveSmoothTargetContext,
   shouldAutoResolveSubmission,
+  uniqueFocusedWindow,
 } from "./desktopAssistantAutoRouter.js";
 import {
   classifyLocalDesktopReflex,
@@ -69,19 +71,25 @@ export async function handleAssistantTargetPreviewRequest(params: {
         (w) =>
           w.pid === params.selectedWindow!.pid && w.windowId === params.selectedWindow!.windowId,
       )
-    : listed.windows[0];
+    : uniqueFocusedWindow(listed.windows);
   if (!chosen) {
     return {
       mode: params.mode,
       status: "target_changed",
-      reasonCode: "selected_window_missing",
+      reasonCode: params.selectedWindow ? "selected_window_missing" : "no_target_window",
       candidates: listed.windows,
     };
   }
   const scope: DesktopAssistantTargetScope =
-    params.mode === "look" && params.requestedScope === "pointer" && listed.pointerContextAvailable
-      ? "pointer"
-      : "windowSummary";
+    params.mode === "look" && params.requestedScope === "pointer" ? "pointer" : "windowSummary";
+  if (scope === "pointer" && !listed.pointerContextAvailable) {
+    return {
+      mode: params.mode,
+      status: "capability_unavailable",
+      reasonCode: "pointer_unavailable",
+      candidates: listed.windows,
+    };
+  }
   const zh = params.locale === "zh-CN";
   const scopeSummary =
     scope === "pointer"
@@ -138,6 +146,7 @@ export async function dispatchAssistantModeSubmission(params: {
   requestId: string;
   clientId?: string;
   ensureReady?: () => Promise<void>;
+  isCurrent?: () => boolean;
   onSessionCreated?: (sessionId: string) => boolean | void;
   text: string;
   mode: DesktopAssistantMode;
@@ -153,6 +162,15 @@ export async function dispatchAssistantModeSubmission(params: {
 }> {
   let finalText = params.text;
   let toolDisallowlist: string[] | undefined;
+  let acting = false;
+  const caps = params.modeCapabilities ?? { ask: true, look: true, act: true };
+  const intent = classifyAutoAssistantIntent(params.text, caps, params.pointerRequested);
+  if (params.mode !== "auto" && !caps[params.mode]) {
+    return { status: "rejected", reasonCode: "mode_not_allowed" };
+  }
+  if ((params.mode === "auto" || params.mode === "act") && intent.blockedReason) {
+    return { status: "rejected", reasonCode: intent.blockedReason };
+  }
 
   if (params.mode === "ask") {
     // 问一问：零工具（覆盖子代理与写工具）、不附屏幕或剪贴板。
@@ -165,18 +183,15 @@ export async function dispatchAssistantModeSubmission(params: {
     })
   ) {
     // V2 阶段 1 顺滑模式 / 智能路由：自动解析当前前台或指针下非敏感目标（密码框仍硬拒绝）。
-    const caps = params.modeCapabilities ?? { ask: true, look: true, act: true };
     const decision =
-      params.mode === "auto"
-        ? classifyAutoAssistantIntent(
-            params.text,
-            { look: caps.look, act: caps.act },
-            params.pointerRequested,
-          )
+      params.mode === "auto" || (params.mode === "act" && !intent.keepFullSessionTools)
+        ? intent
         : {
             effectiveMode: params.mode,
-            preferPointer: params.pointerRequested === true,
-            allowAppLaunchWithoutWindow: params.mode === "act",
+            preferPointer:
+              params.mode === "look" ? params.pointerRequested === true : intent.preferPointer,
+            allowAppLaunchWithoutWindow:
+              params.mode === "act" && intent.allowAppLaunchWithoutWindow,
             keepFullSessionTools: params.mode === "act",
           };
     if (decision.effectiveMode === "ask") {
@@ -187,17 +202,17 @@ export async function dispatchAssistantModeSubmission(params: {
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
         effectiveMode: decision.effectiveMode,
-        preferPointer: decision.preferPointer || params.pointerRequested === true,
+        preferPointer: decision.preferPointer,
         allowAppLaunchWithoutWindow: decision.allowAppLaunchWithoutWindow,
       });
       if (!resolved.ok) {
         return { status: "rejected", reasonCode: resolved.reasonCode };
       }
-      if (resolved.contextAppendix) {
-        finalText = `${params.text}\n\n${resolved.contextAppendix}`;
-      }
+      finalText = `${params.text}\n\n${resolved.contextAppendix}`;
       if (resolved.forceReadOnlyTools) {
         toolDisallowlist = ["*"];
+      } else {
+        acting = true;
       }
     }
   } else if (params.mode === "look" || params.mode === "act") {
@@ -225,7 +240,7 @@ export async function dispatchAssistantModeSubmission(params: {
       if (!read.ok) {
         return {
           status: "rejected",
-          reasonCode: read.reason === "protected_field" ? "protected_field" : "target_changed",
+          reasonCode: read.reason === "window_changed" ? "target_changed" : read.reason,
         };
       }
       // 看一看：仅向模型提供经用户确认且已脱敏的只读观察，并用 "*" 锁死全部写/点击/子代理工具。
@@ -236,32 +251,32 @@ export async function dispatchAssistantModeSubmission(params: {
         read.contextText,
       ].join("\n");
       toolDisallowlist = ["*"];
+    } else if (!intent.keepFullSessionTools) {
+      toolDisallowlist = ["*"];
     } else {
       // 帮我做：派发前再次核实目标窗口存活，窗口消失或替换即阻断并要求重选，绝不误点。
-      if (typeof params.cuaPermissionService.listTargetWindows !== "function") {
-        return { status: "rejected", reasonCode: "cua_target_preview_unsupported" };
-      }
-      const liveList = await params.cuaPermissionService
-        .listTargetWindows(params.workspacePath, params.workspaceIdentity)
-        .catch(() => ({ ok: false as const, reason: "window-list-failed" as const }));
-      if (
-        !liveList.ok ||
-        !liveList.windows.some((w) => w.pid === target.pid && w.windowId === target.windowId)
-      ) {
-        return { status: "rejected", reasonCode: "target_changed" };
-      }
-      finalText = [
-        params.text,
-        "",
-        `[Desktop Assistant Confirmed Target Window: ${target.appDisplayName} — ${target.windowTitle} (pid=${target.pid}, window_id=${target.windowId}); obey all LCode approvals and do not act on other windows]`,
-      ].join("\n");
+      const resolved = await resolveSmoothTargetContext({
+        cuaPermissionService: params.cuaPermissionService,
+        workspacePath: params.workspacePath,
+        workspaceIdentity: params.workspaceIdentity,
+        effectiveMode: "act",
+        preferPointer: intent.preferPointer,
+        allowAppLaunchWithoutWindow: false,
+        confirmedTarget: target,
+      });
+      if (!resolved.ok) return { status: "rejected", reasonCode: resolved.reasonCode };
+      finalText = [params.text, "", resolved.contextAppendix].join("\n");
+      acting = true;
     }
   }
 
   // 原因：Local Host 对 terminal-client attachment 强校验 V4 握手与 boundClientId 一致性；
   // 必须先完成握手并使用与 initializeConversationV4 绑定的同一 clientId，否则全部命令报 handshakeRequired/clientMismatch。
+  const stale = { status: "rejected", reasonCode: "stale_generation" } as const;
+  if (params.isCurrent?.() === false) return stale;
   if (params.ensureReady) {
     await params.ensureReady();
+    if (params.isCurrent?.() === false) return stale;
   }
   const envelopeClientId = params.clientId?.trim() || `desktop-assistant-${params.requestId}`;
   let targetSessionId = params.sessionId.trim();
@@ -295,15 +310,13 @@ export async function dispatchAssistantModeSubmission(params: {
     }
     targetSessionId = createdId;
     // createSession 在途时可能已换绑。原草稿失效后不再向创建出的会话发送指令。
-    if (params.onSessionCreated?.(createdId) === false) {
-      return { status: "rejected", reasonCode: "stale_generation" };
-    }
+    if (params.isCurrent?.() === false || params.onSessionCreated?.(createdId) === false)
+      return stale;
   }
 
-  const reflex =
-    params.mode === "auto" || params.mode === "act"
-      ? classifyLocalDesktopReflex(params.text)
-      : null;
+  const reflex = acting ? classifyLocalDesktopReflex(params.text) : null;
+  const inputHint = acting ? managedInputHint(params.text) : undefined;
+  if (inputHint) finalText = [finalText, "", inputHint].join("\n");
   if (reflex?.kind === "launchHint") {
     finalText = `${finalText}\n\n[Desktop Fast-Path Reflex Hint: launch/focus "${reflex.appDisplayName}" directly via Computer Use without unnecessary extra planning turns]`;
   } else if (reflex?.kind === "scroll") {
@@ -312,7 +325,7 @@ export async function dispatchAssistantModeSubmission(params: {
 
   const requestedDelivery = resolveAssistantRequestedDelivery({
     text: params.text,
-    mode: params.mode,
+    mode: toolDisallowlist ? "ask" : params.mode,
     sessionRunning: params.sessionRunning === true,
   });
 

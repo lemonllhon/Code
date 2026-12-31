@@ -7,7 +7,8 @@ description: "Use when a task needs a native desktop app's own UI or the OS. For
 
 Read or operate the UI of native apps on the user's computer.
 
-- Prefer a dedicated connector, API, CLI or skill when one can complete the task.
+- For explicit native mouse or keyboard instructions use managed Computer Use.
+  For other tasks prefer a dedicated connector, API, CLI or skill when suitable.
 - For browser and web tasks, use Browser Use instead.
 - Do not use AppleScript, `osascript`, JXA, System Events, shell commands, or any
   other UI-automation technology unless the user explicitly asks for that
@@ -36,9 +37,29 @@ const { setupComputerUseRuntime } = await import(
 await setupComputerUseRuntime({ globals: globalThis });
 ```
 
+## Direct desktop and voice commands
+
+For a specific desktop click, shortcut or dictation, use the accessibility tree
+to locate the control and prefer managed events to perform the requested input.
+Use the supplied foreground PID and window ID. In the bootstrap cell bind
+`const app = await agent.computerUse.getApp({pid, window_id})` and inspect
+`const { elements } = await app.getState()`. Match a unique visible, enabled
+control and use its actual index. Avoid a separate inventory tour.
+
+- Click with `await app.click(index, { strategy: "event" })`.
+- For click then type, use `await app.clickAndType(index, text)`. It checks
+  the click receipt and focused field before typing. For dictation into the
+  existing focused field use `await app.typeAtFocus(text)`.
+- Preserve literal text. Never append Enter, submit, or save without a request.
+  Use `await app.pressKey(chord)` for an explicit key or shortcut.
+- If the target cannot be identified, ask for the field name or focus. Stop on
+  manual takeover, blocked permissions or uncertain delivery. Never work around
+  these outcomes with a script or repeat the whole operation. Use the existing
+  approval flow for sensitive actions.
+
 ## Accessibility first
 
-Accessibility is the primary action path. It is semantic, precise, works on a
+For other UI tasks accessibility is the primary action path. It is semantic, precise, works on a
 background app and does not steal the user's focus.
 
 1. Observe, then search the returned tree for the target by its role, name,
@@ -47,7 +68,7 @@ background app and does not steal the user's focus.
    advertises a semantic action, `performSecondaryAction` is also correct.
 3. For a settable element prefer `setValue` over typing or pasting. Reach for
    `paste` only when the target is not settable or the content is rich text.
-4. Keyboard input is the fallback: use `pressKey` only when no element expresses
+4. For these other tasks, use `pressKey` only when no element expresses
    the operation, or the user asked for keyboard interaction. Coordinates are the
    last fallback, for canvas, games and Electron content accessibility cannot see.
 
@@ -111,6 +132,9 @@ type PasteOptions = { format?: "text" | "md" | "html" };
 type PressKeyOptions = { holdSeconds?: number; strategy?: Strategy };
 
 interface Target {
+  getState(): Promise<{app: AppRef; window: {window_id: number; focused: boolean}; elements: Array<{index:number; role:string; name?:string | null; editable?:boolean; focused?:boolean; visible?:boolean; enabled?:boolean; sensitive?:boolean}>; text: string}>;
+  clickAndType(index: number, text: string): Promise<void>;
+  typeAtFocus(text: string): Promise<void>;
   getAXState(options?: StateOptions): Promise<string>;
   getScreenshot(
     options?: ObservationOptions & { compareWithPrevious?: boolean },
@@ -335,7 +359,7 @@ X keysym style: `"a"`, `"Return"`, `"Tab"`, `"Control_L+a"`, `"super+c"`, `"Up"`
 macOS uses `cmd`; Linux and Windows use `ctrl`. Use `{ holdSeconds }` to hold a
 key or chord for a duration rather than simulating repeated presses.
 
-Bind keyboard input to a specific app or element. Prefer `setValue` for settable
+Bind keyboard input to a specific app or element. For value replacement prefer `setValue` for settable
 plain text fields. Plain `paste` types text. HTML and Markdown paste require
 richPaste support, a live desktop turn and a restorable clipboard. Basic formatting
 is preserved. Verify the focused field after pasting. If the result is uncertain,

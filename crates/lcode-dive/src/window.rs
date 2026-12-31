@@ -62,11 +62,12 @@ mod win_impl {
         GetMessageW, GetWindowRect, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
         RegisterClassW, SetCursor, SetTimer, SetWindowDisplayAffinity, SetWindowPos, ShowWindow,
         SystemParametersInfoW, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
-        HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, MSG, SPI_GETWORKAREA,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
+        HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, MA_NOACTIVATE, MSG,
+        SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
         SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CHAR,
-        WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_SETCURSOR, WM_TIMER,
-        WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+        WM_SETCURSOR, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_POPUP,
     };
 
     use super::WindowLaunchConfig;
@@ -657,7 +658,6 @@ mod win_impl {
             },
             NotchHit::ConfirmTarget => {
                 let _ = rt.state.confirm_selected_target();
-                activate_input = true;
             }
             NotchHit::ApproveOnce => {
                 let req = next_req_id(rt, "approve-once");
@@ -726,6 +726,12 @@ mod win_impl {
                 }
             }
             NotchHit::DraftBox => {
+                // 原生编辑框独立接收焦点。初始化失败时也只在用户主动点击文字区后激活备用编辑。
+                if rt.input_overlay.is_none() {
+                    let _ = unsafe {
+                        windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd)
+                    };
+                }
                 activate_input = true;
             }
             NotchHit::None => {}
@@ -737,6 +743,12 @@ mod win_impl {
         present_window(hwnd, rt, activate_input);
     }
 
+    #[test]
+    fn input_focus_is_preserved_on_island_clicks() {
+        let result = unsafe { wnd_proc(HWND::default(), WM_MOUSEACTIVATE, WPARAM(0), LPARAM(0)) };
+        assert_eq!(result.0, MA_NOACTIVATE as isize);
+    }
+
     unsafe extern "system" fn wnd_proc(
         hwnd: HWND,
         msg: u32,
@@ -744,6 +756,8 @@ mod win_impl {
         lparam: LPARAM,
     ) -> LRESULT {
         match msg {
+            // 灵动岛只接收点击，麦克风、停止和拖动不能抢走被控应用的键盘焦点。
+            WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
             WM_TIMER => {
                 let timer_id = wparam.0;
                 if let Ok(mut guard) = runtime_slot().lock() {
@@ -1193,6 +1207,7 @@ mod win_impl {
             };
             let _ = RegisterClassW(&wc);
             let ex_style = WS_EX_LAYERED
+                | WS_EX_NOACTIVATE
                 | WS_EX_TOOLWINDOW
                 | if config.always_on_top {
                     WS_EX_TOPMOST
