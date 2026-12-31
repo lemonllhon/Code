@@ -130,6 +130,16 @@ fn expanded_has_real_space_for_three_rows_and_separate_editing() {
     let mut state = MinimalShellState::new();
     state.locale = LocaleKind::ZhCn;
     state.theme = ThemeKind::Dark;
+    let empty_expanded = frame(&state, IslandMode::Expanded, 1.0, false);
+    for name in ["计划", "工具", "回复"] {
+        assert!(!empty_expanded.texts.iter().any(|line| line.text == name));
+    }
+    assert!(has(&empty_expanded, NotchHit::DraftBox));
+    assert!(has(&empty_expanded, NotchHit::Submit));
+
+    state.plan_summary = Some("第一步".into());
+    state.tool_summary = Some("读取文件".into());
+    state.reply_summary = Some("已完成".into());
     let expanded = frame(&state, IslandMode::Expanded, 1.0, false);
     let input = expanded.input_rect.unwrap();
     for name in ["计划", "工具", "回复"] {

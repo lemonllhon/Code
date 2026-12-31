@@ -8,7 +8,7 @@
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
 use crate::protocol::{
-    AssistantMode, ProgressPhase, TakeoverPhase, TargetPreviewStatus, ThemeKind,
+    AssistantMode, ProgressPhase, TakeoverPhase, TargetPreviewStatus, ThemeKind, ThemeTokens,
 };
 use crate::state::MinimalShellState;
 
@@ -19,9 +19,9 @@ pub const IDLE_W: f32 = 48.0;
 pub const IDLE_H: f32 = 48.0;
 pub const COMPACT_W: f32 = 344.0;
 pub const COMPACT_H: f32 = 56.0;
-pub const EXPANDED_W: f32 = 444.0;
-pub const EXPANDED_COMPACT_H: f32 = 272.0;
-pub const EXPANDED_DETAILED_H: f32 = 306.0;
+pub const EXPANDED_W: f32 = 432.0;
+pub const EXPANDED_COMPACT_H: f32 = 156.0;
+pub const EXPANDED_DETAILED_H: f32 = 176.0;
 pub const SHADOW_PAD: f32 = 18.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,6 +240,71 @@ struct Palette {
     btn_fg: (u8, u8, u8),
     shadow_rgb: (u8, u8, u8),
     shadow_alpha: f32,
+}
+
+fn parse_hex_rgb(raw: &str) -> Option<(u8, u8, u8)> {
+    let s = raw.trim().strip_prefix('#')?;
+    if s.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+    Some((r, g, b))
+}
+
+fn palette_from_tokens(tokens: &ThemeTokens) -> Option<Palette> {
+    let bg = parse_hex_rgb(&tokens.bg)?;
+    let surface = parse_hex_rgb(&tokens.surface)?;
+    let surface_hover = parse_hex_rgb(&tokens.surface_hover)?;
+    let border = parse_hex_rgb(&tokens.border)?;
+    let fg = parse_hex_rgb(&tokens.fg)?;
+    let subtle = parse_hex_rgb(&tokens.subtle)?;
+    let muted = parse_hex_rgb(&tokens.muted)?;
+    let accent = parse_hex_rgb(&tokens.accent)?;
+    let btn_fg = parse_hex_rgb(&tokens.btn_fg)?;
+    let is_light = (0.299 * bg.0 as f32 + 0.587 * bg.1 as f32 + 0.114 * bg.2 as f32) > 128.0;
+    Some(Palette {
+        bg: (bg.0, bg.1, bg.2, if is_light { 250 } else { 248 }),
+        surface: (surface.0, surface.1, surface.2, 255),
+        surface_hover: (surface_hover.0, surface_hover.1, surface_hover.2, 255),
+        border: (border.0, border.1, border.2, if is_light { 255 } else { 235 }),
+        sheen: if is_light {
+            (255, 255, 255, 200)
+        } else {
+            (255, 255, 255, 24)
+        },
+        fg,
+        subtle,
+        muted,
+        accent: (accent.0, accent.1, accent.2, 255),
+        danger: if is_light {
+            (218, 52, 48, 255)
+        } else {
+            (232, 66, 60, 255)
+        },
+        ok: if is_light {
+            (22, 148, 78, 255)
+        } else {
+            (46, 204, 118, 255)
+        },
+        warn: if is_light {
+            (214, 134, 16, 255)
+        } else {
+            (245, 174, 44, 255)
+        },
+        btn_fg,
+        shadow_rgb: if is_light { (20, 24, 34) } else { (0, 0, 0) },
+        shadow_alpha: if is_light { 0.14 } else { 0.38 },
+    })
+}
+
+fn palette_for_state(state: &MinimalShellState) -> Palette {
+    state
+        .theme_tokens
+        .as_ref()
+        .and_then(palette_from_tokens)
+        .unwrap_or_else(|| palette_for(state.theme))
 }
 
 fn palette_for(theme: ThemeKind) -> Palette {
@@ -471,6 +536,12 @@ fn needs_target_card(state: &MinimalShellState) -> bool {
         || state.target_preview_status == Some(TargetPreviewStatus::ProtectedField))
 }
 
+fn show_cua_settings_link(state: &MinimalShellState) -> bool {
+    state.last_status_notice.is_some()
+        && !state.mode_allowed(AssistantMode::Act)
+        && state.pending_approval.is_none()
+}
+
 pub fn target_logical_size(
     state: &MinimalShellState,
     mode: IslandMode,
@@ -486,13 +557,27 @@ pub fn target_logical_size(
             } else {
                 EXPANDED_COMPACT_H
             };
+            let rows = voice::Surface::progress_rows(state).len();
+            let extra_progress = if rows > 0 {
+                16.0 + rows as f32 * 21.0 + 10.0
+            } else {
+                0.0
+            };
+            let extra_notice = if show_cua_settings_link(state) {
+                24.0
+            } else {
+                0.0
+            };
             let extra_approval = if state.pending_approval.is_some() {
                 48.0
             } else {
                 0.0
             };
             let extra_target = if needs_target_card(state) { 60.0 } else { 0.0 };
-            (EXPANDED_W, base + extra_approval + extra_target)
+            (
+                EXPANDED_W,
+                base + extra_progress + extra_notice + extra_approval + extra_target,
+            )
         }
     }
 }
@@ -562,7 +647,7 @@ fn render_island_inner(
     has_native_input: bool,
 ) -> NotchFrame {
     let zh = state.is_zh();
-    let pal = palette_for(state.theme);
+    let pal = palette_for_state(state);
     let shell_w = motion.width.value.max(IDLE_W);
     let shell_h = motion.height.value.max(IDLE_H);
     let total_w_logical = shell_w + shadow_pad_logical * 2.0;
@@ -692,27 +777,18 @@ fn render_island_inner(
             texts,
         };
     }
-    surface.expanded(state, shell_logical, waveform_bars);
-    let show_cua_link = state.last_status_notice.is_some()
-        && !state.mode_allowed(AssistantMode::Act)
-        && state.pending_approval.is_none();
-    let mode_y = oy + 138.;
-    let title_label = match (&state.workspace_display_name, &state.session_display_name) {
-        (Some(w), Some(s)) if s != "Current session" => format!("{w} · {s}"),
-        (Some(w), _) => w.clone(),
-        _ => "LCode".into(),
-    };
-    let context_rect = Rect {
-        x: ox + 194.,
-        y: mode_y,
-        w: shell_w - 208.,
-        h: 26.,
-    };
-    if show_cua_link {
-        push_hit(&mut hits, NotchHit::OpenComputerUseSettings, context_rect);
+    let mut cursor_y = surface.expanded(state, shell_logical, waveform_bars);
+    if show_cua_settings_link(state) {
+        let link_rect = Rect {
+            x: ox + 16.,
+            y: cursor_y - 2.,
+            w: shell_w - 32.,
+            h: 20.,
+        };
+        push_hit(&mut hits, NotchHit::OpenComputerUseSettings, link_rect);
         push_text(
             &mut texts,
-            context_rect,
+            link_rect,
             if zh {
                 "打开电脑控制设置 ↗"
             } else {
@@ -720,100 +796,12 @@ fn render_island_inner(
             }
             .into(),
             pal.fg,
-            12.,
-            true,
-            false,
-        );
-    } else {
-        push_text(
-            &mut texts,
-            context_rect,
-            title_label,
-            pal.subtle,
-            12.,
-            false,
-            false,
-        );
-    }
-    // 四段式模式胶囊（智能 / 问 / 看 / 做）—— 禁用态也允许点击并明确反馈原因
-    let seg_bg = Rect {
-        x: ox + 14.0,
-        y: mode_y,
-        w: 170.0,
-        h: 26.0,
-    };
-    fill_rounded(&mut pixmap, seg_bg.scaled(scale), 12.0 * scale, pal.surface);
-    let modes: [(AssistantMode, NotchHit, NotchHit, &str, &str); 4] = [
-        (
-            AssistantMode::Auto,
-            NotchHit::ModeAuto,
-            NotchHit::ModeAuto,
-            "智能",
-            "Auto",
-        ),
-        (
-            AssistantMode::Ask,
-            NotchHit::ModeAsk,
-            NotchHit::ModeAsk,
-            "问",
-            "Ask",
-        ),
-        (
-            AssistantMode::Look,
-            NotchHit::ModeLook,
-            NotchHit::ModeLookDisabled,
-            "看",
-            "Look",
-        ),
-        (
-            AssistantMode::Act,
-            NotchHit::ModeAct,
-            NotchHit::ModeActDisabled,
-            "做",
-            "Act",
-        ),
-    ];
-    for (idx, (m, hit_ok, hit_dis, l_zh, l_en)) in modes.iter().enumerate() {
-        let allowed = state.mode_allowed(*m);
-        let active = state.selected_mode == *m;
-        let pill = Rect {
-            x: seg_bg.x + 2.0 + idx as f32 * 41.5,
-            y: seg_bg.y + 2.0,
-            w: 40.5,
-            h: 22.0,
-        };
-        let hit_kind = if allowed { *hit_ok } else { *hit_dis };
-        if active || hovered_hit == hit_kind {
-            fill_rounded(
-                &mut pixmap,
-                pill.scaled(scale),
-                10.0 * scale,
-                if active {
-                    pal.accent
-                } else {
-                    pal.surface_hover
-                },
-            );
-        }
-        push_hit(&mut hits, hit_kind, pill);
-        push_text(
-            &mut texts,
-            pill,
-            if zh { *l_zh } else { *l_en }.into(),
-            if active {
-                pal.btn_fg
-            } else if allowed {
-                pal.fg
-            } else {
-                pal.muted
-            },
             11.5,
-            active,
             true,
+            false,
         );
+        cursor_y += 24.;
     }
-
-    let mut cursor_y = oy + 172.;
     // 内联审批确认卡（支持单次允许/拒绝，同时保留跳转 LCode 详情）
     if let Some(approval) = &state.pending_approval {
         let card = Rect {
@@ -1122,80 +1110,52 @@ fn render_island_inner(
         cursor_y += 60.0;
     }
 
-    // 原生输入框槽位（Windows 下叠加无边框原生 EDIT，完整支持中文 IME）
-    let draft_h = if detail == NotchDetail::Detailed {
-        64.0
-    } else {
-        52.0
-    };
+    // 一体化 Composer（圆角大框内嵌原生输入槽位 + 语音胶囊 + 圆形发送钮）
+    let composer_h = (oy + shell_h - 14.0 - cursor_y).max(82.0);
     let draft_rect = Rect {
         x: ox + 14.0,
         y: cursor_y,
         w: shell_w - 28.0,
-        h: draft_h,
+        h: composer_h,
     };
     fill_rounded(
         &mut pixmap,
         draft_rect.scaled(scale),
-        12.0 * scale,
+        16.0 * scale,
         pal.surface,
     );
     stroke_rounded(
         &mut pixmap,
         draft_rect.scaled(scale),
-        12.0 * scale,
+        16.0 * scale,
         pal.border,
         1.0 * scale,
     );
     push_hit(&mut hits, NotchHit::DraftBox, draft_rect);
 
+    let bar_h = 30.0;
+    let bar_y = draft_rect.y + draft_rect.h - bar_h - 8.0;
     let inner_input = Rect {
-        x: draft_rect.x + 10.0,
-        y: draft_rect.y + 8.0,
-        w: draft_rect.w - 20.0,
-        h: draft_rect.h - 16.0,
+        x: draft_rect.x + 12.0,
+        y: draft_rect.y + 10.0,
+        w: draft_rect.w - 24.0,
+        h: (bar_y - draft_rect.y - 14.0).max(24.0),
     };
     let input_rect = Some(inner_input.scaled(scale));
 
     let live = voice::listening(state);
     if !has_native_input {
         let draft_display = if state.draft_text.is_empty() {
-            match state.selected_mode {
-                _ if live && state.continuous_listening => {
-                    if zh {
-                        "可以继续说，也可以打字补充…"
-                    } else {
-                        "Keep speaking or type a follow-up…"
-                    }
+            if live && state.continuous_listening {
+                if zh {
+                    "继续补充说明…"
+                } else {
+                    "Keep speaking or type a follow-up…"
                 }
-                AssistantMode::Auto => {
-                    if zh {
-                        "输入指令，例如「打开计算器」…"
-                    } else {
-                        "Type a command, e.g. “Open Calculator”…"
-                    }
-                }
-                AssistantMode::Ask => {
-                    if zh {
-                        "输入想问的问题…"
-                    } else {
-                        "Type or dictate a question..."
-                    }
-                }
-                AssistantMode::Look => {
-                    if zh {
-                        "说明想看的内容（支持直接指着按钮提问）…"
-                    } else {
-                        "Describe what you want to inspect..."
-                    }
-                }
-                AssistantMode::Act => {
-                    if zh {
-                        "说出想让 LCode 帮你做的事…"
-                    } else {
-                        "Describe what LCode should do..."
-                    }
-                }
+            } else if zh {
+                "说说你要做什么，或直接输入…"
+            } else {
+                "Ask anything or type a command…"
             }
             .to_string()
         } else {
@@ -1206,7 +1166,7 @@ fn render_island_inner(
             inner_input,
             draft_display,
             if state.draft_text.is_empty() {
-                pal.subtle
+                pal.muted
             } else {
                 pal.fg
             },
@@ -1222,31 +1182,23 @@ fn render_island_inner(
         } else {
             "Session model"
         });
-        let voice_label = match &state.voice_summary {
-            Some(v) if v.enabled && v.available => v
-                .primary_channel_label
-                .clone()
-                .unwrap_or_else(|| if zh { "语音就绪" } else { "Voice ready" }.into()),
-            _ => if zh { "语音未配置" } else { "Voice off" }.into(),
-        };
         push_text(
             &mut texts,
             Rect {
-                x: ox + 16.0,
-                y: draft_rect.y + draft_rect.h + 5.0,
-                w: shell_w - 32.0,
-                h: 16.0,
+                x: draft_rect.x + 12.0,
+                y: draft_rect.y + 3.0,
+                w: draft_rect.w - 24.0,
+                h: 12.0,
             },
-            format!("{model_name} · {voice_label}"),
+            model_name.to_string(),
             pal.muted,
-            10.5,
+            9.5,
             false,
             false,
         );
     }
 
-    // 底部操作条（左：语音听写/配置；中：按需停止或红色接管；右：主发送圆角钮）
-    let bar_y = oy + shell_h - 40.0;
+    // 内嵌操作条（左：语音胶囊；中：按需停止/接管电脑；右：圆形发送钮）
     let voice_ready = state
         .voice_summary
         .as_ref()
@@ -1256,41 +1208,35 @@ fn render_island_inner(
     } else {
         NotchHit::OpenVoiceSettings
     };
+    let mic_w = if live { 92.0 } else { 76.0 };
     let mic_btn = Rect {
-        x: ox + 14.0,
+        x: draft_rect.x + 10.0,
         y: bar_y,
-        w: 88.0,
-        h: 28.0,
+        w: mic_w,
+        h: bar_h,
     };
     let mic_bg = if live {
-        pal.warn
+        (139, 92, 246, 255)
+    } else if hovered_hit == mic_hit {
+        pal.surface_hover
     } else {
-        pill_bg(mic_hit, false)
+        pal.bg
     };
-    fill_rounded(&mut pixmap, mic_btn.scaled(scale), 14.0 * scale, mic_bg);
+    fill_rounded(&mut pixmap, mic_btn.scaled(scale), 15.0 * scale, mic_bg);
     push_hit(&mut hits, mic_hit, mic_btn);
     push_text(
         &mut texts,
         mic_btn,
-        match (
-            live,
-            voice_ready,
-            state.assistant_prefs.voice_auto_submit || state.continuous_listening,
-            zh,
-        ) {
-            (true, _, true, true) => "结束语音",
-            (true, _, true, false) => "End voice",
-            (true, _, false, true) => "结束听写",
-            (true, _, false, false) => "End dictation",
-            (_, true, true, true) => "开始语音",
-            (_, true, true, false) => "Speak",
-            (_, true, false, true) => "语音听写",
-            (_, true, false, false) => "Dictate",
-            (_, _, _, true) => "配置语音",
-            _ => "Voice setup",
+        match (live, voice_ready, zh) {
+            (true, _, true) => "聆听中",
+            (true, _, false) => "Listening",
+            (_, true, true) => "语音",
+            (_, true, false) => "Voice",
+            (_, _, true) => "配语音",
+            _ => "Voice",
         }
         .into(),
-        if live { (20, 20, 24) } else { pal.fg },
+        if live { (255, 255, 255) } else { pal.fg },
         12.0,
         true,
         true,
@@ -1298,33 +1244,33 @@ fn render_island_inner(
 
     if state.cua_turn.is_some() {
         let to_btn = Rect {
-            x: ox + 110.0,
+            x: mic_btn.x + mic_btn.w + 8.0,
             y: bar_y,
-            w: 96.0,
-            h: 28.0,
+            w: 84.0,
+            h: bar_h,
         };
-        fill_rounded(&mut pixmap, to_btn.scaled(scale), 14.0 * scale, pal.danger);
+        fill_rounded(&mut pixmap, to_btn.scaled(scale), 15.0 * scale, pal.danger);
         push_hit(&mut hits, NotchHit::Takeover, to_btn);
         push_text(
             &mut texts,
             to_btn,
             if zh { "接管电脑" } else { "Take over" }.into(),
             pal.btn_fg,
-            12.0,
+            11.5,
             true,
             true,
         );
     } else if state.active_foreground_execution_id.is_some() {
         let stop_btn = Rect {
-            x: ox + 110.0,
+            x: mic_btn.x + mic_btn.w + 8.0,
             y: bar_y,
-            w: 72.0,
-            h: 28.0,
+            w: 62.0,
+            h: bar_h,
         };
         fill_rounded(
             &mut pixmap,
             stop_btn.scaled(scale),
-            14.0 * scale,
+            15.0 * scale,
             pill_bg(NotchHit::Stop, false),
         );
         push_hit(&mut hits, NotchHit::Stop, stop_btn);
@@ -1333,22 +1279,23 @@ fn render_island_inner(
             stop_btn,
             if zh { "停止" } else { "Stop" }.into(),
             pal.fg,
-            12.0,
+            11.5,
             true,
             true,
         );
     }
 
+    let send_size = 30.0;
     let submit_btn = Rect {
-        x: ox + shell_w - 94.0,
+        x: draft_rect.x + draft_rect.w - send_size - 10.0,
         y: bar_y,
-        w: 80.0,
-        h: 28.0,
+        w: send_size,
+        h: send_size,
     };
     fill_rounded(
         &mut pixmap,
         submit_btn.scaled(scale),
-        14.0 * scale,
+        (send_size * 0.5) * scale,
         pal.accent,
     );
     push_hit(&mut hits, NotchHit::Submit, submit_btn);
@@ -1356,19 +1303,13 @@ fn render_island_inner(
         &mut texts,
         submit_btn,
         if state.pending_submit_request_id.is_some() {
-            if zh {
-                "发送中…"
-            } else {
-                "Sending"
-            }
-        } else if zh {
-            "发送"
+            "…"
         } else {
-            "Send"
+            "↑"
         }
         .into(),
         pal.btn_fg,
-        12.0,
+        14.0,
         true,
         true,
     );

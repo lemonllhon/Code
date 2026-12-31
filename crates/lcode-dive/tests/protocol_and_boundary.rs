@@ -541,6 +541,7 @@ fn notch_ui_exposes_voice_settings_when_unconfigured_and_collapsed_cua_takeover(
             binding_generation: 1,
             config_revision: 1,
             theme: ThemeKind::Light,
+            theme_tokens: None,
             locale: LocaleKind::ZhCn,
             model_display_name: Some("fixture-model".into()),
             voice_summary: VoiceSummary {
@@ -577,6 +578,7 @@ fn notch_ui_exposes_voice_settings_when_unconfigured_and_collapsed_cua_takeover(
             binding_generation: 1,
             config_revision: 2,
             theme: ThemeKind::Dark,
+            theme_tokens: None,
             locale: LocaleKind::EnUs,
             model_display_name: Some("fixture-model".into()),
             voice_summary: VoiceSummary {
@@ -936,14 +938,21 @@ fn dynamic_island_three_states_preserve_draft_on_reject_and_explain_disabled_mod
         true,
     );
     assert!(exp_frame.input_rect.is_some());
-    assert!(exp_frame
+    // 新版展开面板已移除冗余的「智能 / 问 / 看 / 做」四段模式切换胶囊，直接输入或语音。
+    assert!(!exp_frame
         .hits
         .iter()
-        .any(|h| h.hit == NotchHit::ModeActDisabled));
+        .any(|h| matches!(h.hit, NotchHit::ModeAuto | NotchHit::ModeAsk | NotchHit::ModeLook | NotchHit::ModeLookDisabled | NotchHit::ModeAct | NotchHit::ModeActDisabled)));
 
     // Clicking disabled Act mode explains the exact reason and surfaces 1-click CUA settings link.
     state.explain_mode_unavailable(AssistantMode::Act);
     assert!(state.last_status_notice.is_some());
+    let (nw, nh) = target_logical_size(&state, IslandMode::Expanded, NotchDetail::Compact, false);
+    for _ in 0..120 {
+        if motion.advance(nw, nh, false, false, 1.0 / 60.0) {
+            break;
+        }
+    }
     let notice_frame = render_island(
         &state,
         IslandMode::Expanded,
@@ -1060,6 +1069,7 @@ fn v2_phase1_vad_voice_reflex_auto_mode_and_inline_approval_capsule() {
             binding_generation: 1,
             config_revision: 1,
             theme: ThemeKind::Dark,
+            theme_tokens: None,
             locale: LocaleKind::ZhCn,
             model_display_name: Some("test-model".into()),
             voice_summary: VoiceSummary {

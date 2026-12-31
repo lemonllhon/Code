@@ -34,6 +34,7 @@ export async function pushAssistantConfigSummary(params: {
   return params.coordinator.sendConfigSummary({
     configRevision: params.nextRevision,
     theme: params.ctx?.theme ?? "dark",
+    ...(params.ctx?.themeTokens ? { themeTokens: params.ctx.themeTokens } : {}),
     locale: params.ctx?.locale ?? summary.locale,
     ...(params.ctx?.modelDisplayName ? { modelDisplayName: params.ctx.modelDisplayName } : {}),
     voiceSummary: summary.voiceSummary,

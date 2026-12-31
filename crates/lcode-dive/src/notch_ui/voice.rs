@@ -322,29 +322,9 @@ impl Surface<'_> {
         );
     }
 
-    pub(super) fn expanded(&mut self, s: &MinimalShellState, shell: Rect, levels: &[f32; 12]) {
+    pub(super) fn progress_rows(s: &MinimalShellState) -> Vec<(&'static str, &str)> {
         let zh = s.is_zh();
-        let p = self.palette;
-        let x = shell.x + 14.;
-        let y = shell.y;
-        self.hit(NotchHit::DragBar, area(x, y + 4., shell.w - 28., 50.));
-        self.headline(s, area(x, y + 5., shell.w - 134., 48.), levels, true);
-        self.button(
-            area(x + shell.w - 121., y + 15., 61., 28.),
-            NotchHit::OpenSession,
-            if zh { "主窗口" } else { "LCode" },
-            false,
-        );
-        self.button(
-            area(x + shell.w - 54., y + 15., 28., 28.),
-            NotchHit::ToggleExpand,
-            "–",
-            false,
-        );
-        let left = x + 4.;
-        let rule = area(x, y + 57., shell.w - 28., 1.);
-        fill_rounded(self.pixels, rule.scaled(self.scale), 0., p.border);
-        for (i, (title, summary)) in [
+        [
             (if zh { "计划" } else { "Plan" }, s.plan_summary.as_deref()),
             (if zh { "工具" } else { "Tools" }, s.tool_summary.as_deref()),
             (
@@ -353,25 +333,64 @@ impl Surface<'_> {
             ),
         ]
         .into_iter()
-        .enumerate()
-        {
-            let top = y + 63. + i as f32 * 23.;
-            self.label(
-                area(left, top, 48., 21.),
-                title,
-                p.subtle,
-                12.,
-                false,
-                false,
-            );
-            self.label(
-                area(left + 55., top, shell.w - 92., 21.),
-                summary.unwrap_or("—"),
-                if summary.is_some() { p.fg } else { p.subtle },
-                12.5,
-                false,
-                false,
-            );
+        .filter_map(|(k, v)| {
+            let trimmed = v?.trim();
+            if trimmed.is_empty() || trimmed == "—" {
+                None
+            } else {
+                Some((k, trimmed))
+            }
+        })
+        .collect()
+    }
+
+    pub(super) fn expanded(&mut self, s: &MinimalShellState, shell: Rect, levels: &[f32; 12]) -> f32 {
+        let zh = s.is_zh();
+        let p = self.palette;
+        let x = shell.x + 14.;
+        let y = shell.y;
+        self.hit(NotchHit::DragBar, area(x, y + 4., shell.w - 28., 46.));
+        self.headline(s, area(x, y + 5., shell.w - 134., 44.), levels, true);
+        self.button(
+            area(x + shell.w - 121., y + 14., 61., 26.),
+            NotchHit::OpenSession,
+            if zh { "主窗口" } else { "LCode" },
+            false,
+        );
+        self.button(
+            area(x + shell.w - 54., y + 14., 26., 26.),
+            NotchHit::ToggleExpand,
+            "–",
+            false,
+        );
+
+        let rows = Self::progress_rows(s);
+        let mut cursor_y = y + 58.;
+        if !rows.is_empty() {
+            let card_h = 16. + rows.len() as f32 * 21.;
+            let card = area(x, cursor_y, shell.w - 28., card_h);
+            fill_rounded(self.pixels, card.scaled(self.scale), 14. * self.scale, p.surface);
+            for (i, (title, summary)) in rows.into_iter().enumerate() {
+                let row_y = card.y + 8. + i as f32 * 21.;
+                let badge = area(card.x + 10., row_y + 1., 34., 17.);
+                fill_rounded(
+                    self.pixels,
+                    badge.scaled(self.scale),
+                    5. * self.scale,
+                    p.surface_hover,
+                );
+                self.label(badge, title, p.subtle, 10.5, true, true);
+                self.label(
+                    area(card.x + 52., row_y, card.w - 62., 19.),
+                    summary,
+                    p.fg,
+                    12.,
+                    false,
+                    false,
+                );
+            }
+            cursor_y += card_h + 10.;
         }
+        cursor_y
     }
 }

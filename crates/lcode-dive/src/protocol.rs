@@ -220,6 +220,20 @@ pub enum ThemeKind {
     System,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThemeTokens {
+    pub bg: String,
+    pub surface: String,
+    pub surface_hover: String,
+    pub border: String,
+    pub fg: String,
+    pub subtle: String,
+    pub muted: String,
+    pub accent: String,
+    pub btn_fg: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LocaleKind {
     #[serde(rename = "zh-CN")]
@@ -579,6 +593,8 @@ pub enum HostToAssistantMessage {
         binding_generation: u64,
         config_revision: u64,
         theme: ThemeKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        theme_tokens: Option<ThemeTokens>,
         locale: LocaleKind,
         #[serde(skip_serializing_if = "Option::is_none")]
         model_display_name: Option<String>,

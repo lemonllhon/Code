@@ -90,6 +90,8 @@ export function decodeStrictAudioPcmBase64(value: string): Uint8Array | null {
   return decoded.length > 0 ? decoded : null;
 }
 
+import { desktopAssistantThemeTokensSchema } from "./settings.js";
+
 const bindingHeaderShape = {
   bindingId: nonEmptyIdSchema,
   bindingGeneration: nonNegIntSchema,
@@ -251,6 +253,7 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
       ...bindingHeaderShape,
       configRevision: nonNegIntSchema,
       theme: z.enum(["light", "dark", "system"]),
+      themeTokens: desktopAssistantThemeTokensSchema.optional(),
       locale: z.enum(["zh-CN", "en-US"]),
       modelDisplayName: displayNameSchema.optional(),
       voiceSummary: z

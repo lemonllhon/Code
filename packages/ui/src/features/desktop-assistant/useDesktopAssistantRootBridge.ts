@@ -4,6 +4,7 @@ import { useTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
 import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
 import { resolveWorkspaceStateKey } from "@/features/conversation/store/lcodeSessionStoreSelectors.js";
 import { dispatchDesktopAssistantNavigation } from "./desktopAssistantNavigation.js";
+import { readLCodeThemeSnapshot } from "./readLCodeThemeTokens.js";
 
 /** 绑定 Desktop Main 侧桌面助手的白名单导航事件与当前本地窗口上下文（含活跃会话）同步。 */
 export function useDesktopAssistantRootBridge(params: {
@@ -56,13 +57,38 @@ export function useDesktopAssistantRootBridge(params: {
 
   useEffect(() => {
     if (!isDesktop || !platform.syncDesktopAssistantContext) return;
-    void platform.syncDesktopAssistantContext({
-      locale,
-      ...(activeWorkspacePath ? { workspacePath: activeWorkspacePath } : {}),
-      ...(activeWorkspaceIdentity ? { workspaceIdentity: activeWorkspaceIdentity } : {}),
-      ...(activeTaskId ? { sessionId: activeTaskId } : {}),
-      ...(activeTaskTitle ? { sessionDisplayName: activeTaskTitle } : {}),
+    const pushContext = () => {
+      const themeSnapshot = readLCodeThemeSnapshot();
+      void platform.syncDesktopAssistantContext?.({
+        locale,
+        ...themeSnapshot,
+        ...(activeWorkspacePath ? { workspacePath: activeWorkspacePath } : {}),
+        ...(activeWorkspaceIdentity ? { workspaceIdentity: activeWorkspaceIdentity } : {}),
+        ...(activeTaskId ? { sessionId: activeTaskId } : {}),
+        ...(activeTaskTitle ? { sessionDisplayName: activeTaskTitle } : {}),
+      });
+    };
+    pushContext();
+    if (typeof MutationObserver === "undefined" || typeof document === "undefined") {
+      return;
+    }
+    // 监听 LCode 主题切换（class / style / data-theme），实时同步给独立 Rust 悬浮小窗。
+    let rafId = 0;
+    const observer = new MutationObserver(() => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        pushContext();
+      });
     });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style", "data-theme"],
+    });
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
   }, [
     activeTaskId,
     activeTaskTitle,

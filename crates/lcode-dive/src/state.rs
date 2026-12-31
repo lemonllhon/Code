@@ -8,7 +8,7 @@ use crate::protocol::{
     NavDestination, OverlayEventPayload, PendingApprovalSummary, ProgressPhase, SelectedTarget,
     ShortcutActionKind, SubmitAckStatus, TakeoverPhase, TakeoverProjection, TargetCandidate,
     TargetPreviewMode, TargetPreviewStatus, TargetRef, TargetScope, TargetWindowHandle, ThemeKind,
-    VoiceSummary, BRIDGE_PROTOCOL, BRIDGE_VERSION,
+    ThemeTokens, VoiceSummary, BRIDGE_PROTOCOL, BRIDGE_VERSION,
 };
 
 mod voice;
@@ -121,6 +121,7 @@ pub struct MinimalShellState {
     pub computer_use_summary: Option<ComputerUseSummary>,
     pub assistant_prefs: AssistantPrefsSummary,
     pub theme: ThemeKind,
+    pub theme_tokens: Option<ThemeTokens>,
     pub locale: LocaleKind,
     pub last_dictation_error: Option<String>,
     pub last_status_notice: Option<String>,
@@ -192,6 +193,7 @@ impl MinimalShellState {
             computer_use_summary: None,
             assistant_prefs: AssistantPrefsSummary::default(),
             theme: ThemeKind::Dark,
+            theme_tokens: None,
             locale: LocaleKind::ZhCn,
             last_dictation_error: None,
             last_status_notice: None,
@@ -898,6 +900,7 @@ impl MinimalShellState {
                 binding_id,
                 binding_generation,
                 theme,
+                theme_tokens,
                 locale,
                 model_display_name,
                 voice_summary,
@@ -910,6 +913,7 @@ impl MinimalShellState {
                     return;
                 }
                 self.theme = theme;
+                self.theme_tokens = theme_tokens;
                 self.locale = locale;
                 self.model_display_name = model_display_name;
                 self.voice_summary = Some(voice_summary);

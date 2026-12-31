@@ -136,6 +136,7 @@ export function mergeDesktopAssistantWindowContext(
   if (incoming.workspacePath !== undefined) {
     return {
       ...(previous?.theme ? { theme: previous.theme } : {}),
+      ...(previous?.themeTokens ? { themeTokens: previous.themeTokens } : {}),
       ...(previous?.locale ? { locale: previous.locale } : {}),
       ...incoming,
     };
