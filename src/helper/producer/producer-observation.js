@@ -17,6 +17,7 @@ import {
   readBounds,
   readProperty,
   renderStateText,
+  sameBackgroundControl,
   sameObservedElement,
   sameWindowGeometry,
   sessionMaps,
@@ -260,7 +261,12 @@ export function createProducerObserver({
     return { snapshot, resolved };
   }
 
-  async function resolveTarget(target, appRef, context, checkTab = false) {
+  async function resolveTarget(
+    target,
+    appRef,
+    context,
+    { checkTab = false, semantic = false } = {},
+  ) {
     const { snapshot, resolved } = await snapshotFor(appRef, context);
     if (target.type === "element") {
       if (snapshot.treeUnavailable) {
@@ -285,8 +291,16 @@ export function createProducerObserver({
         tabClose && shown
           ? browserTabSignature(shown, target.index, shown.app, shown.window)
           : undefined;
-      // getApp 静默重绑会重建控件表。编号仍属于调用方看到的树，只认可同一原生控件
-      // 或两次观察都唯一的稳定标识；没有身份依据时必须先展示新树。
+      // 无稳定标识时只在明确后台语义操作中做严格整树比对。原事件和自动输入策略不变。
+      const compareTree =
+        semantic &&
+        !context.requireForeground &&
+        !tabClose &&
+        !entry?.row.stable_id &&
+        appRef?.pid === snapshot.app.pid &&
+        Number.isSafeInteger(appRef?.window_id) &&
+        appRef.window_id === snapshot.window.window_id &&
+        snapshot.window.focused === false;
       if (
         !entry ||
         !previous ||
@@ -298,7 +312,9 @@ export function createProducerObserver({
           ? !tabSignature ||
             tabSignature !==
               browserTabSignature(snapshot, target.index, snapshot.app, snapshot.window)
-          : !sameObservedElement(previous, entry, shown.entries, snapshot.entries))
+          : compareTree
+            ? !sameBackgroundControl(shown, snapshot, target.index)
+            : !sameObservedElement(previous, entry, shown.entries, snapshot.entries))
       ) {
         throw producerError("ELEMENT_UNAVAILABLE", "element index is unknown or stale", {
           retry: "reobserve",
@@ -311,6 +327,7 @@ export function createProducerObserver({
         snapshot,
         resolved,
         tabSignature,
+        compareTree,
       };
     }
     const frame = snapshot.frame;

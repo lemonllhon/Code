@@ -105,18 +105,34 @@ export function createProducerActions({
     }
   }
 
+  function resolveActionTarget(params, context, checkTab = false) {
+    return resolveTarget(params.target, params.appRef, context, {
+      checkTab,
+      semantic: params.strategy === "a11y",
+    });
+  }
+
+  function verifySemantic(params, context, target, action) {
+    return observer.verifyInput(context, target.resolved, {
+      targets: [target],
+      semantic: true,
+      keyboard: action === "type" && target.entry.row.focused,
+      semanticAction: params.strategy === "a11y" ? action : undefined,
+    });
+  }
+
   async function click(params, context) {
     const singleLeft =
       params.mouseButton === "left" && params.clickCount === 1 && params.modifiers.length === 0;
     const checkTab =
       context.requireForeground && singleLeft && ["event", "a11y"].includes(params.strategy);
-    const target = await resolveTarget(params.target, params.appRef, context, checkTab);
+    const target = await resolveActionTarget(params, context, checkTab);
     const canPress =
       target.kind === "element" && singleLeft && target.entry.row.actions.includes("press");
     if (params.strategy === "a11y" || (params.strategy === "auto" && canPress)) {
       if (!canPress)
         throw producerError("ACTION_UNAVAILABLE", "element has no compatible press action");
-      await observer.verifyInput(context, target.resolved, { targets: [target], semantic: true });
+      await verifySemantic(params, context, target, "press");
       await invokeAction(context, () => target.nativeTarget.press(), "ACTION_UNAVAILABLE");
     } else {
       await ensureForeground(context, target.resolved, target.frame);
@@ -214,7 +230,7 @@ export function createProducerActions({
   }
 
   async function scroll(params, context) {
-    const target = await resolveTarget(params.target, params.appRef, context);
+    const target = await resolveActionTarget(params, context);
     const action = `scroll_${params.direction}`;
     const canUseSemantic = target.kind === "element" && target.entry.row.actions.includes(action);
     if (params.strategy === "a11y" || (params.strategy === "auto" && canUseSemantic)) {
@@ -223,7 +239,7 @@ export function createProducerActions({
       }
       for (let count = 0; count < Math.ceil(params.amount); count += 1) {
         if (count) await yieldToBroker();
-        await observer.verifyInput(context, target.resolved, { targets: [target], semantic: true });
+        await verifySemantic(params, context, target, action);
         await invokeAction(
           context,
           () => target.nativeTarget.performAction(action),
@@ -246,7 +262,7 @@ export function createProducerActions({
 
   async function typeText(params, context) {
     let target;
-    if (params.target) target = await resolveTarget(params.target, params.appRef, context);
+    if (params.target) target = await resolveActionTarget(params, context);
     const canUseSemantic =
       target?.kind === "element" && typeof target.nativeTarget.typeText === "function";
     if (params.strategy === "a11y" || (params.strategy === "auto" && canUseSemantic)) {
@@ -255,11 +271,7 @@ export function createProducerActions({
           "ACTION_UNAVAILABLE",
           "type requires an element target for a11y strategy",
         );
-      await observer.verifyInput(context, target.resolved, {
-        targets: [target],
-        semantic: true,
-        keyboard: target.entry.row.focused,
-      });
+      await verifySemantic(params, context, target, "type");
       await invokeAction(
         context,
         () => target.nativeTarget.typeText(params.text),
@@ -299,11 +311,11 @@ export function createProducerActions({
     if (params.target.type !== "element") {
       throw producerError("ACTION_UNAVAILABLE", `${action} requires an element target`);
     }
-    const target = await resolveTarget(params.target, params.appRef, context);
+    const target = await resolveActionTarget(params, context);
     if (params.strategy === "event") {
       throw producerError("ACTION_UNAVAILABLE", `${action} has no event fallback`);
     }
-    await observer.verifyInput(context, target.resolved, { targets: [target], semantic: true });
+    await verifySemantic(params, context, target, action);
     if (action === "set_value") {
       await invokeAction(context, () => target.nativeTarget.setValue(params.value), "NOT_SETTABLE");
     } else if (action === "select_text") {

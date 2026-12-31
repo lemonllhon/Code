@@ -376,3 +376,137 @@ test("exclude helper processes without excluding LCode isolated diagnostic windo
   await f.run("key", { text: "a" });
   assert.deepEqual(f.actions, ["key"]);
 });
+
+for (const platform of ["win32", "darwin", "linux"]) {
+  test(
+    platform + " validates background controls at the last semantic dispatch boundary",
+    async (t) => {
+      const f = fixture(t, platform);
+      f.app.isForeground = false;
+      f.root.active = false;
+      const input = node("text_field", {
+        actions: ["set_value"],
+        value: "draft",
+        editable: true,
+        setValue: async () => f.actions.push("replace"),
+        typeText: async () => f.actions.push("insert"),
+      });
+      const list = node("scroll_area", {
+        actions: ["scroll_down"],
+        performAction: async () => f.actions.push("scroll"),
+      });
+      f.root.nodes.push(input, list);
+      const replace = () => f.run("set_value", { strategy: "a11y", target: 2, value: "new" });
+      const insert = () => f.run("type", { strategy: "a11y", target: 2, text: "add" });
+      const press = () => f.run("left_click", { strategy: "a11y", target: 1 });
+      const scroll = () =>
+        f.run("scroll", {
+          strategy: "a11y",
+          target: 3,
+          scroll_direction: "down",
+          scroll_amount: 1,
+        });
+      for (const act of [press, replace, insert, scroll]) {
+        await f.observe();
+        await act();
+      }
+      assert.deepEqual(f.actions, ["press", "replace", "insert", "scroll"]);
+      f.actions.length = 0;
+      for (const [element, patch, act] of [
+        [input, { value: "edited" }, replace],
+        [input, { value: "edited" }, insert],
+        [input, { editable: false }, replace],
+        [input, { editable: false }, insert],
+        [input, { actions: [] }, replace],
+        [input, { enabled: false }, insert],
+        [f.button, { actions: [] }, press],
+        [list, { actions: [] }, scroll],
+        [f.root, { active: true }, press],
+        [f.root, { visible: false }, press],
+      ]) {
+        const orig = { ...element };
+        await f.observe();
+        await f.observe({ tree_shown_to_model: false });
+        Object.assign(element, patch);
+        await assert.rejects(act(), { actionSent: false });
+        Object.assign(element, orig);
+      }
+      await f.observe();
+      input.value = "changed before silent read";
+      await f.observe({ tree_shown_to_model: false });
+      await assert.rejects(replace(), { actionSent: false });
+      input.value = null;
+      await f.observe();
+      await assert.rejects(replace(), { actionSent: false });
+      input.raw = { protected: true };
+      await f.observe();
+      await assert.rejects(insert(), { actionSent: false });
+      await assert.rejects(
+        f.producer.dispatch(
+          "left_click",
+          { app_ref, strategy: "a11y", target: 1 },
+          { ...context, requireForeground: true },
+        ),
+        { code: "FOREGROUND_REQUIRED", actionSent: false },
+      );
+      assert.deepEqual(f.actions, []);
+    },
+  );
+}
+
+for (const platform of ["win32", "darwin", "linux"]) {
+  test(
+    platform + " 后台无 ID 只有在具名控件唯一且三次完整观察一致时才允许原生语义调用",
+    async (t) => {
+      const f = fixture(t, platform);
+      f.app.isForeground = f.root.active = false;
+      f.button.stableId = null;
+      f.root.children = async () => f.root.nodes.map((n) => ({ ...n }));
+      const press = (strategy = "a11y") => f.run("left_click", { target: 1, strategy });
+      const observe = async () => {
+        await f.observe();
+        await f.observe({ tree_shown_to_model: false });
+      };
+      await observe();
+      await press();
+      assert.deepEqual(f.actions.splice(0), ["press"]);
+      for (const strategy of ["auto", "event"]) {
+        await observe();
+        await assert.rejects(press(strategy), { actionSent: false });
+      }
+      const old = { ...f.button };
+      for (const patch of [
+        { name: " " },
+        { pid: 11 },
+        { bounds: null },
+        { visible: false },
+        { enabled: false },
+      ]) {
+        Object.assign(f.button, patch);
+        await observe();
+        await assert.rejects(press(), { actionSent: false });
+        Object.assign(f.button, old);
+      }
+      for (const extra of [{ ...f.button }, node("dialog")]) {
+        f.root.nodes.push(extra);
+        await observe();
+        await assert.rejects(press(), { actionSent: false });
+        f.root.nodes.pop();
+      }
+      const other = node("static_text");
+      f.root.nodes.push(other);
+      for (const pre of [true, false]) {
+        await f.observe();
+        if (pre) other.name = "changed";
+        await f.observe({ tree_shown_to_model: false });
+        if (!pre) other.name = "changed";
+        await assert.rejects(press(), { actionSent: false });
+        other.name = "original";
+      }
+      f.root.active = true;
+      await observe();
+      await assert.rejects(press(), { actionSent: false });
+      assert.deepEqual(f.actions, []);
+    },
+  );
+}

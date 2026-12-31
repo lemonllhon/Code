@@ -20,6 +20,7 @@ export function resolveFixtureElectron(env = process.env) {
 const fixture = `
 const { app, BrowserWindow, screen } = require("electron");
 const windows = [];
+const background = process.env.LCODE_TEST_BACKGROUND === "1";
 app.commandLine.appendSwitch("force-renderer-accessibility");
 process.on("disconnect", () => app.quit());
 app.whenReady().then(async () => {
@@ -28,17 +29,27 @@ app.whenReady().then(async () => {
   for (const title of JSON.parse(process.env.LCODE_TEST_TITLES)) {
     // 前一窗口尚未首帧就被下一窗口遮挡时，UIA 只暴露空 web_area。
     const win = new BrowserWindow({
+      show: !background,
       x: x + windows.length * size, y: y + 30, width: size, height: 400, title,
       webPreferences: { backgroundThrottling: false },
     });
     windows.push(win);
     await win.loadURL("data:text/html," + encodeURIComponent(
-      "<title>" + title + "</title><label>Fixture input<input aria-label='Fixture input'></label>"));
+      "<title>" + title + "</title><label>Fixture input<input aria-label='Fixture input'></label>" +
+      (background ? "<button onclick='window.clicked++'>Fixture button</button><script>window.clicked=0</script>" : "")));
+    if (background && process.env.LCODE_TEST_SEED === "1") {
+      await win.webContents.executeJavaScript("document.querySelector('input').value = 'seed'");
+    }
+    if (background) win.showInactive();
     await win.webContents.executeJavaScript(
       "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
   }
   process.on("message", async command => {
     if (command === "close") app.quit();
+    if (command === "inspect" && background) process.send({
+      focused: windows[0].isFocused(),
+      ...await windows[0].webContents.executeJavaScript("({clicked:window.clicked,value:document.querySelector('input').value})")
+    });
     if (command === "read") process.send(await Promise.all(windows.map(win =>
       win.webContents.executeJavaScript("document.querySelector('input').value"))));
   });
@@ -46,7 +57,10 @@ app.whenReady().then(async () => {
 });
 `;
 
-export async function launchDesktopFixture(twoWindows = false) {
+export async function launchDesktopFixture(
+  twoWindows = false,
+  { background = false, seed = false } = {},
+) {
   const execPath = resolveFixtureElectron();
   const root = await mkdtemp(join(tmpdir(), "lcode-cua-fixture-"));
   const title = "LCode-" + randomUUID();
@@ -84,6 +98,8 @@ export async function launchDesktopFixture(twoWindows = false) {
     await writeFile(entry, fixture);
     const env = {
       ...process.env,
+      LCODE_TEST_SEED: seed ? "1" : "0",
+      LCODE_TEST_BACKGROUND: background ? "1" : "0",
       LCODE_TEST_TITLES: JSON.stringify(twoWindows ? [title, title + "-other"] : [title]),
     };
     delete env.ELECTRON_RUN_AS_NODE;
@@ -99,6 +115,11 @@ export async function launchDesktopFixture(twoWindows = false) {
       title,
       pid: child.pid,
       close,
+      inspect() {
+        const result = receive();
+        child.send("inspect", () => {});
+        return result;
+      },
       read() {
         const result = receive();
         child.send("read", () => {});

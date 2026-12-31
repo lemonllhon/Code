@@ -371,6 +371,62 @@ function equalElementRows(previous, current) {
   return true;
 }
 
+// Electron 的 UIA 控件可能没有 stableId，每次读取还会返回新句柄。只在调用方已
+// 绑定后台窗口且要求纯语义动作时，使用整棵树复核。不能凭名称、位置或索引单独放行。
+export function sameBackgroundControl(before, after, index) {
+  const a = before.entries[index],
+    b = after.entries[index];
+  const row = a?.row;
+  if (
+    !before.complete ||
+    !after.complete ||
+    before.window.focused !== false ||
+    !before.window.onscreen ||
+    !a ||
+    !b ||
+    row.stable_id ||
+    !row.name?.trim() ||
+    !row.visible ||
+    !row.enabled ||
+    row.sensitive ||
+    !row.role ||
+    readProperty(a.handle, "pid") !== before.app.pid ||
+    readProperty(b.handle, "pid") !== before.app.pid ||
+    before.entries.length !== after.entries.length
+  )
+    return false;
+  const rect = row.bounds;
+  if (
+    !rect ||
+    rect[2] <= 0 ||
+    rect[3] <= 0 ||
+    !containsDesktopPoint(before.window.bounds, [rect[0] + rect[2] / 2, rect[1] + rect[3] / 2])
+  )
+    return false;
+  let matches = 0;
+  for (let i = 0; i < before.entries.length; i++) {
+    const prev = before.entries[i],
+      curr = after.entries[i];
+    if (
+      (prev.row.popup && prev.row.visible) ||
+      prev.path !== curr.path ||
+      prev.row.parent_index !== curr.row.parent_index ||
+      !equalElementRows(prev.row, curr.row)
+    )
+      return false;
+    if (prev.row.name === row.name && prev.row.role === row.role) matches++;
+  }
+  for (let node = a; node; node = before.entries[node.row.parent_index]) {
+    if (
+      node.row.sensitive ||
+      node.row.popup ||
+      /^(?:tab|tab_group|tab_item)$/iu.test(node.row.role)
+    )
+      return false;
+  }
+  return matches === 1;
+}
+
 export function sameObservedElement(previous, current, shownEntries, currentEntries) {
   if (previous.handle === current.handle) return true;
   const id = previous.row.stable_id;

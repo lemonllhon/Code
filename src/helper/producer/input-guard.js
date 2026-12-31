@@ -5,6 +5,7 @@ import {
   captureElementTree,
   canonicalAppRef,
   containsDesktopPoint,
+  sameBackgroundControl,
   sameObservedElement,
   sameWindowGeometry,
 } from "./producer-tree.js";
@@ -98,7 +99,9 @@ function liveTarget(target, tree) {
     (target.tabSignature
       ? target.tabSignature !==
         browserTabSignature(tree, entry.row.index, target.snapshot.app, target.snapshot.window)
-      : !sameObservedElement(entry, current, target.snapshot.entries, tree.entries))
+      : target.compareTree
+        ? !sameBackgroundControl(target.snapshot, tree, entry.row.index)
+        : !sameObservedElement(entry, current, target.snapshot.entries, tree.entries))
   )
     stale();
   // 按钮和菜单项可在虚拟列表中复用。相同名称与稳定 ID 仍需核对实际路径。
@@ -110,6 +113,42 @@ function liveTarget(target, tree) {
   )
     stale();
   return current;
+}
+
+// SDK 的静默预读与原生执行之间仍可能发生用户编辑。最终树必须与展示树和预读树
+// 保持相同的身份、可写性和原值，避免旧编号覆盖另一份内容。原值不写入错误或日志。
+function checkSemanticControl(action, shown, target, tree, fresh) {
+  const observed = shown?.entries[target.entry.row.index]?.row;
+  if (!shown?.complete || !target.snapshot.complete || !tree.complete || !observed) stale();
+  for (const row of [observed, target.entry.row, fresh.row]) {
+    if (
+      !row.visible ||
+      !row.enabled ||
+      row.sensitive ||
+      /password|secure|protected/iu.test(row.role)
+    )
+      stale();
+    if (action === "type" || action === "set_value") {
+      if (!row.editable || row.value !== observed.value) stale();
+      if (action === "set_value" && typeof row.value !== "string") stale();
+    }
+    if (action !== "type" && !row.actions.includes(action)) stale();
+  }
+}
+
+function checkSemanticWindow(current, before) {
+  const app = current.app.record;
+  const win = current.window.record;
+  if (
+    !before?.window.onscreen ||
+    !win.onscreen ||
+    win.title !== before.window.title ||
+    app.name !== before.app.name ||
+    app.bundle_id !== before.app.bundle_id ||
+    app.active !== before.app.active ||
+    win.focused !== before.window.focused
+  )
+    stale();
 }
 
 export function checkFocus(before, current) {
@@ -147,15 +186,17 @@ export function createInputGuard({
   return async function verifyInput(
     context,
     resolved,
-    { targets = [], semantic = false, keyboard = false } = {},
+    { targets = [], semantic = false, keyboard = false, semanticAction } = {},
   ) {
     checkActive(context);
     const frame = targets.find((target) => target.frame)?.frame;
     const key = resolved.targetKey;
     const tabTarget = targets.find((target) => target.tabSignature);
+    const strictAction = !tabTarget && semanticAction && semanticAction !== "select_text";
+    const baseline = frame?.guard ?? baselines.get(context.key)?.get(key);
     const revalidate = async () => {
       const current =
-        semantic && !tabTarget
+        semantic && !tabTarget && !context.requireForeground
           ? await resolveAppAndWindow(canonicalAppRef(resolved.app.record, resolved.window.record))
           : await verifyStillForeground(context, resolved, frame);
       checkActive(context);
@@ -169,6 +210,10 @@ export function createInputGuard({
       )
         stale();
       if (!current.windowIdentityStable || key !== current.targetKey) stale();
+      if (strictAction) {
+        checkSemanticWindow(current, baseline);
+        checkSemanticWindow(current, targets[0].snapshot);
+      }
       if (
         semantic &&
         targets.some((target) => target.snapshot.window.focused && !current.window.record.focused)
@@ -177,7 +222,6 @@ export function createInputGuard({
       return current;
     };
     const current = await revalidate();
-    const baseline = frame?.guard ?? baselines.get(context.key)?.get(key);
     const tree = await captureElementTree(current.window.handle, maxElements, context);
     checkActive(context);
     checkOverlays(baseline, tree);
@@ -185,6 +229,7 @@ export function createInputGuard({
       if (target.snapshot !== snapshots.get(context.key)?.get(key)) stale();
       if (target.kind === "element") {
         const fresh = liveTarget(target, tree);
+        if (strictAction) checkSemanticControl(semanticAction, baseline, target, tree, fresh);
         target.nativeTarget = fresh.handle;
       } else checkRasterHit(target, tree);
     }
