@@ -1341,20 +1341,38 @@ fn inline_model_picker_hit_targets_and_select_model_protocol_roundtrip() {
         .find(|h| h.hit == NotchHit::ToggleModelPicker)
         .expect("model chip hit target present");
     assert_eq!(
-        closed.hit_test(chip.rect.x + chip.rect.w * 0.5, chip.rect.y + chip.rect.h * 0.5),
+        closed.hit_test(
+            chip.rect.x + chip.rect.w * 0.5,
+            chip.rect.y + chip.rect.h * 0.5
+        ),
         NotchHit::ToggleModelPicker
     );
     if let Some(ir) = closed.input_rect {
-        assert!(chip.rect.y >= ir.y + ir.h, "model chip must not overlap input_rect");
+        assert!(
+            chip.rect.y >= ir.y + ir.h,
+            "model chip must not overlap input_rect"
+        );
     }
 
     state.toggle_model_picker();
     let opened = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
     assert!(opened.height > closed.height);
-    assert!(opened.hits.iter().any(|h| h.hit == NotchHit::SelectModelDefault));
-    assert!(opened.hits.iter().any(|h| h.hit == NotchHit::SelectModelItem(0)));
-    assert!(opened.hits.iter().any(|h| h.hit == NotchHit::SelectModelItem(1)));
-    assert!(opened.hits.iter().any(|h| h.hit == NotchHit::OpenModelSettings));
+    assert!(opened
+        .hits
+        .iter()
+        .any(|h| h.hit == NotchHit::SelectModelDefault));
+    assert!(opened
+        .hits
+        .iter()
+        .any(|h| h.hit == NotchHit::SelectModelItem(0)));
+    assert!(opened
+        .hits
+        .iter()
+        .any(|h| h.hit == NotchHit::SelectModelItem(1)));
+    assert!(opened
+        .hits
+        .iter()
+        .any(|h| h.hit == NotchHit::OpenModelSettings));
 
     state
         .queue_select_model(
@@ -1367,7 +1385,9 @@ fn inline_model_picker_hit_targets_and_select_model_protocol_roundtrip() {
         .unwrap();
     assert!(!state.model_picker_open);
     assert_eq!(state.model_display_name.as_deref(), Some("Claude Sonnet 4"));
-    let outbound = state.drain_next_outbound().expect("selectModel frame queued");
+    let outbound = state
+        .drain_next_outbound()
+        .expect("selectModel frame queued");
     let raw = serde_json::to_string(&outbound).unwrap();
     let parsed = parse_assistant_to_host_line(&raw).unwrap();
     assert_eq!(parsed, outbound);
@@ -1419,11 +1439,26 @@ fn expanded_reply_wraps_multiline_and_supports_scrolling_and_expand_toggle() {
 
     let collapsed = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
     let input_collapsed = collapsed.input_rect.expect("input rect present");
-    assert!(collapsed.texts.iter().any(|t| t.text.contains("第 1 条结果")));
-    assert!(collapsed.texts.iter().any(|t| t.text.contains("第 8 条结果")));
-    assert!(!collapsed.texts.iter().any(|t| t.text.contains("第 14 条结果")));
-    assert!(collapsed.hits.iter().any(|h| h.hit == NotchHit::ReplyScrollDown));
-    assert!(collapsed.hits.iter().any(|h| h.hit == NotchHit::ToggleReplyExpand));
+    assert!(collapsed
+        .texts
+        .iter()
+        .any(|t| t.text.contains("第 1 条结果")));
+    assert!(collapsed
+        .texts
+        .iter()
+        .any(|t| t.text.contains("第 8 条结果")));
+    assert!(!collapsed
+        .texts
+        .iter()
+        .any(|t| t.text.contains("第 14 条结果")));
+    assert!(collapsed
+        .hits
+        .iter()
+        .any(|h| h.hit == NotchHit::ReplyScrollDown));
+    assert!(collapsed
+        .hits
+        .iter()
+        .any(|h| h.hit == NotchHit::ToggleReplyExpand));
     assert!(collapsed
         .texts
         .iter()
@@ -1435,12 +1470,24 @@ fn expanded_reply_wraps_multiline_and_supports_scrolling_and_expand_toggle() {
     assert_eq!(visible, 8);
     state.scroll_reply(6, total, visible);
     let scrolled = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
-    assert!(scrolled.texts.iter().any(|t| t.text.contains("第 14 条结果")));
-    assert!(scrolled.hits.iter().any(|h| h.hit == NotchHit::ReplyScrollUp));
+    assert!(scrolled
+        .texts
+        .iter()
+        .any(|t| t.text.contains("第 14 条结果")));
+    assert!(scrolled
+        .hits
+        .iter()
+        .any(|h| h.hit == NotchHit::ReplyScrollUp));
 
     state.toggle_reply_expanded();
     let expanded = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
     assert!(expanded.height > collapsed.height);
-    assert!(expanded.texts.iter().any(|t| t.text.contains("第 1 条结果")));
-    assert!(expanded.texts.iter().any(|t| t.text.contains("第 14 条结果")));
+    assert!(expanded
+        .texts
+        .iter()
+        .any(|t| t.text.contains("第 1 条结果")));
+    assert!(expanded
+        .texts
+        .iter()
+        .any(|t| t.text.contains("第 14 条结果")));
 }

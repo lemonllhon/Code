@@ -6,7 +6,9 @@
 
 use tiny_skia::Pixmap;
 
-use super::{fill_rounded, stroke_rounded, HitRegion, NotchHit, Palette, Rect, TextRun, EXPANDED_W};
+use super::{
+    fill_rounded, stroke_rounded, HitRegion, NotchHit, Palette, Rect, TextRun, EXPANDED_W,
+};
 use crate::state::MinimalShellState;
 
 pub(super) const COLLAPSED_MAX_LINES: usize = 8;
@@ -24,7 +26,21 @@ fn approx_char_width(ch: char, font_px: f32) -> f32 {
     if ch.is_ascii() {
         if matches!(
             ch,
-            ' ' | 'i' | 'l' | 'I' | 'j' | 't' | 'f' | 'r' | '.' | ',' | ':' | ';' | '!' | '|' | '\'' | '`'
+            ' ' | 'i'
+                | 'l'
+                | 'I'
+                | 'j'
+                | 't'
+                | 'f'
+                | 'r'
+                | '.'
+                | ','
+                | ':'
+                | ';'
+                | '!'
+                | '|'
+                | '\''
+                | '`'
         ) {
             font_px * 0.34
         } else if ch.is_ascii_uppercase() || matches!(ch, 'W' | 'M' | 'w' | 'm' | '@' | '%' | '#') {
@@ -100,8 +116,14 @@ pub(super) fn visible_limit(state: &MinimalShellState) -> usize {
 pub(super) fn meta_rows(state: &MinimalShellState) -> Vec<(&'static str, &str)> {
     let zh = state.is_zh();
     [
-        (if zh { "计划" } else { "Plan" }, state.plan_summary.as_deref()),
-        (if zh { "工具" } else { "Tools" }, state.tool_summary.as_deref()),
+        (
+            if zh { "计划" } else { "Plan" },
+            state.plan_summary.as_deref(),
+        ),
+        (
+            if zh { "工具" } else { "Tools" },
+            state.tool_summary.as_deref(),
+        ),
     ]
     .into_iter()
     .filter_map(|(k, v)| {
@@ -217,24 +239,20 @@ pub(super) fn render_progress_card(
             rect: r.scaled(scale),
         });
     };
-    let mut push_text = |r: Rect,
-                         text: String,
-                         color_rgb: (u8, u8, u8),
-                         font_px: f32,
-                         bold: bool,
-                         center: bool| {
-        if r.w <= 0.0 {
-            return;
-        }
-        texts.push(TextRun {
-            rect: r.scaled(scale),
-            text,
-            color_rgb,
-            font_px: font_px * scale,
-            bold,
-            center,
-        });
-    };
+    let mut push_text =
+        |r: Rect, text: String, color_rgb: (u8, u8, u8), font_px: f32, bold: bool, center: bool| {
+            if r.w <= 0.0 {
+                return;
+            }
+            texts.push(TextRun {
+                rect: r.scaled(scale),
+                text,
+                color_rgb,
+                font_px: font_px * scale,
+                bold,
+                center,
+            });
+        };
 
     let mut row_y = card.y + 8.0;
     for (title, summary) in &m.meta {

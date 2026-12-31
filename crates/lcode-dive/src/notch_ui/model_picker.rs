@@ -37,7 +37,11 @@ pub(super) fn chip_label(state: &MinimalShellState) -> String {
         Some(name) => clip_chars(name, 14),
         None => if zh { "选模型" } else { "Model" }.to_string(),
     };
-    let arrow = if state.model_picker_open { "▴" } else { "▾" };
+    let arrow = if state.model_picker_open {
+        "▴"
+    } else {
+        "▾"
+    };
     format!("{base} {arrow}")
 }
 
@@ -69,7 +73,13 @@ pub(super) fn render_picker(
 ) {
     let zh = state.is_zh();
     fill_rounded(pixmap, card.scaled(scale), 14.0 * scale, composer_bg);
-    stroke_rounded(pixmap, card.scaled(scale), 14.0 * scale, pal.border, 1.0 * scale);
+    stroke_rounded(
+        pixmap,
+        card.scaled(scale),
+        14.0 * scale,
+        pal.border,
+        1.0 * scale,
+    );
 
     let mut push_hit = |hit: NotchHit, r: Rect| {
         hits.push(HitRegion {
@@ -77,21 +87,17 @@ pub(super) fn render_picker(
             rect: r.scaled(scale),
         });
     };
-    let mut push_text = |r: Rect,
-                         text: String,
-                         color_rgb: (u8, u8, u8),
-                         font_px: f32,
-                         bold: bool,
-                         center: bool| {
-        texts.push(TextRun {
-            rect: r.scaled(scale),
-            text,
-            color_rgb,
-            font_px: font_px * scale,
-            bold,
-            center,
-        });
-    };
+    let mut push_text =
+        |r: Rect, text: String, color_rgb: (u8, u8, u8), font_px: f32, bold: bool, center: bool| {
+            texts.push(TextRun {
+                rect: r.scaled(scale),
+                text,
+                color_rgb,
+                font_px: font_px * scale,
+                bold,
+                center,
+            });
+        };
     let draw_sep = |pixmap: &mut Pixmap, y: f32| {
         let sep = Rect {
             x: card.x + 10.0,
@@ -115,7 +121,12 @@ pub(super) fn render_picker(
         h: ROW_H,
     };
     if hovered_hit == NotchHit::SelectModelDefault {
-        fill_rounded(pixmap, default_row.scaled(scale), 8.0 * scale, pal.surface_hover);
+        fill_rounded(
+            pixmap,
+            default_row.scaled(scale),
+            8.0 * scale,
+            pal.surface_hover,
+        );
     } else if default_selected {
         fill_rounded(pixmap, default_row.scaled(scale), 8.0 * scale, pal.surface);
     }
@@ -311,7 +322,12 @@ pub(super) fn render_picker(
             };
             if can_down {
                 if hovered_hit == NotchHit::ModelPickerScrollDown {
-                    fill_rounded(pixmap, down_btn.scaled(scale), 6.0 * scale, pal.surface_hover);
+                    fill_rounded(
+                        pixmap,
+                        down_btn.scaled(scale),
+                        6.0 * scale,
+                        pal.surface_hover,
+                    );
                 }
                 push_hit(NotchHit::ModelPickerScrollDown, down_btn);
             }
@@ -338,7 +354,12 @@ pub(super) fn render_picker(
         h: ROW_H,
     };
     if hovered_hit == NotchHit::OpenModelSettings {
-        fill_rounded(pixmap, manage_row.scaled(scale), 8.0 * scale, pal.surface_hover);
+        fill_rounded(
+            pixmap,
+            manage_row.scaled(scale),
+            8.0 * scale,
+            pal.surface_hover,
+        );
     }
     push_hit(NotchHit::OpenModelSettings, manage_row);
     push_text(
