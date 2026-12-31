@@ -14,6 +14,7 @@ function createPreview(
   parent: BrowserWindow,
   previous: Rectangle | undefined,
   remember: (bounds: Rectangle) => void,
+  onExternalBlur: () => void,
 ) {
   const { workArea } = screen.getDisplayMatching(previous ?? parent.getBounds());
   const win = new BrowserWindow({
@@ -24,7 +25,10 @@ function createPreview(
     thickFrame: false,
     skipTaskbar: true,
     alwaysOnTop: true,
-    focusable: false,
+    // 修复原因：Windows 上 focusable: false（WS_EX_NOACTIVATE）的无边框窗口无法触发系统
+    // HTCAPTION 拖拽循环，导致预览窗卡在右下角拖不动、遮挡底部队列；配合 showInactive() 仍可保证
+    // 自动弹出时不抢焦点，仅在用户主动按住拖动时临时聚焦，松手后焦点交还主窗口。
+    focusable: true,
     resizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -59,7 +63,17 @@ function createPreview(
       // Linux 不提供 moved，Windows 则等松手后再校正，避免跨屏时被拉回原屏。
       if (process.platform === "linux") constrain();
     });
-    win.on("moved", constrain);
+    win.on("moved", () => {
+      constrain();
+      if (!win.isDestroyed()) remember(win.getBounds());
+      // 拖动松手后把焦点交还主窗口，避免用户紧接着在输入框打字时失去焦点。
+      if (!parent.isDestroyed() && win.isFocused()) parent.focus();
+    });
+    win.on("blur", () => {
+      if (!parent.isDestroyed() && !parent.isFocused()) {
+        onExternalBlur();
+      }
+    });
     screen.on("display-removed", constrain);
     screen.on("display-metrics-changed", constrain);
     win.once("closed", () => {
@@ -72,7 +86,7 @@ function createPreview(
     // 静态文档不携带用户截图，避免进入 URL、日志和导航记录。像素只在临时窗口中显示。
     const page = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
       <style>
-        body { margin:0; background:#171717; user-select:none; app-region:drag }
+        html, body { width:100%; height:100%; margin:0; background:#171717; user-select:none; -webkit-app-region:drag; app-region:drag; cursor:move }
         img { display:block; width:100vw; height:100vh; object-fit:contain; pointer-events:none }
       </style><img alt="" draggable="false">`;
     const ready = win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(page));
@@ -87,7 +101,16 @@ function createPreview(
         );
       },
       show() {
-        if (!parent.isDestroyed() && parent.isFocused() && !win.isDestroyed()) win.showInactive();
+        if (
+          !parent.isDestroyed() &&
+          !win.isDestroyed() &&
+          (parent.isFocused() || win.isFocused())
+        ) {
+          win.showInactive();
+        }
+      },
+      isFocused() {
+        return !win.isDestroyed() && win.isFocused();
       },
       destroy() {
         if (!win.isDestroyed()) win.destroy();
@@ -121,12 +144,24 @@ export function attachCuaDesktopEffects(
   // 暂时失焦会销毁预览。仅在当前主窗口连接内记住位置，不保留画面。
   let previewPosition: Rectangle | undefined;
   const preview = createPreviewController(() =>
-    createPreview(win, previewPosition, (bounds) => {
-      previewPosition = bounds;
-    }),
+    createPreview(
+      win,
+      previewPosition,
+      (bounds) => {
+        previewPosition = bounds;
+      },
+      () => {
+        preview.hide();
+      },
+    ),
   );
   const inputTest = createInputTestWindow(child, win, isCurrent);
   let disposed = false;
+  function handleParentBlur() {
+    // 拖动预览窗会短暂使主窗口失焦，此时焦点仍在预览窗自身，不应隐藏。
+    if (preview.isFocused()) return;
+    preview.hide();
+  }
   function reset() {
     preview.hide();
     lease.release(child);
@@ -134,12 +169,12 @@ export function attachCuaDesktopEffects(
   function close() {
     disposed = true;
     inputTest.dispose();
-    win.off("blur", preview.hide);
+    win.off("blur", handleParentBlur);
     win.off("closed", close);
     child.off("exit", close);
     reset();
   }
-  win.on("blur", preview.hide);
+  win.on("blur", handleParentBlur);
   win.once("closed", close);
   child.once("exit", close);
   function apply(command: CuaDesktopCommand) {
@@ -155,7 +190,7 @@ export function attachCuaDesktopEffects(
         preview.hide();
         return true;
       case "preview":
-        if (!win.isFocused() || !validCapture(command.data)) return false;
+        if ((!win.isFocused() && !preview.isFocused()) || !validCapture(command.data)) return false;
         void preview.show(command.data).catch(preview.hide);
         return true;
       case "prepare":

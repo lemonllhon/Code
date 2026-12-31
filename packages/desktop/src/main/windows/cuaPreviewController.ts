@@ -35,6 +35,7 @@ interface Preview {
   load(data: string): Promise<void>;
   show(): void;
   destroy(): void;
+  isFocused?(): boolean;
 }
 
 export function createPreviewController(create: () => Preview) {
@@ -48,6 +49,9 @@ export function createPreviewController(create: () => Preview) {
   }
   return {
     hide,
+    isFocused() {
+      return current?.isFocused?.() ?? false;
+    },
     async show(data: string) {
       const target = (current ??= create());
       const version = ++revision;

@@ -141,3 +141,20 @@ test("late window readiness and focus loss cannot resurrect a closed preview", a
   state.hide();
   assert.equal(closes, 2);
 });
+test("preview controller exposes active focus state so dragging does not self-dismiss", async () => {
+  let focused = false;
+  const state = createPreviewController(() => ({
+    show: () => {},
+    destroy: () => {
+      focused = false;
+    },
+    load: async () => {},
+    isFocused: () => focused,
+  }));
+  assert.equal(state.isFocused(), false);
+  await state.show("frame");
+  focused = true;
+  assert.equal(state.isFocused(), true);
+  state.hide();
+  assert.equal(state.isFocused(), false);
+});
