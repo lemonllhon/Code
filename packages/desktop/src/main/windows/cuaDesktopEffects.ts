@@ -1,26 +1,33 @@
-import { BrowserWindow, clipboard, screen, type UtilityProcess } from "electron";
+import { BrowserWindow, clipboard, screen, type Rectangle, type UtilityProcess } from "electron";
 import { HostMessageTypes, type CuaDesktopCommand, type CuaInputTestCommand } from "@lcode/shared";
 import { createInputTestWindow } from "./cuaInputTestWindow.js";
 import { createClipboardLease } from "./cuaClipboard.js";
-import { createPreviewController } from "./cuaPreviewController.js";
+import {
+  constrainPreviewBounds,
+  createPreviewController,
+  previewBounds,
+} from "./cuaPreviewController.js";
 
 const lease = createClipboardLease(clipboard);
 
-function createPreview(parent: BrowserWindow) {
-  const { workArea } = screen.getDisplayMatching(parent.getBounds());
-  const width = Math.min(360, Math.floor(workArea.width / 3));
-  const height = Math.round((width * 9) / 16);
+function createPreview(
+  parent: BrowserWindow,
+  previous: Rectangle | undefined,
+  remember: (bounds: Rectangle) => void,
+) {
+  const { workArea } = screen.getDisplayMatching(previous ?? parent.getBounds());
   const win = new BrowserWindow({
-    width,
-    height,
-    x: workArea.x + workArea.width - width - 18,
-    y: workArea.y + workArea.height - height - 18,
+    ...previewBounds(workArea, previous),
     show: false,
     frame: false,
+    // 去掉 Windows 隐形缩放边框，避免高 DPI 下移动后内容尺寸逐次缩小。
+    thickFrame: false,
     skipTaskbar: true,
     alwaysOnTop: true,
     focusable: false,
     resizable: false,
+    maximizable: false,
+    fullscreenable: false,
     title: "LCode · Computer Use",
     backgroundColor: "#171717",
     webPreferences: {
@@ -32,12 +39,42 @@ function createPreview(parent: BrowserWindow) {
     },
   });
   try {
-    win.setIgnoreMouseEvents(true);
+    // 原先整窗穿透导致无法拖动，还会误点下方队列。保留非激活窗口，由系统拖动整张预览。
+    const constrain = () => {
+      if (win.isDestroyed()) return;
+      const bounds = win.getBounds();
+      const next = constrainPreviewBounds(screen.getDisplayMatching(bounds).workArea, bounds);
+      if (
+        next.x !== bounds.x ||
+        next.y !== bounds.y ||
+        next.width !== bounds.width ||
+        next.height !== bounds.height
+      ) {
+        win.setBounds(next);
+      }
+    };
+    win.on("move", () => {
+      if (win.isDestroyed()) return;
+      remember(win.getBounds());
+      // Linux 不提供 moved，Windows 则等松手后再校正，避免跨屏时被拉回原屏。
+      if (process.platform === "linux") constrain();
+    });
+    win.on("moved", constrain);
+    screen.on("display-removed", constrain);
+    screen.on("display-metrics-changed", constrain);
+    win.once("closed", () => {
+      screen.off("display-removed", constrain);
+      screen.off("display-metrics-changed", constrain);
+    });
     win.setContentProtection(true);
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
     // 静态文档不携带用户截图，避免进入 URL、日志和导航记录。像素只在临时窗口中显示。
-    const page = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>body{margin:0;background:#171717}img{display:block;width:100vw;height:100vh;object-fit:contain}</style><img alt="">`;
+    const page = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+      <style>
+        body { margin:0; background:#171717; user-select:none; app-region:drag }
+        img { display:block; width:100vw; height:100vh; object-fit:contain; pointer-events:none }
+      </style><img alt="" draggable="false">`;
     const ready = win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(page));
     return {
       async load(data: string) {
@@ -81,7 +118,13 @@ export function attachCuaDesktopEffects(
   win: BrowserWindow,
   isCurrent: () => boolean,
 ) {
-  const preview = createPreviewController(() => createPreview(win));
+  // 暂时失焦会销毁预览。仅在当前主窗口连接内记住位置，不保留画面。
+  let previewPosition: Rectangle | undefined;
+  const preview = createPreviewController(() =>
+    createPreview(win, previewPosition, (bounds) => {
+      previewPosition = bounds;
+    }),
+  );
   const inputTest = createInputTestWindow(child, win, isCurrent);
   let disposed = false;
   function reset() {

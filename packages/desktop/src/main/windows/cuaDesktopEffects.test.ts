@@ -1,7 +1,43 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createClipboardLease, formatClipboard } from "./cuaClipboard.js";
-import { createPreviewController } from "./cuaPreviewController.js";
+import {
+  constrainPreviewBounds,
+  createPreviewController,
+  previewBounds,
+} from "./cuaPreviewController.js";
+
+test("preview starts in the bottom corner and retains a dragged position on a left display", () => {
+  const area = { x: -1440, y: 40, width: 1440, height: 900 };
+  const first = previewBounds(area);
+  assert.deepEqual(first, { x: -378, y: 719, width: 360, height: 203 });
+  const dragged = { ...first, x: -1400, y: 55 };
+  assert.deepEqual(previewBounds(area, dragged), dragged);
+});
+
+test("preview remains reachable when a display disappears or the work area shrinks", () => {
+  const old = { x: -640, y: 910, width: 360, height: 203 };
+  const area = { x: 0, y: 60, width: 1280, height: 720 };
+  assert.deepEqual(previewBounds(area, old), { x: 0, y: 577, width: 360, height: 203 });
+  const small = { x: 40, y: 10, width: 560, height: 90 };
+  const resized = constrainPreviewBounds(small, old);
+  assert.equal(resized.x, small.x);
+  assert.equal(resized.y, small.y);
+  assert.equal(resized.height, small.height);
+  assert.equal(resized.width, 160);
+});
+
+test("a finished drag keeps the native size at fractional DPI and clamps by actual edges", () => {
+  const area = { x: 0, y: 0, width: 1440, height: 900 };
+  const measured = { x: 137, y: 45, width: 364, height: 206 };
+  assert.deepEqual(constrainPreviewBounds(area, measured), measured);
+  assert.deepEqual(constrainPreviewBounds(area, { ...measured, x: 1350, y: -50 }), {
+    ...measured,
+    x: 1076,
+    y: 0,
+  });
+});
+
 test("rich clipboard refuses unpreservable formats, restores owned text, never overwrites user copies", () => {
   let data: { text: string; html?: string } = { text: "original" };
   let types = ["text/plain"];
