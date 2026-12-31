@@ -12,13 +12,16 @@ use crate::protocol::{
 };
 use crate::state::MinimalShellState;
 
-pub const IDLE_W: f32 = 104.0;
-pub const IDLE_H: f32 = 32.0;
-pub const COMPACT_W: f32 = 336.0;
-pub const COMPACT_H: f32 = 42.0;
+mod orb;
+mod voice;
+
+pub const IDLE_W: f32 = 48.0;
+pub const IDLE_H: f32 = 48.0;
+pub const COMPACT_W: f32 = 344.0;
+pub const COMPACT_H: f32 = 56.0;
 pub const EXPANDED_W: f32 = 444.0;
-pub const EXPANDED_COMPACT_H: f32 = 186.0;
-pub const EXPANDED_DETAILED_H: f32 = 220.0;
+pub const EXPANDED_COMPACT_H: f32 = 272.0;
+pub const EXPANDED_DETAILED_H: f32 = 306.0;
 pub const SHADOW_PAD: f32 = 18.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -362,56 +365,6 @@ fn draw_soft_shadow(pixmap: &mut Pixmap, shell: Rect, radius: f32, pal: Palette,
     }
 }
 
-/// 精致的 LCode 悬浮岛斜角指针徽标（纯矢量绘制，零外部图片资产依赖）。
-fn draw_island_orb(
-    pixmap: &mut Pixmap,
-    cx: f32,
-    cy: f32,
-    r: f32,
-    rgba: (u8, u8, u8, u8),
-    pulse: f32,
-) {
-    let halo_r = r * (1.45 + 0.25 * pulse.sin().abs());
-    let halo_alpha = (rgba.3 as f32 * (0.22 + 0.12 * pulse.sin().abs())) as u8;
-    fill_rounded(
-        pixmap,
-        Rect {
-            x: cx - halo_r,
-            y: cy - halo_r,
-            w: halo_r * 2.0,
-            h: halo_r * 2.0,
-        },
-        halo_r,
-        (rgba.0, rgba.1, rgba.2, halo_alpha),
-    );
-    fill_rounded(
-        pixmap,
-        Rect {
-            x: cx - r,
-            y: cy - r,
-            w: r * 2.0,
-            h: r * 2.0,
-        },
-        r,
-        rgba,
-    );
-}
-
-fn status_color(state: &MinimalShellState, pal: Palette) -> (u8, u8, u8, u8) {
-    if state.cua_turn.is_some() {
-        return pal.danger;
-    }
-    if state.active_dictation.is_some() || state.pending_approval.is_some() {
-        return pal.warn;
-    }
-    match state.phase {
-        ProgressPhase::Running => pal.accent,
-        ProgressPhase::Completed | ProgressPhase::Idle => pal.ok,
-        ProgressPhase::WaitingApproval | ProgressPhase::Unknown => pal.warn,
-        ProgressPhase::Error | ProgressPhase::Disconnected => pal.danger,
-    }
-}
-
 fn status_label(state: &MinimalShellState) -> String {
     let zh = state.is_zh();
     if let Some(to) = &state.takeover_state {
@@ -444,16 +397,6 @@ fn status_label(state: &MinimalShellState) -> String {
             "正在操作电脑…".into()
         } else {
             "Acting on screen...".into()
-        };
-    }
-    if let Some(dict) = &state.active_dictation {
-        if !dict.interim_preview.is_empty() {
-            return dict.interim_preview.clone();
-        }
-        return if zh {
-            "聆听中…".into()
-        } else {
-            "Listening...".into()
         };
     }
     if let Some(approval) = &state.pending_approval {
@@ -509,36 +452,13 @@ fn status_label(state: &MinimalShellState) -> String {
                 "Error".into()
             }
         }
-        ProgressPhase::Idle => match state.selected_mode {
-            AssistantMode::Auto => {
-                if zh {
-                    "智能 · 按 F8 说话或直接打字，自动识别看/做".into()
-                } else {
-                    "Auto · Press F8 or type naturally".into()
-                }
+        ProgressPhase::Idle => {
+            if zh {
+                "点击小球说话".into()
+            } else {
+                "Tap the orb to speak".into()
             }
-            AssistantMode::Ask => {
-                if zh {
-                    "问一问 · 纯文本问答".into()
-                } else {
-                    "Ask · Text Q&A".into()
-                }
-            }
-            AssistantMode::Look => {
-                if zh {
-                    "看一看 · 只读观察指针或前台窗口".into()
-                } else {
-                    "Look · Read-only inspect".into()
-                }
-            }
-            AssistantMode::Act => {
-                if zh {
-                    "帮我做 · 受 LCode 分级风控保护".into()
-                } else {
-                    "Act · Guarded automation".into()
-                }
-            }
-        },
+        }
     }
 }
 
@@ -558,18 +478,8 @@ pub fn target_logical_size(
     hovered: bool,
 ) -> (f32, f32) {
     match mode {
-        IslandMode::Idle => (
-            IDLE_W + if hovered { 10.0 } else { 0.0 },
-            IDLE_H + if hovered { 2.0 } else { 0.0 },
-        ),
-        IslandMode::Compact => (
-            if state.pending_approval.is_some() && state.cua_turn.is_none() {
-                412.0
-            } else {
-                COMPACT_W
-            },
-            COMPACT_H,
-        ),
+        IslandMode::Idle => (if hovered { 168. } else { IDLE_W }, IDLE_H),
+        IslandMode::Compact => (voice::compact_width(state), COMPACT_H),
         IslandMode::Expanded => {
             let base = if detail == NotchDetail::Detailed {
                 EXPANDED_DETAILED_H
@@ -674,6 +584,17 @@ fn render_island_inner(
         h: shell_h,
     };
     let shell_px = shell_logical.scaled(scale);
+    // 弹簧过渡时禁止把终态的确认、发送等按钮画到尚未展开的区域。
+    let ready = match mode {
+        IslandMode::Idle => true,
+        IslandMode::Compact => {
+            shell_w + 1. >= voice::compact_width(state) && shell_h + 1. >= COMPACT_H
+        }
+        IslandMode::Expanded => {
+            shell_w + 1. >= EXPANDED_W
+                && shell_h + 1. >= target_logical_size(state, mode, detail, false).1
+        }
+    };
     let radius = match mode {
         IslandMode::Idle => (shell_h * 0.5) * scale,
         IslandMode::Compact => (shell_h * 0.5) * scale,
@@ -699,7 +620,6 @@ fn render_island_inner(
         0.9 * scale,
     );
 
-    let orb_col = status_color(state, pal);
     let push_hit = |hits: &mut Vec<HitRegion>, hit: NotchHit, r: Rect| {
         hits.push(HitRegion {
             hit,
@@ -732,244 +652,95 @@ fn render_island_inner(
         }
     };
 
-    // 1. 静息极简灵动岛态（Idle）：顶部小药丸，几乎零遮挡，单击即丝滑展开
-    if mode == IslandMode::Idle {
-        push_hit(&mut hits, NotchHit::ToggleExpand, shell_logical);
-        draw_island_orb(
-            &mut pixmap,
-            (ox + 18.0) * scale,
-            (oy + shell_h * 0.5) * scale,
-            4.5 * scale,
-            orb_col,
-            motion.pulse_phase,
-        );
-        push_text(
-            &mut texts,
-            Rect {
-                x: ox + 30.0,
-                y: oy + (shell_h - 18.0) * 0.5,
-                w: shell_w - 40.0,
-                h: 18.0,
-            },
-            if motion.hover.value > 0.35 {
-                if zh {
-                    "唤醒助手"
-                } else {
-                    "Ask LCode"
-                }
-            } else {
-                "LCode"
-            }
-            .into(),
-            pal.fg,
-            12.0,
-            true,
-            false,
-        );
-        return NotchFrame {
-            width,
-            height,
-            shadow_pad_px,
-            input_rect: None,
-            input_bg_rgb: (pal.surface.0, pal.surface.1, pal.surface.2),
-            input_fg_rgb: pal.fg,
-            pixmap,
-            hits,
-            texts,
-        };
-    }
-
-    // 2. 紧凑胶囊态（Compact）：听写中 / AI 执行中 / 等待审批 / 电脑操作中，不挡工作区
-    if mode == IslandMode::Compact {
-        push_hit(&mut hits, NotchHit::ToggleExpand, shell_logical);
-        draw_island_orb(
-            &mut pixmap,
-            (ox + 20.0) * scale,
-            (oy + shell_h * 0.5) * scale,
-            5.0 * scale,
-            orb_col,
-            motion.pulse_phase,
-        );
-
-        let inline_approval_compact = state.cua_turn.is_none() && state.pending_approval.is_some();
-
-        let right_action = if state.cua_turn.is_some() {
-            Some((
-                NotchHit::Takeover,
-                if zh { "接管" } else { "Takeover" },
-                pal.danger,
-                pal.btn_fg,
-                70.0,
-            ))
-        } else if inline_approval_compact {
-            None
-        } else if state.active_dictation.is_some() {
-            Some((
-                NotchHit::Mic,
-                if zh { "停录" } else { "Stop" },
-                pal.warn,
-                (20, 20, 24),
-                56.0,
-            ))
-        } else if state.active_foreground_execution_id.is_some() {
-            Some((
-                NotchHit::Stop,
-                if zh { "停止" } else { "Stop" },
-                pal.surface_hover,
-                pal.fg,
-                56.0,
-            ))
-        } else {
-            None
-        };
-
-        let right_reserved = if inline_approval_compact {
-            130.0
-        } else {
-            right_action.map_or(18.0, |a| a.4 + 22.0)
-        };
-        let wave_reserved = if state.active_dictation.is_some() {
-            68.0
-        } else {
-            0.0
-        };
-        push_text(
-            &mut texts,
-            Rect {
-                x: ox + 36.0,
-                y: oy + (shell_h - 20.0) * 0.5,
-                w: (shell_w - 42.0 - right_reserved - wave_reserved).max(70.0),
-                h: 20.0,
-            },
-            status_label(state),
-            pal.fg,
-            13.0,
-            true,
-            false,
-        );
-
-        if state.active_dictation.is_some() {
-            let wave_x0 = ox + shell_w - right_reserved - wave_reserved + 4.0;
-            for (idx, &lvl) in waveform_bars.iter().take(10).enumerate() {
-                let bar_h = (4.0 + lvl.clamp(0.0, 1.0) * 16.0).min(20.0);
-                let bar = Rect {
-                    x: wave_x0 + idx as f32 * 5.8,
-                    y: oy + (shell_h - bar_h) * 0.5,
-                    w: 3.2,
-                    h: bar_h,
-                };
-                fill_rounded(&mut pixmap, bar.scaled(scale), 1.6 * scale, pal.warn);
-            }
-        }
-
-        if inline_approval_compact {
-            let deny_btn = Rect {
-                x: ox + shell_w - 124.0,
-                y: oy + (shell_h - 26.0) * 0.5,
-                w: 54.0,
-                h: 26.0,
-            };
-            fill_rounded(
-                &mut pixmap,
-                deny_btn.scaled(scale),
-                13.0 * scale,
-                pill_bg(NotchHit::DenyApproval, false),
-            );
-            push_hit(&mut hits, NotchHit::DenyApproval, deny_btn);
-            push_text(
-                &mut texts,
-                deny_btn,
-                if zh { "拒绝" } else { "Deny" }.into(),
-                pal.fg,
-                11.5,
-                true,
-                true,
-            );
-            let ok_btn = Rect {
-                x: ox + shell_w - 64.0,
-                y: oy + (shell_h - 26.0) * 0.5,
-                w: 56.0,
-                h: 26.0,
-            };
-            fill_rounded(&mut pixmap, ok_btn.scaled(scale), 13.0 * scale, pal.warn);
-            push_hit(&mut hits, NotchHit::ApproveOnce, ok_btn);
-            push_text(
-                &mut texts,
-                ok_btn,
-                if zh { "允许" } else { "Allow" }.into(),
-                (20, 20, 24),
-                11.5,
-                true,
-                true,
-            );
-        } else if let Some((hit, label, bg, fg, bw)) = right_action {
-            let btn = Rect {
-                x: ox + shell_w - bw - 8.0,
-                y: oy + (shell_h - 26.0) * 0.5,
-                w: bw,
-                h: 26.0,
-            };
-            fill_rounded(&mut pixmap, btn.scaled(scale), 13.0 * scale, bg);
-            push_hit(&mut hits, hit, btn);
-            push_text(&mut texts, btn, label.into(), fg, 12.0, true, true);
-        }
-
-        return NotchFrame {
-            width,
-            height,
-            shadow_pad_px,
-            input_rect: None,
-            input_bg_rgb: (pal.surface.0, pal.surface.1, pal.surface.2),
-            input_fg_rgb: pal.fg,
-            pixmap,
-            hits,
-            texts,
-        };
-    }
-
-    // 3. 展开态（Expanded）：精炼顶栏 + 分段模式胶囊 + 按需审批/目标条 + 原生中文 IME 输入槽 + 极简底栏
-    let header_rect = Rect {
-        x: ox + 4.0,
-        y: oy + 4.0,
-        w: shell_w - 8.0,
-        h: 32.0,
+    let mut surface = voice::Surface {
+        pixels: &mut pixmap,
+        hits: &mut hits,
+        texts: &mut texts,
+        palette: pal,
+        scale,
+        hover: hovered_hit,
+        phase: motion.pulse_phase,
     };
-    push_hit(&mut hits, NotchHit::DragBar, header_rect);
-    draw_island_orb(
-        &mut pixmap,
-        (ox + 20.0) * scale,
-        (oy + 20.0) * scale,
-        4.5 * scale,
-        orb_col,
-        motion.pulse_phase,
-    );
-
+    if !ready || mode != IslandMode::Expanded {
+        if !ready && shell_w >= 246. && voice::listening(state) {
+            // 录音中切换形态也能立即停止。发送与审批按钮只会在面板稳定后出现。
+            surface.compact(state, shell_logical, waveform_bars, false);
+        } else if !ready {
+            // 过渡帧只显示徽标，不能将尚在移动的操作误识别为开始录音。
+            orb::draw(
+                &mut pixmap,
+                (ox + shell_w / 2.) * scale,
+                (oy + shell_h / 2.) * scale,
+                21.5 * scale,
+                pal,
+                None,
+            );
+        } else if mode == IslandMode::Idle {
+            surface.idle(shell_logical, zh);
+        } else {
+            surface.compact(state, shell_logical, waveform_bars, true);
+        }
+        return NotchFrame {
+            width,
+            height,
+            shadow_pad_px,
+            input_rect: None,
+            input_bg_rgb: (pal.surface.0, pal.surface.1, pal.surface.2),
+            input_fg_rgb: pal.fg,
+            pixmap,
+            hits,
+            texts,
+        };
+    }
+    surface.expanded(state, shell_logical, waveform_bars);
+    let show_cua_link = state.last_status_notice.is_some()
+        && !state.mode_allowed(AssistantMode::Act)
+        && state.pending_approval.is_none();
+    let mode_y = oy + 138.;
     let title_label = match (&state.workspace_display_name, &state.session_display_name) {
         (Some(w), Some(s)) if s != "Current session" => format!("{w} · {s}"),
         (Some(w), _) => w.clone(),
         _ => "LCode".into(),
     };
-    push_text(
-        &mut texts,
-        Rect {
-            x: ox + 32.0,
-            y: oy + 11.0,
-            w: 122.0,
-            h: 18.0,
-        },
-        title_label,
-        pal.fg,
-        12.5,
-        true,
-        false,
-    );
-
+    let context_rect = Rect {
+        x: ox + 194.,
+        y: mode_y,
+        w: shell_w - 208.,
+        h: 26.,
+    };
+    if show_cua_link {
+        push_hit(&mut hits, NotchHit::OpenComputerUseSettings, context_rect);
+        push_text(
+            &mut texts,
+            context_rect,
+            if zh {
+                "打开电脑控制设置 ↗"
+            } else {
+                "Computer Use settings ↗"
+            }
+            .into(),
+            pal.fg,
+            12.,
+            true,
+            false,
+        );
+    } else {
+        push_text(
+            &mut texts,
+            context_rect,
+            title_label,
+            pal.subtle,
+            12.,
+            false,
+            false,
+        );
+    }
     // 四段式模式胶囊（智能 / 问 / 看 / 做）—— 禁用态也允许点击并明确反馈原因
     let seg_bg = Rect {
-        x: ox + 158.0,
-        y: oy + 8.0,
+        x: ox + 14.0,
+        y: mode_y,
         w: 170.0,
-        h: 24.0,
+        h: 26.0,
     };
     fill_rounded(&mut pixmap, seg_bg.scaled(scale), 12.0 * scale, pal.surface);
     let modes: [(AssistantMode, NotchHit, NotchHit, &str, &str); 4] = [
@@ -1009,7 +780,7 @@ fn render_island_inner(
             x: seg_bg.x + 2.0 + idx as f32 * 41.5,
             y: seg_bg.y + 2.0,
             w: 40.5,
-            h: 20.0,
+            h: 22.0,
         };
         let hit_kind = if allowed { *hit_ok } else { *hit_dis };
         if active || hovered_hit == hit_kind {
@@ -1042,132 +813,7 @@ fn render_island_inner(
         );
     }
 
-    let open_btn = Rect {
-        x: ox + shell_w - 104.0,
-        y: oy + 8.0,
-        w: 62.0,
-        h: 24.0,
-    };
-    fill_rounded(
-        &mut pixmap,
-        open_btn.scaled(scale),
-        12.0 * scale,
-        pill_bg(NotchHit::OpenSession, false),
-    );
-    push_hit(&mut hits, NotchHit::OpenSession, open_btn);
-    push_text(
-        &mut texts,
-        open_btn,
-        if zh { "主窗口" } else { "LCode" }.into(),
-        pal.subtle,
-        11.0,
-        false,
-        true,
-    );
-
-    let collapse_btn = Rect {
-        x: ox + shell_w - 36.0,
-        y: oy + 8.0,
-        w: 24.0,
-        h: 24.0,
-    };
-    fill_rounded(
-        &mut pixmap,
-        collapse_btn.scaled(scale),
-        12.0 * scale,
-        pill_bg(NotchHit::ToggleExpand, false),
-    );
-    push_hit(&mut hits, NotchHit::ToggleExpand, collapse_btn);
-    push_text(
-        &mut texts,
-        collapse_btn,
-        "–".into(),
-        pal.subtle,
-        13.0,
-        true,
-        true,
-    );
-
-    let mut cursor_y = oy + 40.0;
-
-    // 精简状态/错误/声纹行（含不可用模式点击后的一键前往电脑控制设置）
-    let notice_text = state
-        .last_dictation_error
-        .clone()
-        .or_else(|| state.last_status_notice.clone())
-        .unwrap_or_else(|| status_label(state));
-    let show_cua_link = state.last_status_notice.is_some()
-        && !state.mode_allowed(AssistantMode::Act)
-        && state.pending_approval.is_none();
-    let status_w = if state.active_dictation.is_some() {
-        shell_w - 104.0
-    } else if show_cua_link {
-        shell_w - 110.0
-    } else {
-        shell_w - 28.0
-    };
-    let status_color_rgb =
-        if state.last_dictation_error.is_some() || state.last_status_notice.is_some() {
-            (pal.warn.0, pal.warn.1, pal.warn.2)
-        } else {
-            pal.subtle
-        };
-    push_text(
-        &mut texts,
-        Rect {
-            x: ox + 14.0,
-            y: cursor_y,
-            w: status_w.max(120.0),
-            h: 18.0,
-        },
-        notice_text,
-        status_color_rgb,
-        11.5,
-        false,
-        false,
-    );
-    if show_cua_link {
-        let link_btn = Rect {
-            x: ox + shell_w - 92.0,
-            y: cursor_y - 1.0,
-            w: 78.0,
-            h: 20.0,
-        };
-        fill_rounded(
-            &mut pixmap,
-            link_btn.scaled(scale),
-            10.0 * scale,
-            pill_bg(NotchHit::OpenComputerUseSettings, false),
-        );
-        push_hit(&mut hits, NotchHit::OpenComputerUseSettings, link_btn);
-        push_text(
-            &mut texts,
-            link_btn,
-            if zh {
-                "电脑控制设置"
-            } else {
-                "CUA Settings"
-            }
-            .into(),
-            (pal.warn.0, pal.warn.1, pal.warn.2),
-            10.5,
-            true,
-            true,
-        );
-    } else if state.active_dictation.is_some() {
-        for (idx, &lvl) in waveform_bars.iter().enumerate() {
-            let bar_h = (3.5 + lvl.clamp(0.0, 1.0) * 12.5).min(16.0);
-            let bar = Rect {
-                x: ox + shell_w - 90.0 + idx as f32 * 6.2,
-                y: cursor_y + 9.0 - bar_h * 0.5,
-                w: 3.0,
-                h: bar_h,
-            };
-            fill_rounded(&mut pixmap, bar.scaled(scale), 1.5 * scale, pal.warn);
-        }
-    }
-    cursor_y += 22.0;
-
+    let mut cursor_y = oy + 172.;
     // 内联审批确认卡（支持单次允许/拒绝，同时保留跳转 LCode 详情）
     if let Some(approval) = &state.pending_approval {
         let card = Rect {
@@ -1511,19 +1157,27 @@ fn render_island_inner(
     };
     let input_rect = Some(inner_input.scaled(scale));
 
-    if !has_native_input || state.draft_text.is_empty() {
+    let live = voice::listening(state);
+    if !has_native_input {
         let draft_display = if state.draft_text.is_empty() {
             match state.selected_mode {
+                _ if live && state.continuous_listening => {
+                    if zh {
+                        "可以继续说，也可以打字补充…"
+                    } else {
+                        "Keep speaking or type a follow-up…"
+                    }
+                }
                 AssistantMode::Auto => {
                     if zh {
-                        "按 F8 直接说，或输入指令（如“打开计算器” / “这是什么”）…"
+                        "输入指令，例如「打开计算器」…"
                     } else {
-                        "Press F8 to speak, or type a command..."
+                        "Type a command, e.g. “Open Calculator”…"
                     }
                 }
                 AssistantMode::Ask => {
                     if zh {
-                        "直接打字（支持中文输入法）或点麦克风说话…"
+                        "输入想问的问题…"
                     } else {
                         "Type or dictate a question..."
                     }
@@ -1547,21 +1201,19 @@ fn render_island_inner(
         } else {
             state.draft_text.clone()
         };
-        if !has_native_input {
-            push_text(
-                &mut texts,
-                inner_input,
-                draft_display,
-                if state.draft_text.is_empty() {
-                    pal.muted
-                } else {
-                    pal.fg
-                },
-                13.0,
-                false,
-                false,
-            );
-        }
+        push_text(
+            &mut texts,
+            inner_input,
+            draft_display,
+            if state.draft_text.is_empty() {
+                pal.subtle
+            } else {
+                pal.fg
+            },
+            13.0,
+            false,
+            false,
+        );
     }
 
     if detail == NotchDetail::Detailed {
@@ -1599,7 +1251,7 @@ fn render_island_inner(
         .voice_summary
         .as_ref()
         .is_some_and(|v| v.enabled && v.available);
-    let mic_hit = if voice_ready || state.active_dictation.is_some() {
+    let mic_hit = if voice_ready || live {
         NotchHit::Mic
     } else {
         NotchHit::OpenVoiceSettings
@@ -1610,7 +1262,7 @@ fn render_island_inner(
         w: 88.0,
         h: 28.0,
     };
-    let mic_bg = if state.active_dictation.is_some() {
+    let mic_bg = if live {
         pal.warn
     } else {
         pill_bg(mic_hit, false)
@@ -1620,29 +1272,25 @@ fn render_island_inner(
     push_text(
         &mut texts,
         mic_btn,
-        if state.active_dictation.is_some() {
-            if zh {
-                "停录"
-            } else {
-                "Stop mic"
-            }
-        } else if voice_ready {
-            if zh {
-                "语音听写"
-            } else {
-                "Speak"
-            }
-        } else if zh {
-            "配置语音"
-        } else {
-            "Voice"
+        match (
+            live,
+            voice_ready,
+            state.assistant_prefs.voice_auto_submit || state.continuous_listening,
+            zh,
+        ) {
+            (true, _, true, true) => "结束语音",
+            (true, _, true, false) => "End voice",
+            (true, _, false, true) => "结束听写",
+            (true, _, false, false) => "End dictation",
+            (_, true, true, true) => "开始语音",
+            (_, true, true, false) => "Speak",
+            (_, true, false, true) => "语音听写",
+            (_, true, false, false) => "Dictate",
+            (_, _, _, true) => "配置语音",
+            _ => "Voice setup",
         }
         .into(),
-        if state.active_dictation.is_some() {
-            (20, 20, 24)
-        } else {
-            pal.fg
-        },
+        if live { (20, 20, 24) } else { pal.fg },
         12.0,
         true,
         true,

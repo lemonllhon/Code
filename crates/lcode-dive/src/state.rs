@@ -11,6 +11,7 @@ use crate::protocol::{
     VoiceSummary, BRIDGE_PROTOCOL, BRIDGE_VERSION,
 };
 
+mod voice;
 const MAX_OUTBOUND_AUDIO_QUEUE: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,20 +33,10 @@ pub fn classify_local_voice_reflex(
     if norm.is_empty() {
         return None;
     }
-    if has_pending_approval {
+    if has_pending_approval && !text.trim().ends_with(['?', '？']) {
         if matches!(
             norm.as_str(),
-            "确认"
-                | "允许"
-                | "允许一次"
-                | "同意"
-                | "好"
-                | "好的"
-                | "可以"
-                | "confirm"
-                | "allow"
-                | "yes"
-                | "ok"
+            "确认" | "确认允许" | "允许一次" | "confirm" | "allow once"
         ) {
             return Some(LocalVoiceReflex::ResolveApproval(
                 ApprovalDecision::AllowOnce,
@@ -61,7 +52,19 @@ pub fn classify_local_voice_reflex(
     if has_active_work
         && matches!(
             norm.as_str(),
-            "停" | "停止" | "停下" | "别动" | "不要动" | "取消" | "stop" | "cancel" | "abort"
+            "停" | "停止"
+                | "停下"
+                | "停下来"
+                | "停止操作"
+                | "暂停"
+                | "停一下"
+                | "先停一下"
+                | "别动"
+                | "不要动"
+                | "取消"
+                | "stop"
+                | "cancel"
+                | "abort"
         )
     {
         return Some(LocalVoiceReflex::StopOrTakeover);
@@ -92,6 +95,9 @@ pub struct ActiveDictationState {
     pub channel_generation: u64,
     pub last_event_seq: Option<u64>,
     pub interim_preview: String,
+    pub ready: bool,
+    approval_at_speech: Option<String>,
+    interrupted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +110,13 @@ pub struct MinimalShellState {
     pub session_display_name: Option<String>,
     pub model_display_name: Option<String>,
     pub step_summary: Option<String>,
+    pub plan_summary: Option<String>,
+    pub tool_summary: Option<String>,
+    pub reply_summary: Option<String>,
+    pub continuous_listening: bool,
+    pub voice_finishing: bool,
+    pub voice_speaking: bool,
+    pub last_voice_text: Option<String>,
     pub voice_summary: Option<VoiceSummary>,
     pub computer_use_summary: Option<ComputerUseSummary>,
     pub assistant_prefs: AssistantPrefsSummary,
@@ -127,6 +140,9 @@ pub struct MinimalShellState {
     pub pending_overlay_events: VecDeque<OverlayEventPayload>,
     pub pending_voice_reflex: Option<LocalVoiceReflex>,
     pub pending_auto_submit: bool,
+    pending_voice_text: Option<String>,
+    submitted_draft_version: Option<u64>,
+    pub voice_exit_requested: bool,
     pub mode_user_overridden: bool,
     pub draft_text: String,
     pub draft_version: u64,
@@ -165,6 +181,13 @@ impl MinimalShellState {
             session_display_name: None,
             model_display_name: None,
             step_summary: None,
+            plan_summary: None,
+            tool_summary: None,
+            reply_summary: None,
+            continuous_listening: false,
+            voice_finishing: false,
+            voice_speaking: false,
+            last_voice_text: None,
             voice_summary: None,
             computer_use_summary: None,
             assistant_prefs: AssistantPrefsSummary::default(),
@@ -188,6 +211,9 @@ impl MinimalShellState {
             pending_overlay_events: VecDeque::new(),
             pending_voice_reflex: None,
             pending_auto_submit: false,
+            pending_voice_text: None,
+            submitted_draft_version: None,
+            voice_exit_requested: false,
             mode_user_overridden: false,
             draft_text: String::new(),
             draft_version: 0,
@@ -374,6 +400,11 @@ impl MinimalShellState {
         if !self.binding_active {
             return Err(BridgeErrorCode::StaleGeneration);
         }
+        if self.active_dictation.is_some() {
+            return Err(BridgeErrorCode::InvalidFrame);
+        }
+        self.voice_finishing = false;
+        self.voice_speaking = false;
         let attempt_id = attempt_id.into();
         let target_key = format!("assistant:{}:{}", binding.binding_id, self.draft_version);
         self.last_dictation_error = None;
@@ -382,6 +413,9 @@ impl MinimalShellState {
             channel_generation: 0,
             last_event_seq: None,
             interim_preview: String::new(),
+            ready: false,
+            interrupted: false,
+            approval_at_speech: None,
         });
         self.enqueue_outbound(AssistantToHostMessage::DictationStart {
             request_id: request_id.into(),
@@ -389,6 +423,7 @@ impl MinimalShellState {
             binding_generation: binding.binding_generation,
             attempt_id,
             target_key,
+            continuous: self.continuous_listening.then_some(true),
         })
     }
 
@@ -407,10 +442,27 @@ impl MinimalShellState {
         if !self.binding_active {
             return Err(BridgeErrorCode::StaleGeneration);
         }
+        let attempt_id = attempt_id.into();
+        if self.voice_finishing
+            || !self
+                .active_dictation
+                .as_ref()
+                .is_some_and(|d| d.attempt_id == attempt_id)
+        {
+            return Err(BridgeErrorCode::InvalidFrame);
+        }
+        if seq == 0 {
+            if let Some(dict) = self.active_dictation.as_mut() {
+                dict.approval_at_speech = self
+                    .pending_approval
+                    .as_ref()
+                    .map(|a| a.interaction_id.clone());
+            }
+        }
         self.enqueue_outbound(AssistantToHostMessage::DictationAudio {
             binding_id: binding.binding_id,
             binding_generation: binding.binding_generation,
-            attempt_id: attempt_id.into(),
+            attempt_id,
             seq,
             pcm_base64,
         })
@@ -430,12 +482,26 @@ impl MinimalShellState {
         if !self.binding_active {
             return Err(BridgeErrorCode::StaleGeneration);
         }
-        self.enqueue_outbound(AssistantToHostMessage::DictationFinish {
-            request_id: request_id.into(),
-            binding_id: binding.binding_id,
-            binding_generation: binding.binding_generation,
-            attempt_id: attempt_id.into(),
-        })
+        let attempt_id = attempt_id.into();
+        if self.voice_finishing
+            || !self
+                .active_dictation
+                .as_ref()
+                .is_some_and(|d| d.attempt_id == attempt_id)
+        {
+            return Err(BridgeErrorCode::InvalidFrame);
+        }
+        self.voice_finishing = true;
+        self.voice_speaking = false;
+        // 最终帧与 Finish 必须共用 FIFO，否则优先排空普通消息会吞掉语音尾部。
+        self.outbound_audio
+            .push_back(AssistantToHostMessage::DictationFinish {
+                request_id: request_id.into(),
+                binding_id: binding.binding_id,
+                binding_generation: binding.binding_generation,
+                attempt_id,
+            });
+        Ok(())
     }
 
     pub fn queue_dictation_cancel(
@@ -443,8 +509,15 @@ impl MinimalShellState {
         request_id: impl Into<String>,
         attempt_id: impl Into<String>,
     ) -> Result<(), BridgeErrorCode> {
-        self.active_dictation = None;
-        self.outbound_audio.clear();
+        let attempt_id = attempt_id.into();
+        if self
+            .active_dictation
+            .as_ref()
+            .is_some_and(|d| d.attempt_id != attempt_id)
+        {
+            return Err(BridgeErrorCode::StaleGeneration);
+        }
+        self.end_voice_session();
         if !self.handshake_accepted {
             return Err(BridgeErrorCode::HandshakeRequired);
         }
@@ -458,7 +531,7 @@ impl MinimalShellState {
             request_id: request_id.into(),
             binding_id: binding.binding_id,
             binding_generation: binding.binding_generation,
-            attempt_id: attempt_id.into(),
+            attempt_id,
         })
     }
 
@@ -491,6 +564,10 @@ impl MinimalShellState {
         let Some(pending) = self.pending_approval.clone() else {
             return Err(BridgeErrorCode::InvalidFrame);
         };
+        // 详情跳转、用户输入与敏感审批不得被当作允许一次，缺少实际选项一律退回主窗口。
+        if !pending.inline_decision_allowed() {
+            return Err(BridgeErrorCode::ModeNotAllowed);
+        }
         let option_id = match decision {
             ApprovalDecision::AllowOnce => pending.allow_once_option_id,
             ApprovalDecision::Deny => pending.deny_option_id,
@@ -576,6 +653,18 @@ impl MinimalShellState {
     }
 
     pub fn queue_submit(&mut self, request_id: impl Into<String>) -> Result<(), BridgeErrorCode> {
+        self.queue_message(
+            request_id.into(),
+            self.draft_text.trim().to_owned(),
+            Some(self.draft_version),
+        )
+    }
+    fn queue_message(
+        &mut self,
+        req_id: String,
+        text: String,
+        draft: Option<u64>,
+    ) -> Result<(), BridgeErrorCode> {
         if !self.handshake_accepted {
             return Err(BridgeErrorCode::HandshakeRequired);
         }
@@ -588,11 +677,10 @@ impl MinimalShellState {
         if !binding.mode_capabilities.allows(self.selected_mode) {
             return Err(BridgeErrorCode::ModeNotAllowed);
         }
-        let req_id = request_id.into();
-        if !self.seen_request_ids.insert(req_id.clone()) {
+        if self.pending_submit_request_id.is_some() || !self.seen_request_ids.insert(req_id.clone())
+        {
             return Err(BridgeErrorCode::DuplicateRequest);
         }
-        let text = self.draft_text.trim().to_string();
         if text.is_empty() {
             return Err(BridgeErrorCode::InvalidFrame);
         }
@@ -638,6 +726,7 @@ impl MinimalShellState {
             }
         };
         self.target_confirmed = false;
+        self.submitted_draft_version = draft;
         self.pending_submit_request_id = Some(req_id.clone());
         self.enqueue_outbound(AssistantToHostMessage::Submit {
             request_id: req_id,
@@ -748,6 +837,24 @@ impl MinimalShellState {
                 if self.is_stale_generation(binding_generation) {
                     return;
                 }
+                if !self.matches_active_binding(&binding_id, binding_generation)
+                    || state == BindingStateKind::Invalidated
+                {
+                    self.end_voice_session();
+                    self.last_voice_text = None;
+                    self.plan_summary = None;
+                    self.tool_summary = None;
+                    self.reply_summary = None;
+                    self.step_summary = None;
+                    self.active_foreground_execution_id = None;
+                    self.cua_turn = None;
+                    self.pending_approval = None;
+                    self.takeover_state = None;
+                    self.phase = ProgressPhase::Idle;
+                    if self.pending_submit_request_id.take().is_some() {
+                        self.last_submit_status = Some(SubmitAckStatus::Unknown);
+                    }
+                }
                 // 会话切换时画布也要换代，不能让旧任务的标注跨绑定残留。
                 self.last_overlay_seq = 0;
                 self.pending_overlay_events.clear();
@@ -835,6 +942,9 @@ impl MinimalShellState {
                 progress_seq,
                 phase,
                 step_summary,
+                plan_summary,
+                tool_summary,
+                reply_summary,
                 active_foreground_execution_id,
                 cua_turn,
                 takeover_state,
@@ -857,6 +967,9 @@ impl MinimalShellState {
                 self.last_progress_seq = progress_seq;
                 self.phase = phase;
                 self.step_summary = step_summary;
+                self.plan_summary = plan_summary;
+                self.tool_summary = tool_summary;
+                self.reply_summary = reply_summary;
                 self.active_foreground_execution_id = active_foreground_execution_id;
                 self.pending_approval = pending_approval;
                 let previous_turn_id = self.cua_turn.as_ref().map(|t| t.turn_id.clone());
@@ -892,15 +1005,18 @@ impl MinimalShellState {
                 }
                 if self.pending_submit_request_id.as_deref() == Some(request_id.as_str()) {
                     self.pending_submit_request_id = None;
+                    let submitted_draft = self.submitted_draft_version.take();
                     self.last_submit_status = Some(status);
                     self.last_submit_reason_code = reason_code.clone();
                     match status {
                         SubmitAckStatus::Accepted | SubmitAckStatus::Duplicate => {
                             // 仅在宿主确认接纳后清空草稿并收拢为紧凑胶囊展示实时进度，避免失败丢字。
-                            self.draft_text.clear();
-                            self.draft_version += 1;
+                            // 语音和异步回执均不能删除正在编辑的新稿。
+                            if submitted_draft == Some(self.draft_version) {
+                                self.set_draft("");
+                            }
                             self.last_status_notice = None;
-                            self.should_collapse_after_submit = true;
+                            self.should_collapse_after_submit = submitted_draft.is_some();
                         }
                         SubmitAckStatus::Rejected => {
                             self.target_confirmed = false;
@@ -1029,78 +1145,7 @@ impl MinimalShellState {
                 if !self.matches_active_binding(&binding_id, binding_generation) {
                     return;
                 }
-                let dict = self
-                    .active_dictation
-                    .get_or_insert_with(|| ActiveDictationState {
-                        attempt_id: attempt_id.clone(),
-                        channel_generation,
-                        last_event_seq: None,
-                        interim_preview: String::new(),
-                    });
-                if dict.attempt_id != attempt_id || channel_generation < dict.channel_generation {
-                    return;
-                }
-                if channel_generation > dict.channel_generation {
-                    dict.channel_generation = channel_generation;
-                    dict.last_event_seq = None;
-                    dict.interim_preview.clear();
-                }
-                if dict.last_event_seq.is_some_and(|last| event_seq <= last) {
-                    return;
-                }
-                dict.last_event_seq = Some(event_seq);
-                match kind {
-                    DictationEventKind::Ready => {}
-                    DictationEventKind::Fallback => {
-                        dict.interim_preview.clear();
-                    }
-                    DictationEventKind::Interim => {
-                        dict.interim_preview = text.unwrap_or_default();
-                    }
-                    DictationEventKind::Final => {
-                        if let Some(final_text) = text {
-                            let has_work = self.cua_turn.is_some()
-                                || self.active_foreground_execution_id.is_some()
-                                || self.phase == ProgressPhase::Running;
-                            if let Some(reflex) = classify_local_voice_reflex(
-                                &final_text,
-                                has_work,
-                                self.pending_approval.is_some(),
-                            ) {
-                                self.pending_voice_reflex = Some(reflex);
-                            } else if !final_text.is_empty() {
-                                self.draft_text.push_str(&final_text);
-                                self.draft_version += 1;
-                                let can_auto_submit = self.assistant_prefs.voice_auto_submit
-                                    && matches!(
-                                        self.selected_mode,
-                                        AssistantMode::Auto | AssistantMode::Ask
-                                    )
-                                    || (self.assistant_prefs.voice_auto_submit
-                                        && self.assistant_prefs.smooth_action_mode);
-                                if can_auto_submit {
-                                    self.pending_auto_submit = true;
-                                }
-                            }
-                        }
-                        self.active_dictation = None;
-                    }
-                    DictationEventKind::Error | DictationEventKind::Busy => {
-                        self.last_dictation_error = Some(if kind == DictationEventKind::Busy {
-                            if self.is_zh() {
-                                "麦克风正被其他窗口占用".into()
-                            } else {
-                                "Microphone is busy in another window".into()
-                            }
-                        } else if self.is_zh() {
-                            "语音听写中断，请检查语音配置".into()
-                        } else {
-                            "Dictation interrupted; check voice settings".into()
-                        });
-                        self.active_dictation = None;
-                        self.outbound_audio.clear();
-                    }
-                }
+                self.accept_transcript(attempt_id, channel_generation, event_seq, kind, text);
             }
             HostToAssistantMessage::ControlAck {
                 binding_id,
@@ -1175,7 +1220,7 @@ impl MinimalShellState {
     pub fn on_disconnect(&mut self) {
         self.handshake_accepted = false;
         self.binding_active = false;
-        self.active_dictation = None;
+        self.end_voice_session();
         self.pending_approval = None;
         self.pending_overlay_events.clear();
         self.pending_overlay_events

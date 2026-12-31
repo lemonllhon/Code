@@ -1,8 +1,14 @@
-import type { DesktopAssistantWindowContext } from "@lcode/shared";
+import type { DesktopAssistantOpenResult, DesktopAssistantWindowContext } from "@lcode/shared";
 import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
 import type { createDesktopAssistantCoordinator } from "./desktopAssistantCoordinator.js";
-import { resolveModeCapabilitiesFromCua } from "./desktopAssistantHostBridge.js";
-import type { DesktopAssistantHostBridgeLike } from "./desktopAssistantMainControllerHelpers.js";
+import {
+  resolveModeCapabilitiesFromCua,
+  type DesktopAssistantHostBridgeCallbacks,
+} from "./desktopAssistantHostBridge.js";
+import {
+  isLocalDesktopWorkspaceContext,
+  type DesktopAssistantHostBridgeLike,
+} from "./desktopAssistantMainControllerHelpers.js";
 import type { ProjectedSessionProgressUpdate } from "./desktopAssistantSessionProjection.js";
 
 export async function pushAssistantConfigSummary(params: {
@@ -63,6 +69,9 @@ export function forwardSessionProgressToAssistant(params: {
       sessionId: binding.sessionId,
       phase: params.update.phase,
       ...(params.update.stepSummary ? { stepSummary: params.update.stepSummary } : {}),
+      planSummary: params.update.planSummary,
+      toolSummary: params.update.toolSummary,
+      replySummary: params.update.replySummary,
       ...(params.update.activeForegroundExecutionId
         ? { activeForegroundExecutionId: params.update.activeForegroundExecutionId }
         : {}),
@@ -183,43 +192,33 @@ export function createAssistantBridgeCallbacks(deps: {
     windowId: number,
     event: import("@lcode/shared").DesktopAssistantNavigationEvent,
   ) => boolean;
-  onBoundsCommitted?: (bounds: {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  }) => Promise<void>;
+  onBoundsCommitted?: DesktopAssistantHostBridgeCallbacks["onBoundsCommitted"];
   getCoordinator: () => ReturnType<typeof createDesktopAssistantCoordinator> | null;
   hasBridge: () => boolean;
   getActiveCuaTurnId: () => string | null;
   onVoiceConfigChanged: () => void;
   onTakeoverUpdated: (state: CuaTakeoverState["state"]) => void;
   onPendingApprovalChange: (id: string | null) => void;
-  onSessionCreated?: (info: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-    sessionId: string;
-  }) => void;
+  onSessionCreated: NonNullable<DesktopAssistantHostBridgeLike["watchSession"]>;
   emitState: () => void;
-}): Parameters<
-  typeof import("./desktopAssistantHostBridge.js").createDesktopAssistantHostBridge
->[0]["callbacks"] {
+}): DesktopAssistantHostBridgeCallbacks {
   return {
     onNavigate: async ({ ownerWindowId, destination, interactionId }) => {
       const ctx = deps.getWindowContext(ownerWindowId);
+      const binding = deps.getCoordinator()?.getActiveBinding();
+      const sessionId =
+        binding?.ownerWindowId === ownerWindowId && binding.sessionId !== "draft-local-session"
+          ? binding.sessionId
+          : ctx?.sessionId;
       const accepted = deps.focusAndNavigateWindow(ownerWindowId, {
         destination,
         ...(ctx?.workspacePath ? { workspacePath: ctx.workspacePath } : {}),
-        ...(ctx?.sessionId ? { sessionId: ctx.sessionId } : {}),
+        ...(sessionId ? { sessionId } : {}),
         ...(interactionId ? { interactionId } : {}),
       });
       return accepted ? { accepted: true } : { accepted: false, reasonCode: "window_not_found" };
     },
-    onBoundsCommitted: deps.onBoundsCommitted
-      ? async (bounds) => {
-          await deps.onBoundsCommitted?.(bounds);
-        }
-      : undefined,
+    onBoundsCommitted: deps.onBoundsCommitted,
     onDictationEvent: (event) => deps.getCoordinator()?.forwardDictationEvent(event),
     onVoiceConfigChanged: deps.onVoiceConfigChanged,
     onTakeoverState: (event) => {
@@ -246,24 +245,41 @@ export function createAssistantBridgeCallbacks(deps: {
       )
         deps.emitState();
     },
-    onSessionCreated: deps.onSessionCreated,
+    onSessionCreated: (info) => {
+      const coordinator = deps.getCoordinator();
+      const binding = coordinator?.getActiveBinding();
+      if (!binding) return false;
+      const ctx = deps.getWindowContext(binding.ownerWindowId);
+      // 更换工作区到换绑完成之间有异步间隙，旧草稿不能在此时覆盖新窗口上下文。
+      if (
+        !ctx ||
+        !isLocalDesktopWorkspaceContext(ctx) ||
+        shouldRebindAssistantForContextChange({ merged: ctx, activeBinding: binding }) ||
+        !coordinator?.promoteDraftSession(info)
+      )
+        return false;
+      const { workspacePath, workspaceIdentity, sessionId } = info;
+      deps.onSessionCreated({ workspacePath, workspaceIdentity, sessionId });
+      return true;
+    },
   };
 }
 
 export async function dispatchGlobalAssistantShortcutAction(params: {
   action: "summon" | "toggleDictation" | "takeover";
-  coordinator: ReturnType<typeof createDesktopAssistantCoordinator> | null;
+  getCoordinator: () => ReturnType<typeof createDesktopAssistantCoordinator> | null;
   bridge: DesktopAssistantHostBridgeLike | null;
   activeCuaTurnId: string | null;
   activeOwnerWindowId: number | null;
   lastLocalWindowId: number | null;
   getWindowContext: (windowId: number) => DesktopAssistantWindowContext | undefined;
-  openForWindow: (windowId: number) => Promise<{ ok: boolean }>;
+  openForWindow: (windowId: number) => Promise<DesktopAssistantOpenResult>;
 }): Promise<boolean> {
+  let coordinator = params.getCoordinator();
   if (params.action === "takeover") {
-    const binding = params.coordinator?.getActiveBinding();
+    const binding = coordinator?.getActiveBinding();
     if (!binding || !params.bridge || !params.activeCuaTurnId) return false;
-    params.coordinator?.sendShortcutAction("takeover");
+    coordinator?.sendShortcutAction("takeover");
     const ctx = params.getWindowContext(binding.ownerWindowId);
     if (ctx?.workspacePath) {
       await params.bridge.hostPort
@@ -279,20 +295,28 @@ export async function dispatchGlobalAssistantShortcutAction(params: {
     }
     return true;
   }
-  if (params.coordinator?.getActiveAssistantPid()) {
-    return params.coordinator.sendShortcutAction(
+  if (!coordinator?.getActiveAssistantPid()) {
+    const windowId = params.activeOwnerWindowId ?? params.lastLocalWindowId;
+    if (windowId === null) return false;
+    const opened = await params.openForWindow(windowId);
+    if (!opened.ok || !opened.snapshot) return false;
+    // 首次快捷键启动前尚无协调器，握手后必须重新取值，并避免把按键发到后来切换的绑定。
+    coordinator = params.getCoordinator();
+    const binding = coordinator?.getActiveBinding();
+    if (
+      !binding ||
+      binding.ownerWindowId !== windowId ||
+      binding.bindingId !== opened.snapshot.bindingId ||
+      binding.bindingGeneration !== opened.snapshot.bindingGeneration
+    )
+      return false;
+  }
+  return (
+    coordinator?.sendShortcutAction(
       params.action,
       params.action === "toggleDictation" ? "clickToToggle" : undefined,
-    );
-  }
-  const candidateWindowId = params.activeOwnerWindowId ?? params.lastLocalWindowId;
-  if (candidateWindowId === null) return false;
-  const opened = await params.openForWindow(candidateWindowId);
-  if (!opened.ok) return false;
-  if (params.action === "toggleDictation") {
-    params.coordinator?.sendShortcutAction("toggleDictation", "clickToToggle");
-  }
-  return true;
+    ) ?? false
+  );
 }
 
 /**
@@ -359,6 +383,7 @@ export async function pushAssistantConfigSummarySafely(params: {
 
 export function shouldRebindAssistantForContextChange(params: {
   merged: DesktopAssistantWindowContext;
+  previous?: DesktopAssistantWindowContext;
   activeBinding: { workspaceKey: string; sessionId: string } | null | undefined;
 }): boolean {
   if (!params.activeBinding || !params.merged.workspacePath?.trim()) return false;
@@ -366,5 +391,8 @@ export function shouldRebindAssistantForContextChange(params: {
     params.merged.workspaceIdentity?.trim() || params.merged.workspacePath.trim();
   const incomingSession = params.merged.sessionId?.trim();
   if (workspaceKey !== params.activeBinding.workspaceKey) return true;
-  return Boolean(incomingSession && incomingSession !== params.activeBinding.sessionId);
+  // 只有主窗口从已选会话切到空草稿，才需要放弃当前会话；助手刚转正的草稿不改变主窗口选中项。
+  return incomingSession
+    ? incomingSession !== params.activeBinding.sessionId
+    : Boolean(params.previous?.sessionId?.trim());
 }

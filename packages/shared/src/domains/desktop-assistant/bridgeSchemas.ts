@@ -23,6 +23,7 @@ export const DESKTOP_ASSISTANT_MAX_SUBMIT_TEXT_CHARS = 32_768;
 const nonEmptyIdSchema = z.string().trim().min(1).max(256);
 const displayNameSchema = z.string().trim().min(1).max(256);
 const summaryTextSchema = z.string().trim().min(1).max(1_024);
+const progressPreviewSchema = z.string().trim().min(1).max(512);
 const nonNegIntSchema = z.number().int().nonnegative();
 const posIntSchema = z.number().int().positive();
 
@@ -141,6 +142,7 @@ export const assistantToHostMessageSchema = z.discriminatedUnion("type", [
       ...bindingHeaderShape,
       attemptId: nonEmptyIdSchema,
       targetKey: z.string().trim().min(1).max(1_024),
+      continuous: z.boolean().optional(),
     })
     .strict(),
   z
@@ -285,6 +287,9 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
         "unknown",
       ]),
       stepSummary: summaryTextSchema.optional(),
+      planSummary: progressPreviewSchema.optional(),
+      toolSummary: progressPreviewSchema.optional(),
+      replySummary: progressPreviewSchema.optional(),
       targetAppDisplayName: displayNameSchema.optional(),
       activeForegroundExecutionId: nonEmptyIdSchema.optional(),
       cuaTurn: z

@@ -5,12 +5,13 @@ import type {
   DesktopAssistantOverlayEventPayload,
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
-import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
+import semver from "semver";
 import { createLocalAudioCaptureLease } from "./localAudioCaptureLease.js";
 import { createDesktopAssistantDictationRelay } from "./desktopAssistantDictationRelay.js";
 import {
   assertLocalDesktopAssistantBinding,
   buildAssistantProgressFrame,
+  type AssistantProgressUpdate,
 } from "./desktopAssistantHostBridgeHelpers.js";
 import {
   createDesktopAssistantMessageRouter,
@@ -61,6 +62,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
   let transport: AssistantBridgeTransport | null = null;
   let expectedNonce: string | null = null;
   let handshakeComplete = false;
+  let supportsDetails = false;
   let disposed = false;
   const readyListeners = new Set<() => void>();
 
@@ -89,7 +91,11 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     getBinding: () => binding,
     getExpectedNonce: () => expectedNonce,
     isHandshakeComplete: () => handshakeComplete,
-    markHandshakeComplete: () => {
+    markHandshakeComplete: (assistantVersion) => {
+      // 旧组件严格拒绝未知字段，能力只取已通过 nonce 校验的实际进程版本。
+      supportsDetails = Boolean(
+        semver.valid(assistantVersion) && semver.gte(assistantVersion, "0.3.0"),
+      );
       handshakeComplete = true;
       for (const listener of Array.from(readyListeners)) listener();
       readyListeners.clear();
@@ -166,6 +172,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     const nonce = randomUUID();
     expectedNonce = nonce;
     handshakeComplete = false;
+    supportsDetails = false;
     const spawned = spawnProcess({
       binaryPath: options.binaryPath,
       nonce,
@@ -258,7 +265,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     action: Extract<HostToAssistantMessage, { type: "host.shortcutAction" }>["action"],
     triggerMode?: Extract<HostToAssistantMessage, { type: "host.shortcutAction" }>["triggerMode"],
   ): boolean {
-    if (!binding?.hostAlive || !transport) return false;
+    if (!handshakeComplete || !binding?.hostAlive || !transport) return false;
     return transport.send({
       type: "host.shortcutAction",
       bindingId: binding.bindingId,
@@ -306,21 +313,6 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     options.onStateChanged?.();
   }
 
-  function forwardDictationEvent(
-    event: Omit<
-      Extract<HostToAssistantMessage, { type: "host.dictationEvent" }>,
-      "type" | "bindingId" | "bindingGeneration"
-    >,
-  ): boolean {
-    if (!binding?.hostAlive || !transport) return false;
-    return transport.send({
-      type: "host.dictationEvent",
-      bindingId: binding.bindingId,
-      bindingGeneration: binding.bindingGeneration,
-      ...event,
-    });
-  }
-
   return {
     captureLease,
     bindAndEnsureStarted,
@@ -328,7 +320,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     sendShortcutAction,
     sendBoundsUpdated,
     sendOverlayEvent,
-    forwardDictationEvent,
+    forwardDictationEvent: dictation.forwardEvent,
     stopProcess,
     onOwnerWindowMinimized(_windowId: number): void {
       // 主窗口最小化保持助手绑定与接管入口存活。
@@ -336,24 +328,40 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     onOwnerWindowClosed(windowId: number): void {
       if (binding?.ownerWindowId === windowId) invalidateBinding("owner_window_closed", false);
     },
+    onOwnerContextChanged(windowId: number): void {
+      if (binding?.ownerWindowId === windowId) invalidateBinding("owner_context_changed", true);
+    },
     onOwnerHostExited(hostId: string): void {
       if (binding?.ownerHostId === hostId) invalidateBinding("owner_host_exited", false);
     },
-    projectProgress(update: {
-      ownerHostId: string;
-      workspaceKey: string;
+    promoteDraftSession(info: {
+      workspacePath: string;
+      workspaceIdentity?: string;
       sessionId: string;
-      phase: Extract<HostToAssistantMessage, { type: "host.progress" }>["phase"];
-      stepSummary?: string;
-      targetAppDisplayName?: string;
-      activeForegroundExecutionId?: string;
-      cuaTurn?: { turnId: string; toolCallId: string };
-      takeoverState?: CuaTakeoverState;
-      pendingApproval?: Extract<
-        HostToAssistantMessage,
-        { type: "host.progress" }
-      >["pendingApproval"];
+      bindingId: string;
+      bindingGeneration: number;
     }): boolean {
+      const sessionId = info.sessionId.trim();
+      if (
+        !binding ||
+        !matchesActiveBinding(info.bindingId, info.bindingGeneration) ||
+        binding.workspaceKey !== (info.workspaceIdentity?.trim() || info.workspacePath) ||
+        binding.sessionId !== "draft-local-session" ||
+        !sessionId ||
+        sessionId === "draft-local-session"
+      )
+        return false;
+      // 首句创建真实会话后仍是同一绑定，重新绑定会中止正在采集的下一句话。
+      binding.sessionId = sessionId;
+      return true;
+    },
+    projectProgress(
+      update: AssistantProgressUpdate & {
+        ownerHostId: string;
+        workspaceKey: string;
+        sessionId: string;
+      },
+    ): boolean {
       if (
         !binding ||
         !binding.hostAlive ||
@@ -365,7 +373,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
       }
       binding.activeCuaTurn = update.cuaTurn;
       binding.progressSeq += 1;
-      const frame = buildAssistantProgressFrame(binding, update);
+      const frame = buildAssistantProgressFrame(binding, update, supportsDetails);
       binding.latestProgress = frame;
       return transport?.send(frame) ?? false;
     },

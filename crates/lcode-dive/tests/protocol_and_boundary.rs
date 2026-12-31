@@ -141,6 +141,9 @@ fn state_machine_enforces_handshake_gap_resync_priority_and_no_replay_on_disconn
         binding_generation: 1,
         progress_seq: 1,
         phase: ProgressPhase::Running,
+        plan_summary: None,
+        tool_summary: None,
+        reply_summary: None,
         step_summary: None,
         target_app_display_name: None,
         active_foreground_execution_id: None,
@@ -190,6 +193,9 @@ fn state_machine_enforces_handshake_gap_resync_priority_and_no_replay_on_disconn
             binding_generation: 2,
             progress_seq: 1,
             phase: ProgressPhase::Running,
+            plan_summary: None,
+            tool_summary: None,
+            reply_summary: None,
             step_summary: None,
             target_app_display_name: None,
             active_foreground_execution_id: Some("exec-1".into()),
@@ -207,6 +213,9 @@ fn state_machine_enforces_handshake_gap_resync_priority_and_no_replay_on_disconn
             binding_generation: 1,
             progress_seq: 99,
             phase: ProgressPhase::Completed,
+            plan_summary: None,
+            tool_summary: None,
+            reply_summary: None,
             step_summary: None,
             target_app_display_name: None,
             active_foreground_execution_id: None,
@@ -223,6 +232,9 @@ fn state_machine_enforces_handshake_gap_resync_priority_and_no_replay_on_disconn
             binding_generation: 2,
             progress_seq: 3,
             phase: ProgressPhase::Running,
+            plan_summary: None,
+            tool_summary: None,
+            reply_summary: None,
             step_summary: None,
             target_app_display_name: None,
             active_foreground_execution_id: Some("exec-1".into()),
@@ -251,6 +263,8 @@ fn state_machine_enforces_handshake_gap_resync_priority_and_no_replay_on_disconn
 
     // Dictation fallback clears interim; final only appends to local draft (never auto-submits).
     state.set_draft("");
+    state.queue_dictation_start("start-1", "att-1").unwrap();
+    state.drain_next_outbound();
     state
         .handle_host_message(HostToAssistantMessage::DictationEvent {
             binding_id: "bind-1".into(),
@@ -430,6 +444,9 @@ fn binary_proves_zero_second_executor_and_live_bridge_handshake() {
             binding_generation: 1,
             progress_seq: seq,
             phase: ProgressPhase::Running,
+            plan_summary: None,
+            tool_summary: None,
+            reply_summary: None,
             step_summary: None,
             target_app_display_name: None,
             active_foreground_execution_id: None,
@@ -594,6 +611,9 @@ fn notch_ui_exposes_voice_settings_when_unconfigured_and_collapsed_cua_takeover(
             binding_generation: 1,
             progress_seq: 1,
             phase: ProgressPhase::Running,
+            plan_summary: None,
+            tool_summary: None,
+            reply_summary: None,
             step_summary: Some("Clicking target".into()),
             target_app_display_name: Some("Editor".into()),
             active_foreground_execution_id: Some("exec-1".into()),
@@ -749,6 +769,9 @@ fn p2_controlled_actions_require_target_confirmation_refuse_password_and_jump_to
             binding_generation: 1,
             progress_seq: 1,
             phase: ProgressPhase::WaitingApproval,
+            plan_summary: None,
+            tool_summary: None,
+            reply_summary: None,
             step_summary: Some("Type into Remark field".into()),
             target_app_display_name: Some("Notes".into()),
             active_foreground_execution_id: Some("exec-1".into()),
@@ -1065,6 +1088,8 @@ fn v2_phase1_vad_voice_reflex_auto_mode_and_inline_approval_capsule() {
         .unwrap();
     assert_eq!(state.selected_mode, AssistantMode::Auto);
 
+    state.queue_dictation_start("start-2", "att-1").unwrap();
+    state.drain_next_outbound();
     // Finalized dictation sets pending_auto_submit and submits with autoResolveTarget + pointerRequested.
     state
         .handle_host_message(HostToAssistantMessage::DictationEvent {
@@ -1080,7 +1105,7 @@ fn v2_phase1_vad_voice_reflex_auto_mode_and_inline_approval_capsule() {
         })
         .unwrap();
     assert!(state.pending_auto_submit);
-    state.queue_submit("req-auto-v2").unwrap();
+    state.queue_voice_submit("req-auto-v2").unwrap();
     assert!(matches!(
         state.drain_next_outbound(),
         Some(AssistantToHostMessage::Submit {
@@ -1098,6 +1123,9 @@ fn v2_phase1_vad_voice_reflex_auto_mode_and_inline_approval_capsule() {
             binding_generation: 1,
             progress_seq: 1,
             phase: ProgressPhase::WaitingApproval,
+            plan_summary: None,
+            tool_summary: None,
+            reply_summary: None,
             step_summary: Some("清空回收站？".into()),
             target_app_display_name: Some("Explorer".into()),
             active_foreground_execution_id: Some("exec-9".into()),

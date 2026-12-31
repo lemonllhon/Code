@@ -117,29 +117,45 @@ export function assertLocalDesktopAssistantBinding(target: {
   }
 }
 
+type Progress = Extract<HostToAssistantMessage, { type: "host.progress" }>;
+export type AssistantProgressUpdate = Omit<
+  Progress,
+  "type" | "bindingId" | "bindingGeneration" | "progressSeq" | "takeoverState"
+> & {
+  takeoverState?: CuaTakeoverState;
+};
+
 export function buildAssistantProgressFrame(
-  binding: { bindingId: string; bindingGeneration: number; progressSeq: number },
-  update: {
-    phase: Extract<HostToAssistantMessage, { type: "host.progress" }>["phase"];
-    stepSummary?: string;
-    targetAppDisplayName?: string;
-    activeForegroundExecutionId?: string;
-    cuaTurn?: { turnId: string; toolCallId: string };
-    takeoverState?: CuaTakeoverState;
-    pendingApproval?: Extract<HostToAssistantMessage, { type: "host.progress" }>["pendingApproval"];
+  binding: {
+    bindingId: string;
+    bindingGeneration: number;
+    progressSeq: number;
+    latestProgress?: Progress;
   },
-): Extract<HostToAssistantMessage, { type: "host.progress" }> {
+  update: AssistantProgressUpdate,
+  supportsDetails = false,
+): Progress {
+  // V4 提供完整的三行快照（含清空）。接管事件只描述 CUA，不应清空审批、执行 ID 或摘要。
+  const previous =
+    "planSummary" in update || "toolSummary" in update || "replySummary" in update
+      ? undefined
+      : binding.latestProgress;
+  const details = supportsDetails ? (previous ?? update) : undefined;
+  const pendingApproval = update.pendingApproval ?? previous?.pendingApproval;
+  const activeForegroundExecutionId =
+    update.activeForegroundExecutionId ?? previous?.activeForegroundExecutionId;
   return {
     type: "host.progress",
     bindingId: binding.bindingId,
     bindingGeneration: binding.bindingGeneration,
     progressSeq: binding.progressSeq,
-    phase: update.phase,
+    phase: pendingApproval ? "waitingApproval" : update.phase,
+    ...(details?.planSummary ? { planSummary: details.planSummary } : {}),
+    ...(details?.toolSummary ? { toolSummary: details.toolSummary } : {}),
+    ...(details?.replySummary ? { replySummary: details.replySummary } : {}),
     ...(update.stepSummary ? { stepSummary: update.stepSummary } : {}),
     ...(update.targetAppDisplayName ? { targetAppDisplayName: update.targetAppDisplayName } : {}),
-    ...(update.activeForegroundExecutionId
-      ? { activeForegroundExecutionId: update.activeForegroundExecutionId }
-      : {}),
+    ...(activeForegroundExecutionId ? { activeForegroundExecutionId } : {}),
     ...(update.cuaTurn ? { cuaTurn: update.cuaTurn } : {}),
     ...(update.takeoverState
       ? {
@@ -153,7 +169,7 @@ export function buildAssistantProgressFrame(
           },
         }
       : {}),
-    ...(update.pendingApproval ? { pendingApproval: update.pendingApproval } : {}),
+    ...(pendingApproval ? { pendingApproval } : {}),
   };
 }
 
@@ -192,6 +208,13 @@ export async function resolveBridgeApprovalViaV4(params: {
   agentService: ILCodeAgentService;
   clientId: string;
   ensureReady: () => Promise<void>;
+  getPendingApproval: () =>
+    | {
+        interactionId: string;
+        allowOnceOptionId?: string;
+        denyOptionId?: string;
+      }
+    | undefined;
   workspacePath: string;
   workspaceIdentity?: string;
   sessionId: string;
@@ -200,6 +223,20 @@ export async function resolveBridgeApprovalViaV4(params: {
   optionId?: string;
 }): Promise<{ status: "accepted" | "duplicate" | "rejected" | "stale"; reasonCode?: string }> {
   await params.ensureReady();
+  // 握手期间审批可能已结束或变更。只有原会话最新投影里的完整权限选项才允许内联回答。
+  const pending = params.getPendingApproval();
+  if (!pending || pending.interactionId !== params.interactionId) {
+    return { status: "stale", reasonCode: "approval_stale" };
+  }
+  const { allowOnceOptionId, denyOptionId } = pending;
+  if (
+    !allowOnceOptionId?.trim() ||
+    !denyOptionId?.trim() ||
+    allowOnceOptionId === denyOptionId ||
+    params.optionId !== (params.decision === "allowOnce" ? allowOnceOptionId : denyOptionId)
+  ) {
+    return { status: "rejected", reasonCode: "approval_option_mismatch" };
+  }
   const ack = await params.agentService.sendConversationCommandV4({
     workspacePath: params.workspacePath,
     ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
@@ -238,6 +275,7 @@ export function mapVoiceDictationEvent(
     reason?: string;
     text?: string;
     code?: string;
+    noSpeech?: boolean;
   },
   seqCounterByAttempt: Map<string, number>,
 ): DesktopAssistantDictationForwardEvent {
@@ -290,6 +328,6 @@ export function mapVoiceDictationEvent(
     channelGeneration: event.generation,
     eventSeq,
     kind: "error",
-    reasonCode: event.code,
+    reasonCode: event.code === "aborted" && event.noSpeech ? "no_speech" : event.code,
   };
 }

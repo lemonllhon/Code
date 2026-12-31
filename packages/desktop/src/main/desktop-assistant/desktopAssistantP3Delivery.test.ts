@@ -180,7 +180,9 @@ test("V4 bridge handshake binds one clientId and auto-creates real session befor
     requestId: "req-draft-1",
     clientId,
     ensureReady: () => ensureBridgeAgentV4Handshake({ agentService, clientId }),
-    onSessionCreated: (id) => createdSessions.push(id),
+    onSessionCreated: (id) => {
+      createdSessions.push(id);
+    },
     text: "帮我整理一下今天的工作",
     mode: "ask",
   });
@@ -192,4 +194,33 @@ test("V4 bridge handshake binds one clientId and auto-creates real session befor
     { type: "createSession", clientId, sessionId: null },
     { type: "sendText", clientId, sessionId: "sess-real-001" },
   ]);
+});
+
+test("a stale draft creation never dispatches text after the original binding was replaced", async () => {
+  const commands: string[] = [];
+  const res = await dispatchAssistantModeSubmission({
+    agentService: {
+      async sendConversationCommandV4({ envelope }: { envelope: { type: string } }) {
+        commands.push(envelope.type);
+        return {
+          commandId: "create-ack",
+          status: "accepted",
+          result: { type: "createSession", sessionId: "stale-session" },
+        };
+      },
+    } as never,
+    cuaPermissionService: {} as never,
+    targetStore: createDesktopAssistantTargetPreviewStore(),
+    workspacePath: "/project",
+    sessionId: "draft-local-session",
+    bindingId: "old",
+    bindingGeneration: 1,
+    requestId: "request",
+    onSessionCreated: () => false,
+    text: "查看设置",
+    mode: "ask",
+  });
+  assert.deepEqual(commands, ["createSession"]);
+  assert.equal(res.status, "rejected");
+  assert.equal(res.reasonCode, "stale_generation");
 });

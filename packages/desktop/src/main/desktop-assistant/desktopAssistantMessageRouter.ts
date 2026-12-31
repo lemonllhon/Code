@@ -114,7 +114,7 @@ export interface AssistantRouterContext {
   getBinding(): ActiveBindingState | null;
   getExpectedNonce(): string | null;
   isHandshakeComplete(): boolean;
-  markHandshakeComplete(): void;
+  markHandshakeComplete(assistantVersion: string): void;
   matchesActiveBinding(bindingId: string, generation: number): boolean;
   send(message: HostToAssistantMessage): void;
   sendError(code: DesktopAssistantBridgeErrorCode, message: string, requestId?: string): void;
@@ -225,7 +225,7 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
         });
         return;
       }
-      ctx.markHandshakeComplete();
+      ctx.markHandshakeComplete(msg.assistantVersion);
       const active = ctx.getBinding();
       ctx.send({
         type: "host.helloAck",

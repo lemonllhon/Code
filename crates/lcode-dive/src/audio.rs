@@ -7,6 +7,7 @@
 //! Strictly limited to audio capture and 16 kHz s16le framing; contains zero ASR engines,
 //! zero model downloaders, and zero network transport.
 
+use std::collections::VecDeque;
 use std::f64::consts::PI;
 
 use crate::protocol::{MAX_AUDIO_FRAMES, MAX_AUDIO_PCM_BYTES};
@@ -320,12 +321,12 @@ impl Default for SpeechEndpointDetector {
 
 impl SpeechEndpointDetector {
     const SPEECH_ONSET_FRAMES: u32 = 2;
-    const TRAILING_SILENCE_STOP_FRAMES: u32 = 11; // ~1.1s at 100ms/frame
+    const TRAILING_SILENCE_STOP_FRAMES: u32 = 7; // 约 700 ms，停顿短于阈值时继续同一句。
     const INITIAL_SILENCE_TIMEOUT_FRAMES: u32 = 80; // 8.0s with no speech
 
     pub fn new() -> Self {
         Self {
-            ambient_floor: 0.035,
+            ambient_floor: 0.012,
             frames_seen: 0,
             consecutive_speech: 0,
             speech_detected: false,
@@ -348,7 +349,7 @@ impl SpeechEndpointDetector {
             0.0
         };
         self.frames_seen = self.frames_seen.saturating_add(1);
-        let threshold = (self.ambient_floor * 2.4).clamp(0.07, 0.32);
+        let threshold = (self.ambient_floor * 2.4).clamp(0.018, 0.24);
 
         if level >= threshold {
             self.consecutive_speech = self.consecutive_speech.saturating_add(1);
@@ -360,7 +361,7 @@ impl SpeechEndpointDetector {
         }
 
         // Adapt noise floor slowly on quiet frames so room hum does not false-trigger.
-        self.ambient_floor = (self.ambient_floor * 0.9 + level * 0.1).clamp(0.015, 0.14);
+        self.ambient_floor = (self.ambient_floor * 0.9 + level * 0.1).clamp(0.004, 0.10);
         self.consecutive_speech = 0;
 
         if self.speech_detected {
@@ -372,6 +373,59 @@ impl SpeechEndpointDetector {
             return VadDecision::InitialSilenceTimeout;
         }
         VadDecision::Continue
+    }
+}
+
+/// 麦克风连续采集，Host 按句工作。保留人声前沿，静默不上传。
+/// 在前一句转写完成之前有界缓存下一句，不能把尾音、停顿或下一次插话串到上一句。
+#[derive(Default)]
+pub struct ConversationBuffer {
+    detector: SpeechEndpointDetector,
+    before: VecDeque<EncodedAudioPacket>,
+    pending: VecDeque<(EncodedAudioPacket, bool)>,
+    seq: u32,
+}
+
+impl ConversationBuffer {
+    pub fn onset_pending(&self) -> bool {
+        self.detector.consecutive_speech == 1 && !self.speaking()
+    }
+
+    pub fn speaking(&self) -> bool {
+        self.detector.speech_detected()
+    }
+
+    pub fn push(&mut self, packet: EncodedAudioPacket) -> Result<(), &'static str> {
+        let decision = self.detector.observe(packet.rms_level);
+        self.before.push_back(packet);
+        if self.before.len() > 5 {
+            self.before.pop_front();
+        }
+        if !self.speaking() {
+            return Ok(());
+        }
+        // 最多等待 12 秒。缓冲耗尽不得截断口令后继续执行。
+        if self.pending.len() + self.before.len() > 120 {
+            return Err("voice_backpressure");
+        }
+        while let Some(mut packet) = self.before.pop_front() {
+            packet.seq = self.seq;
+            self.seq += 1;
+            let end = decision == VadDecision::SpeechEnded && self.before.is_empty();
+            if self.seq >= MAX_AUDIO_FRAMES && !end {
+                return Err("voice_too_long");
+            }
+            self.pending.push_back((packet, end));
+            if end {
+                self.seq = 0;
+                self.detector.reset();
+            }
+        }
+        Ok(())
+    }
+
+    pub fn pop(&mut self) -> Option<(EncodedAudioPacket, bool)> {
+        self.pending.pop_front()
     }
 }
 
@@ -391,6 +445,20 @@ pub struct MicCaptureHandle {
 }
 
 impl MicCaptureHandle {
+    #[cfg(all(windows, test))]
+    pub(crate) fn simulated() -> Self {
+        Self {
+            stop: Default::default(),
+            thread: None,
+            receiver: std::sync::mpsc::channel().1,
+        }
+    }
+
+    pub fn finish(mut self) -> Vec<CaptureEvent> {
+        self.stop_inner();
+        self.receiver.try_iter().collect()
+    }
+
     pub fn stop(mut self) {
         self.stop_inner();
     }
@@ -414,6 +482,7 @@ impl Drop for MicCaptureHandle {
 
 #[cfg(windows)]
 pub fn start_default_mic_capture(
+    continuous: bool,
     on_packet_notify: impl Fn() + Send + 'static,
 ) -> Result<MicCaptureHandle, String> {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -545,7 +614,10 @@ pub fn start_default_mic_capture(
                             let _ = tx.send(CaptureEvent::Packet(packet));
                             on_packet_notify();
                         }
-                        if packetizer.limit_reached() {
+                        if continuous {
+                            // 连续对话的上限按每一句计算，不按麦克风打开时长计算。
+                            packetizer.next_seq = 0;
+                        } else if packetizer.limit_reached() {
                             let _ = tx.send(CaptureEvent::LimitReached);
                             on_packet_notify();
                             stop_flag.store(true, Ordering::Release);
@@ -589,6 +661,7 @@ pub fn start_default_mic_capture(
 
 #[cfg(not(windows))]
 pub fn start_default_mic_capture(
+    _continuous: bool,
     _on_packet_notify: impl Fn() + Send + 'static,
 ) -> Result<MicCaptureHandle, String> {
     Err("native microphone capture not implemented for this platform yet".into())

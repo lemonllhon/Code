@@ -89,7 +89,7 @@ test("buildLCodeDive stages verified host binary and bundle metadata into isolat
   const meta = JSON.parse(await readFile(outcome.plan.metaPath, "utf8"));
   assert.equal(meta.toolId, "lcode-dive");
   assert.equal(meta.version, DIVE_VERSION);
-  assert.equal(meta.version, "0.2.0");
+  assert.equal(meta.version, "0.3.0");
   assert.equal(meta.protocol, DIVE_PROTOCOL);
   assert.equal(meta.protocolVersion, DIVE_PROTOCOL_VERSION);
   assert.match(meta.sha256, /^[a-f0-9]{64}$/u);
@@ -132,7 +132,7 @@ test("Windows bundles reject stale Dive and native builds without live input det
     hasUpdater: false,
     offlineReady: true,
   };
-  assert.equal(verifyDiveSelfCheckReport(JSON.stringify(dive)).version, "0.2.0");
+  assert.equal(verifyDiveSelfCheckReport(JSON.stringify(dive)).version, "0.3.0");
   assert.throws(() => verifyDiveSelfCheckReport(JSON.stringify({ ...dive, version: "0.1.0" })));
   const native = {
     name: "lcode-cua-native",

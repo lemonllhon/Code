@@ -67,6 +67,17 @@ export async function executeDesktopAssistantOpenFlow(params: {
   if (!isLocalDesktopWorkspaceContext(merged)) {
     return failOpen("local_only", "Desktop assistant only supports local desktop workspaces");
   }
+  // 启动探测与握手都可能跨过切换工作区/会话的时刻。只允许最初的本地目标完成绑定。
+  const stillSelected = () => {
+    const selected = params.windowContexts.get(params.windowId);
+    return Boolean(
+      selected &&
+      isLocalDesktopWorkspaceContext(selected) &&
+      (selected.workspaceIdentity?.trim() || selected.workspacePath) ===
+        (merged.workspaceIdentity?.trim() || merged.workspacePath) &&
+      (selected.sessionId?.trim() || "") === (merged.sessionId?.trim() || ""),
+    );
+  };
 
   let probe = params.getProbe();
   const probeStatus =
@@ -74,6 +85,7 @@ export async function executeDesktopAssistantOpenFlow(params: {
       ? probe.status
       : await params.checkComponent();
   probe = params.getProbe();
+  if (!stillSelected()) return failOpen("host_unavailable");
   if (probeStatus.state !== "ready" || !probe.binaryPath) {
     return failOpen(
       probeStatus.state === "incompatible" ? "component_incompatible" : "component_missing",
@@ -95,6 +107,7 @@ export async function executeDesktopAssistantOpenFlow(params: {
       workspacePath,
       ...(workspaceIdentity ? { workspaceIdentity } : {}),
     });
+    if (!stillSelected()) return failOpen("host_unavailable");
     if (!pref.assistantEnabled) {
       params.setStatus("stopped");
       params.emitState();
@@ -118,6 +131,12 @@ export async function executeDesktopAssistantOpenFlow(params: {
       ...(launchBounds.bounds ? { bounds: launchBounds.bounds } : {}),
     });
     const result = await coordinator.bindAndEnsureStarted(resolved.bindingTarget, { extraArgs });
+    if (coordinator.getActiveBinding()?.bindingId !== result.bindingId)
+      return failOpen("host_unavailable");
+    if (!stillSelected()) {
+      coordinator.onOwnerContextChanged(params.windowId);
+      return failOpen("host_unavailable");
+    }
     const launchMs = Math.max(0, params.now() - startedAt);
     params.p3.recordLaunchLatency(result.reusedProcess, launchMs);
     if (launchBounds.recovered && launchBounds.bounds) {
@@ -140,6 +159,8 @@ export async function executeDesktopAssistantOpenFlow(params: {
       sessionId: resolved.sessionId,
     });
     await params.pushConfigSummary();
+    if (!stillSelected() || coordinator.getActiveBinding()?.bindingId !== result.bindingId)
+      return failOpen("host_unavailable");
     params.recordDiagnostic({
       timestamp: params.now(),
       category: "launch",

@@ -131,6 +131,8 @@ export type VoiceDictationEvent =
     }
   | {
       type: "error";
+      /** 仅限正常结束后无有效人声或无识别结果，撤权与取消绝不设置。 */
+      noSpeech?: true;
       attemptId: string;
       generation: number;
       code:

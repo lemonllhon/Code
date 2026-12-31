@@ -52,9 +52,7 @@ export function createDesktopAssistantMainController(
   const runProbe = options.probeComponent ?? probeDesktopAssistantComponent;
   let discovery: ReturnType<typeof runProbe> | undefined;
   const buildBridge = options.createHostBridge ?? createDesktopAssistantHostBridge;
-  const captureLease = createLocalAudioCaptureLease((): void => {
-    void flushDeferredIfIdle();
-  });
+  const captureLease = createLocalAudioCaptureLease(() => void flushDeferredIfIdle());
   const windowContexts = new Map<number, DesktopAssistantWindowContext>();
   const overlay = createDesktopAssistantOverlayRouter({
     options,
@@ -197,14 +195,10 @@ export function createDesktopAssistantMainController(
         onPendingApprovalChange: (id) => {
           pendingApprovalInteractionId = id;
         },
-        onSessionCreated: (info) => {
-          if (activeOwnerWindowId === null) return;
-          const nextCtx = mergeDesktopAssistantWindowContext(
-            windowContexts.get(activeOwnerWindowId),
-            info,
-          );
-          windowContexts.set(activeOwnerWindowId, nextCtx);
-          void openForWindow(activeOwnerWindowId, info);
+        onSessionCreated: (target) => {
+          // 草稿创建会话后只升级同一绑定，重新 open 会中断用户正在说的下一句。
+          activeBridge?.watchSession?.(target);
+          emitState();
         },
         emitState,
       }),
@@ -337,33 +331,38 @@ export function createDesktopAssistantMainController(
     openForWindow,
     closeAssistant,
     syncWindowContext(windowId: number, context: DesktopAssistantWindowContext): void {
-      const merged = mergeDesktopAssistantWindowContext(windowContexts.get(windowId), context);
+      const previous = windowContexts.get(windowId);
+      const merged = mergeDesktopAssistantWindowContext(previous, context);
       windowContexts.set(windowId, merged);
       overlay.syncContext(windowId, context);
-      if (isLocalDesktopWorkspaceContext(merged)) lastLocalWindowId = windowId;
-      const binding = activeCoordinator?.getActiveBinding();
-      if (activeOwnerWindowId !== windowId || !binding) return;
+      const local = isLocalDesktopWorkspaceContext(merged);
+      if (local) lastLocalWindowId = windowId;
+      if (activeOwnerWindowId !== windowId || !activeCoordinator?.getActiveAssistantPid()) return;
+      const activeBinding = activeCoordinator.getActiveBinding();
       if (
-        isLocalDesktopWorkspaceContext(merged) &&
-        shouldRebindAssistantForContextChange({ merged, activeBinding: binding })
+        !local ||
+        !activeBinding ||
+        shouldRebindAssistantForContextChange({ previous, merged, activeBinding })
       ) {
-        void openForWindow(windowId, merged);
+        // 先同步停麦再异步重绑，远程工作区不能继续使用上一份本地会话授权。
+        activeBridge?.stopWatchingSession?.();
+        pendingApprovalInteractionId = null;
+        activeCuaTurnId = null;
+        activeTakeoverState = null;
+        activeCoordinator.onOwnerContextChanged(windowId);
+        if (local && (activeBinding || context.workspacePath)) void openForWindow(windowId, merged);
         return;
       }
       void pushConfigSummaryToAssistant();
     },
-    setShortcutsStatus(next: {
-      summonRegistered: boolean;
-      voiceRegistered: boolean;
-      takeoverRegistered: boolean;
-    }): void {
+    setShortcutsStatus(next: NonNullable<typeof shortcutsStatus>): void {
       shortcutsStatus = next;
       emitState();
     },
     triggerGlobalAction: (action: "summon" | "toggleDictation" | "takeover"): Promise<boolean> =>
       dispatchGlobalAssistantShortcutAction({
         action,
-        coordinator: activeCoordinator,
+        getCoordinator: () => activeCoordinator,
         bridge: activeBridge,
         activeCuaTurnId,
         activeOwnerWindowId,

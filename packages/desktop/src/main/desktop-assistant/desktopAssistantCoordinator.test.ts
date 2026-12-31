@@ -6,6 +6,8 @@ import { buildRemoteWorkspaceIdentity } from "@lcode/shared";
 import {
   DESKTOP_ASSISTANT_BRIDGE_PROTOCOL,
   DESKTOP_ASSISTANT_BRIDGE_VERSION,
+  assistantToHostMessageSchema,
+  hostToAssistantMessageSchema,
   type AssistantToHostMessage,
   type HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
@@ -181,6 +183,119 @@ function createSimulatedProcess() {
       hooks.onExit({ code: 137, signal: "SIGKILL", expected: false });
     },
   };
+}
+
+test("accepts optional continuous capture and limits island previews to 512 units", () => {
+  const header = { bindingId: "b", bindingGeneration: 1 };
+  const start = {
+    ...header,
+    type: "assistant.dictationStart",
+    requestId: "r",
+    attemptId: "a",
+    targetKey: "island",
+  };
+  assert.ok(assistantToHostMessageSchema.safeParse(start).success);
+  assert.ok(assistantToHostMessageSchema.safeParse({ ...start, continuous: true }).success);
+  const progress = {
+    ...header,
+    type: "host.progress",
+    progressSeq: 1,
+    phase: "running",
+    planSummary: "计划",
+    toolSummary: "CUA",
+    replySummary: "回复",
+  };
+  assert.ok(hostToAssistantMessageSchema.safeParse(progress).success);
+  assert.equal(
+    hostToAssistantMessageSchema.safeParse({ ...progress, replySummary: "a".repeat(513) }).success,
+    false,
+  );
+});
+
+for (const assistantVersion of ["0.2.0", "0.3.0"]) {
+  test(`promotes only the current draft and gates progress details for ${assistantVersion}`, async (t) => {
+    const sim = createSimulatedProcess();
+    const coordinator = createDesktopAssistantCoordinator({
+      binaryPath: "simulated",
+      hostPort: createFakeHostPort().port,
+      spawnProcess: sim.spawnProcess,
+    });
+    t.after(() => coordinator.dispose());
+    const target = localTarget({
+      sessionId: "draft-local-session",
+      workspaceIdentity: "local-island",
+    });
+    const start = coordinator.bindAndEnsureStarted(target);
+    await sim.spawned;
+    assert.equal(coordinator.sendShortcutAction("toggleDictation"), false);
+    sim.emitFromChild({
+      type: "assistant.hello",
+      protocol: DESKTOP_ASSISTANT_BRIDGE_PROTOCOL,
+      protocolVersion: DESKTOP_ASSISTANT_BRIDGE_VERSION,
+      assistantVersion,
+      pid: 7777,
+      nonce: sim.getNonce(),
+      capabilities: ["draft", "progress", "voiceCapture"],
+    });
+    const issued = await start;
+    const info = { ...target, ...issued, sessionId: "session-real" };
+    assert.equal(coordinator.promoteDraftSession({ ...info, bindingGeneration: 5 }), false);
+    assert.equal(coordinator.promoteDraftSession({ ...info, workspaceIdentity: "other" }), false);
+    assert.equal(coordinator.promoteDraftSession(info), true);
+    assert.equal(coordinator.promoteDraftSession({ ...info, sessionId: "stale" }), false);
+    assert.equal(coordinator.getActiveBinding()?.bindingId, issued.bindingId);
+    assert.equal(coordinator.getActiveBinding()?.sessionId, "session-real");
+    const update = {
+      ownerHostId: info.ownerHostId,
+      workspaceKey: "local-island",
+      sessionId: info.sessionId,
+      phase: "running" as const,
+    };
+    const details = { planSummary: "打开", toolSummary: "CUA", replySummary: "进行中" };
+    const pendingApproval = {
+      interactionId: "approval-1",
+      summary: "批准操作",
+      scopeDisplayName: "CUA",
+    };
+    assert.equal(
+      coordinator.projectProgress({
+        ...update,
+        ...details,
+        pendingApproval,
+        phase: "waitingApproval",
+        activeForegroundExecutionId: "exec-1",
+      }),
+      true,
+    );
+    assert.equal(
+      coordinator.projectProgress({ ...update, cuaTurn: { turnId: "t", toolCallId: "c" } }),
+      true,
+    );
+    const messages = sim.sentToChild.filter((msg) => msg.type === "host.progress");
+    assert.equal(messages.length, 2);
+    for (const message of messages) {
+      assert.equal(message.phase, "waitingApproval");
+      assert.deepEqual(message.pendingApproval, pendingApproval);
+      assert.equal(message.activeForegroundExecutionId, "exec-1");
+      for (const [key, value] of Object.entries(details)) {
+        if (assistantVersion === "0.2.0") assert.equal(key in message, false);
+        else assert.equal(Reflect.get(message, key), value);
+      }
+    }
+    coordinator.projectProgress({
+      ...update,
+      planSummary: undefined,
+      toolSummary: undefined,
+      replySummary: undefined,
+    });
+    assert.equal("replySummary" in (sim.sentToChild.at(-1) ?? {}), false);
+    assert.equal("pendingApproval" in (sim.sentToChild.at(-1) ?? {}), false);
+    assert.equal("activeForegroundExecutionId" in (sim.sentToChild.at(-1) ?? {}), false);
+    coordinator.projectProgress({ ...update, ...details });
+    await coordinator.bindAndEnsureStarted(localTarget());
+    coordinator.projectProgress({ ...update, workspaceKey: "/local/project", sessionId: "sess-1" });
+    assert.equal("toolSummary" in (sim.sentToChild.at(-1) ?? {}), false);
+  });
 }
 
 test("enforces local-only binding, handshake gate, mode restrictions, dedup, priority control and crash takeover", async (t) => {
@@ -409,6 +524,48 @@ test("owner window close or Host exit invalidates binding and never silently tra
   const staleErr = await staleErrPromise;
   assert.equal(host.submits.length, 0);
   if (staleErr.type === "host.error") assert.equal(staleErr.code, "stale_generation");
+
+  const rebound = await coordinator.bindAndEnsureStarted(localTarget({ ownerWindowId: 2 }));
+  sim.emitFromChild({
+    type: "assistant.dictationStart",
+    requestId: "start-2",
+    bindingId: rebound.bindingId,
+    bindingGeneration: rebound.bindingGeneration,
+    attemptId: "recording-2",
+    targetKey: "draft",
+    continuous: true,
+  });
+  await sim.waitForHostMessage(
+    (msg) =>
+      msg.type === "host.dictationEvent" && msg.attemptId === "recording-2" && msg.kind === "ready",
+  );
+  const pending = host.blockAudio();
+  sim.emitFromChild({
+    type: "assistant.dictationAudio",
+    bindingId: rebound.bindingId,
+    bindingGeneration: rebound.bindingGeneration,
+    attemptId: "recording-2",
+    seq: 0,
+    pcmBase64: Buffer.alloc(32, 1).toString("base64"),
+  });
+  await pending.entered;
+  coordinator.onOwnerContextChanged(1);
+  assert.ok(coordinator.captureLease.current());
+  coordinator.onOwnerContextChanged(2);
+  pending.release();
+  assert.equal(coordinator.getActiveBinding(), null);
+  assert.equal(coordinator.captureLease.current(), null);
+  assert.deepEqual(host.cancelledAttempts, ["recording-2"]);
+  assert.equal(
+    coordinator.forwardDictationEvent({
+      attemptId: "recording-2",
+      channelGeneration: 0,
+      eventSeq: 2,
+      kind: "final",
+      text: "late",
+    }),
+    false,
+  );
 });
 
 test(
@@ -442,6 +599,9 @@ test(
         workspaceKey: "/local/project",
         sessionId: "sess-2",
         phase: "running",
+        planSummary: "计划",
+        toolSummary: "ComputerUse",
+        replySummary: "进行中",
         cuaTurn: { turnId: "t-real", toolCallId: "c-real" },
       }),
       true,

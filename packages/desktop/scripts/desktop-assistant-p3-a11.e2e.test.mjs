@@ -35,7 +35,7 @@ test("P3 A11: shortcut conflict, multi-screen unplug recovery, clean disable wit
   const selfCheck = (path) =>
     promisify(execFile)(path, ["--self-check"], { windowsHide: true, timeout: 3000 });
   const report = JSON.parse((await selfCheck(realRustBin)).stdout);
-  assert.equal(report.version, "0.2.0");
+  assert.equal(report.version, "0.3.0");
   await mkdir(dirname(bundledBin), { recursive: true });
   await writeFile(bundledBin, JSON.stringify({ ...report, version: "0.1.0" }));
 
@@ -279,9 +279,9 @@ test("P3 A11: a real bundled binary replaces stale active bytes and remains usab
     });
     const status = await controller.checkComponent();
     assert.equal(status.state, "ready");
-    assert.equal(status.version, "0.2.0");
+    assert.equal(status.version, "0.3.0");
     assert.equal(status.binarySource, "bundled");
-    assert.equal(controller.getSnapshot().componentLifecycle?.installedVersion, "0.2.0");
+    assert.equal(controller.getSnapshot().componentLifecycle?.installedVersion, "0.3.0");
     if (handshake) {
       assert.equal(await sha256File(activeBin), await sha256File(realRustBin));
     } else {
@@ -326,7 +326,7 @@ for (const releaseMethod of ["release", "releaseByHolder"]) {
           : lease.releaseByHolder("assistant", grant.holderId);
       assert.equal(released, true);
       const snapshot = await activated.promise;
-      assert.equal(snapshot.componentLifecycle.installedVersion, "0.2.0");
+      assert.equal(snapshot.componentLifecycle.installedVersion, "0.3.0");
       assert.equal(snapshot.componentLifecycle.deferredWhileBusy, false);
       assert.equal(snapshot.componentLifecycle.pendingUpgradeVersion, null);
     },

@@ -138,7 +138,7 @@ export async function dispatchAssistantModeSubmission(params: {
   requestId: string;
   clientId?: string;
   ensureReady?: () => Promise<void>;
-  onSessionCreated?: (sessionId: string) => void;
+  onSessionCreated?: (sessionId: string) => boolean | void;
   text: string;
   mode: DesktopAssistantMode;
   targetRefId?: string;
@@ -294,7 +294,10 @@ export async function dispatchAssistantModeSubmission(params: {
       };
     }
     targetSessionId = createdId;
-    params.onSessionCreated?.(createdId);
+    // createSession 在途时可能已换绑。原草稿失效后不再向创建出的会话发送指令。
+    if (params.onSessionCreated?.(createdId) === false) {
+      return { status: "rejected", reasonCode: "stale_generation" };
+    }
   }
 
   const reflex =

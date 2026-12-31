@@ -15,9 +15,9 @@ import type {
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
 import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
+import { createDesktopAssistantDictationPort } from "./desktopAssistantDictationPort.js";
 import {
   ensureBridgeAgentV4Handshake,
-  mapVoiceDictationEvent,
   resolveBridgeApprovalViaV4,
   summarizeVoiceAvailability,
   wrapMainElectronPort,
@@ -66,10 +66,12 @@ export interface DesktopAssistantHostBridgeCallbacks {
   onTakeoverState?: (state: CuaTakeoverState) => void;
   onSessionProgress?: (update: ProjectedSessionProgressUpdate) => void;
   onSessionCreated?: (info: {
+    bindingId: string;
+    bindingGeneration: number;
     workspacePath: string;
     workspaceIdentity?: string;
     sessionId: string;
-  }) => void;
+  }) => boolean;
 }
 
 const DEFAULT_UNAVAILABLE_CUA: CuaAssistantCapabilities = {
@@ -132,20 +134,17 @@ export function createDesktopAssistantHostBridge(params: {
 
   const subscriptions: IDisposable[] = [];
   let disposed = false;
-  const seqCounterByAttempt = new Map<string, number>();
+  const dictation = createDesktopAssistantDictationPort(
+    voiceService,
+    params.callbacks.onDictationEvent,
+  );
 
   subscriptions.push(
     voiceService.onDidChangeVoice(() => {
       if (!disposed) params.callbacks.onVoiceConfigChanged?.();
     }),
   );
-  subscriptions.push(
-    voiceService.onDidDictation((event) => {
-      if (!disposed) {
-        params.callbacks.onDictationEvent?.(mapVoiceDictationEvent(event, seqCounterByAttempt));
-      }
-    }),
-  );
+  subscriptions.push(dictation);
   if (typeof agentService.onDynamicCuaTakeoverState === "function") {
     subscriptions.push(
       agentService.onDynamicCuaTakeoverState()((state) => {
@@ -249,17 +248,17 @@ export function createDesktopAssistantHostBridge(params: {
         clientId: assistantClientId,
         ensureReady: ensureAgentV4Handshake,
         onSessionCreated: (sessionId) => {
-          if (disposed) return;
-          void sessionProjection.watch({
-            workspacePath: input.workspacePath,
-            ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
-            sessionId,
-          });
-          params.callbacks.onSessionCreated?.({
-            workspacePath: input.workspacePath,
-            ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
-            sessionId,
-          });
+          if (disposed) return false;
+          // 异步创建返回时可能已经换绑，等待 Main 核验原绑定之后再切换监听。
+          return (
+            params.callbacks.onSessionCreated?.({
+              bindingId: input.bindingId,
+              bindingGeneration: input.bindingGeneration,
+              workspacePath: input.workspacePath,
+              ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
+              sessionId,
+            }) ?? false
+          );
         },
         text: input.text,
         mode: input.mode,
@@ -275,6 +274,8 @@ export function createDesktopAssistantHostBridge(params: {
         agentService,
         clientId: assistantClientId,
         ensureReady: ensureAgentV4Handshake,
+        getPendingApproval: () =>
+          disposed ? undefined : sessionProjection.getPendingApproval(input),
         workspacePath: input.workspacePath,
         workspaceIdentity: input.workspaceIdentity,
         sessionId: input.sessionId,
@@ -336,18 +337,7 @@ export function createDesktopAssistantHostBridge(params: {
         reasonCode: ack.reasonCode ?? "fault.command.cuaReleaseUnconfirmed",
       };
     },
-    async startDictation(input) {
-      await voiceService.startDictation(input.attemptId, input.targetKey);
-    },
-    async pushAudio(input) {
-      await voiceService.pushAudio(input.attemptId, input.seq, input.pcm);
-    },
-    async finishDictation(input) {
-      await voiceService.finishDictation(input.attemptId);
-    },
-    async cancelDictation(input) {
-      await voiceService.cancelDictation(input.attemptId);
-    },
+    ...dictation.port,
   };
 
   function dispose(): void {
@@ -357,7 +347,6 @@ export function createDesktopAssistantHostBridge(params: {
     targetStore.invalidateBinding();
     for (const sub of subscriptions) sub.dispose();
     subscriptions.length = 0;
-    seqCounterByAttempt.clear();
     client.dispose();
     params.attachment.detach();
   }

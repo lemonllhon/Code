@@ -1,0 +1,246 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type {
+  ConversationRow,
+  ConversationTopicWireCandidate,
+  PlanState,
+} from "@lcode/shared/lcode-protocol-v4";
+import {
+  createDesktopAssistantSessionProjection,
+  type ProjectedSessionProgressUpdate,
+} from "./desktopAssistantSessionProjection.js";
+import { progressFrames, runningControl } from "./testing/progressFrames.js";
+
+const row = { turnId: "turn-1", createdAt: 1, createdAtSeq: 1 };
+const assistant = {
+  ...row,
+  kind: "assistantText",
+  rowId: 3,
+  text: "已",
+  state: "streaming",
+} as const;
+const tool = {
+  ...row,
+  kind: "toolCall",
+  rowId: 2,
+  toolName: "ComputerUse",
+  toolCallId: "tc",
+  status: "running",
+  inputText: "private-input",
+} as const;
+const plan: PlanState = {
+  items: [
+    { id: "a", content: "等待", status: "pending" },
+    { id: "b", content: "下一步", status: "inProgress" },
+  ],
+  updatedAt: 1,
+};
+function fixture(rows: ConversationRow[] = [tool, assistant]) {
+  const updates: ProjectedSessionProgressUpdate[] = [];
+  const listeners: ((wire: ConversationTopicWireCandidate) => void)[] = [];
+  const streams: ReturnType<typeof progressFrames>[] = [];
+  const projection = createDesktopAssistantSessionProjection({
+    agentService: {
+      onDynamicConversationFrame: () => (cb: (wire: ConversationTopicWireCandidate) => void) => {
+        listeners.push(cb);
+        return { dispose() {} };
+      },
+      async subscribeConversationV4({ sessionId }: { sessionId: string }) {
+        const subscriptionId = "sub-" + streams.length;
+        const stream = progressFrames(listeners.at(-1)!, sessionId, subscriptionId, 960);
+        streams.push(stream);
+        const wires = stream.snapshot(
+          streams.length === 1 ? rows : [],
+          streams.length === 1 ? plan : null,
+        );
+        assert.ok(wires.length > 1);
+        if (streams.length === 1)
+          assert.equal(updates.length, 0, "initial frames must wait for the subscription ACK");
+        return { ack: { subscriptionId } };
+      },
+    } as never,
+    onUpdate: (update) => updates.push(update),
+  });
+  return { updates, projection, listeners, streams };
+}
+const target = {
+  workspacePath: "/workspace",
+  workspaceIdentity: "local-1",
+  sessionId: "session-a",
+};
+
+test("drops stale approvals and replaces broken streams from a fresh snapshot on a sequence gap", async (t) => {
+  const { updates, projection, streams, listeners } = fixture();
+  t.after(() => projection.stop());
+  await projection.watch(target);
+  streams[0]!.deltas({
+    op: "state.updated",
+    patch: {
+      pendingInteractions: [
+        {
+          interactionId: "i",
+          kind: "permission",
+          createdAt: 1,
+          anchorRowId: 2,
+          payload: {
+            kind: "permission",
+            toolName: "ComputerUse",
+            toolCallId: "tc",
+            summary: "打开页面",
+            detail: {},
+            options: [{ kind: "allowOnce", label: "允许一次", optionId: "yes" }],
+          },
+        },
+      ],
+    },
+  });
+  assert.equal(projection.getPendingApproval()?.allowOnceOptionId, "yes");
+  assert.equal(projection.getPendingApproval(target)?.allowOnceOptionId, "yes");
+  assert.equal(
+    projection.getPendingApproval({ ...target, workspaceIdentity: "local-2" }),
+    undefined,
+  );
+  assert.equal(projection.getPendingApproval({ ...target, sessionId: "session-b" }), undefined);
+  const previous = updates.at(-1);
+  const priorCount = updates.length;
+  await projection.watch(target);
+  assert.equal(streams.length, 1);
+  assert.equal(updates.length, priorCount + 1);
+  assert.deepEqual(updates.at(-1), previous);
+  const topic = "conversation/session-a";
+  listeners[0]!({
+    wireVersion: 3,
+    kind: "complete",
+    topic,
+    subscriptionId: "sub-0",
+    deliveryKind: "online",
+    logicalFrameId: "gap",
+    logicalFrameOrdinal: 4,
+    frame: {
+      topic,
+      subscriptionId: "sub-0",
+      sentAt: 4,
+      fromSeq: 3,
+      toSeq: 4,
+      payload: {
+        kind: "deltas",
+        deltas: [{ op: "row.delta", rowId: 3, path: "text", append: "private-gap" }],
+      },
+    },
+  });
+  assert.equal(updates.at(-1)?.phase, "disconnected");
+  assert.equal(projection.getPendingApproval(), undefined);
+  await Promise.resolve();
+  assert.equal(streams.length, 2);
+  assert.equal(updates.at(-1)?.phase, "running");
+  assert.equal(updates.at(-1)?.replySummary, undefined);
+  assert.doesNotMatch(JSON.stringify(updates), /private-gap/);
+});
+
+test("decodes fragmented V4 snapshot and coalesces only visible assistant text until completion", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { updates, projection, streams, listeners } = fixture([
+    { ...row, kind: "reasoning", rowId: 1, text: "private-reasoning", state: "streaming" },
+    tool,
+    assistant,
+  ]);
+  t.after(() => projection.stop());
+  await projection.watch(target);
+  assert.equal(updates[0]?.workspaceKey, "local-1");
+  assert.equal(updates[0]?.planSummary, "下一步");
+  assert.match(updates[0]?.toolSummary ?? "", /ComputerUse/);
+  assert.equal(updates[0]?.replySummary, "已");
+  progressFrames(listeners[0]!, "session-b", "sub-0").snapshot();
+  progressFrames(listeners[0]!, "session-a", "sub-other").snapshot();
+  const stream = streams[0]!;
+  stream.deltas(
+    { op: "row.delta", rowId: 1, path: "text", append: "private-thought" },
+    { op: "row.delta", rowId: 2, path: "inputText", append: "private-args" },
+    { op: "row.delta", rowId: 2, path: "output.text", append: "private-output" },
+  );
+  stream.deltas({ op: "row.delta", rowId: 3, path: "text", append: "完" });
+  const duplicate = stream.deltas({ op: "row.delta", rowId: 3, path: "text", append: "成" });
+  duplicate.forEach(listeners[0]!);
+  assert.equal(updates.length, 1);
+  t.mock.timers.tick(120);
+  assert.equal(updates.length, 2);
+  assert.equal(updates.at(-1)?.replySummary, "已完成");
+  stream.deltas({ op: "row.upserted", row: { ...tool, status: "success" } });
+  assert.notEqual(updates[0]?.toolSummary, updates.at(-1)?.toolSummary);
+  stream.deltas({ op: "row.delta", rowId: 3, path: "text", append: "。" });
+  stream.deltas({
+    op: "state.updated",
+    patch: { control: { ...runningControl, phase: "completedSuccess", activeWorks: [] } },
+  });
+  assert.equal(updates.at(-1)?.phase, "completed");
+  assert.equal(updates.at(-1)?.replySummary, "已完成。");
+  t.mock.timers.tick(200);
+  assert.equal(updates.length, 4);
+  assert.doesNotMatch(JSON.stringify(updates), /private-/);
+});
+
+test("resets progress on a new turn, truncation and binding change; stale rows cannot restore previews", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { updates, projection, streams } = fixture();
+  t.after(() => projection.stop());
+  await projection.watch(target);
+  const stream = streams[0]!;
+  stream.deltas({
+    op: "row.appended",
+    row: { ...assistant, turnId: "turn-2", rowId: 4, text: "当前轮次" },
+  });
+  stream.deltas({ op: "row.upserted", row: { ...tool, status: "success" } });
+  assert.equal(updates.at(-1)?.planSummary, undefined);
+  assert.equal(updates.at(-1)?.toolSummary, undefined);
+  assert.equal(updates.at(-1)?.replySummary, "当前轮次");
+  stream.deltas({ op: "row.removed", fromRowId: 4 });
+  stream.deltas({
+    op: "row.upserted",
+    row: { ...assistant, turnId: "turn-2", rowId: 4, text: "private-removed" },
+  });
+  assert.equal(updates.at(-1)?.replySummary, undefined);
+  stream.deltas({ op: "row.appended", row: { ...assistant, turnId: "turn-2", rowId: 5 } });
+  stream.deltas({ op: "row.delta", rowId: 5, path: "text", append: "private-delayed" });
+  updates.length = 0;
+  await projection.watch({ ...target, workspaceIdentity: "local-2" });
+  stream.deltas({ op: "row.appended", row: { ...assistant, rowId: 6, text: "private-late" } });
+  t.mock.timers.tick(250);
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0]?.workspaceKey, "local-2");
+  assert.equal(updates[0]?.replySummary, undefined);
+  assert.equal(updates[0]?.toolSummary, undefined);
+});
+
+test("omits credential, reasoning markup and raw tool previews, caps untrusted display text", async (t) => {
+  const { updates, projection, streams } = fixture([
+    { ...tool, toolName: "shell(private-command)" },
+    { ...assistant, text: "<think>private-thought</think>" },
+  ]);
+  t.after(() => projection.stop());
+  await projection.watch(target);
+  const stream = streams[0]!;
+  stream.deltas({
+    op: "state.updated",
+    patch: {
+      plan: {
+        updatedAt: 2,
+        items: [{ id: "x", status: "inProgress", content: "password=private-password" }],
+      },
+    },
+  });
+  stream.deltas({
+    op: "row.upserted",
+    row: { ...assistant, text: "Authorization: Bearer private-bearer" },
+  });
+  assert.doesNotMatch(JSON.stringify(updates), /private-/);
+  stream.deltas({ op: "row.upserted", row: { ...assistant, text: "🙂".repeat(514) } });
+  const text = updates.at(-1)?.replySummary;
+  assert.ok(text && text.length <= 512 && text.isWellFormed());
+  stream.deltas({ op: "row.upserted", row: { ...assistant, text: "好\ud83d" } });
+  stream.deltas({ op: "row.delta", rowId: assistant.rowId, path: "text", append: "\ude42" });
+  stream.deltas({
+    op: "state.updated",
+    patch: { control: { ...runningControl, phase: "completedSuccess", activeWorks: [] } },
+  });
+  assert.equal(updates.at(-1)?.replySummary, "好🙂");
+});

@@ -1,0 +1,145 @@
+use super::*;
+use crate::protocol::{BindingSummary, DictationEventKind, ModeCapabilities};
+fn fixture() -> (WindowRuntime, mpsc::Receiver<AssistantToHostMessage>) {
+    let (stdout_tx, rx) = mpsc::channel();
+    let mut state = MinimalShellState::new();
+    state.handshake_accepted = true;
+    state.binding_active = true;
+    state.binding = Some(BindingSummary {
+        binding_id: "bind".into(),
+        binding_generation: 1,
+        mode_capabilities: ModeCapabilities {
+            ask: true,
+            look: true,
+            act: true,
+        },
+    });
+    state.assistant_prefs.voice_auto_submit = true;
+    state.assistant_prefs.smooth_action_mode = true;
+    state.assistant_prefs.vad_silence_auto_stop = true;
+    state.selected_mode = AssistantMode::Auto;
+    state.continuous_listening = true;
+    let rt = WindowRuntime {
+        state,
+        mode: IslandMode::Compact,
+        motion: IslandMotion::new(IDLE_W, IDLE_H),
+        last_tick: Instant::now(),
+        anim_running: false,
+        hovered_window: false,
+        hovered_hit: NotchHit::None,
+        scale: 1.,
+        placement: NotchPlacement::Top,
+        always_on_top: true,
+        detail: NotchDetail::Detailed,
+        waveform_bars: [0.0; 12],
+        last_frame: None,
+        input_overlay: None,
+        overlay_state: OverlayState::new(),
+        screen_overlay: None,
+        start_instant: Instant::now(),
+        last_synced_draft_ver: 0,
+        mic: Some(MicCaptureHandle::simulated()),
+        vad: SpeechEndpointDetector::new(),
+        conversation: Default::default(),
+        approval_at_onset: None,
+        pending_approval_by_sentence: Default::default(),
+        active_attempt_id: None,
+        req_counter: 0,
+        dragging: false,
+        drag_offset: (0, 0),
+        pos: (0, 0),
+        bridge_rx: mpsc::channel().1,
+        stdout_tx,
+    };
+    (rt, rx)
+}
+
+fn event(rt: &mut WindowRuntime, kind: DictationEventKind, seq: u64, text: &str) {
+    let attempt_id = rt.active_attempt_id.clone().unwrap();
+    rt.state
+        .handle_host_message(HostToAssistantMessage::DictationEvent {
+            binding_id: "bind".into(),
+            binding_generation: 1,
+            attempt_id,
+            channel_generation: 1,
+            event_seq: seq,
+            kind,
+            text: Some(text.into()),
+            channel_label: None,
+            reason_code: None,
+        })
+        .unwrap();
+    on_voice_update(HWND::default(), rt);
+    flush_to_stdout(rt);
+}
+fn utterance(rt: &mut WindowRuntime) {
+    for i in 0..12 {
+        handle_audio(
+            rt,
+            CaptureEvent::Packet(EncodedAudioPacket {
+                seq: i,
+                pcm_s16le: vec![0; 3200],
+                rms_level: if i < 5 { 0.2 } else { 0.0 },
+            }),
+        );
+    }
+}
+
+#[test]
+fn native_conversation_sends_once_buffers_interruption_and_stops_without_touching_devices() {
+    use AssistantToHostMessage::*;
+    use DictationEventKind::{Final, Interim, Ready};
+    let (mut rt, rx) = fixture();
+    start_attempt(&mut rt);
+    assert!(matches!(
+        rx.try_recv().unwrap(),
+        DictationStart {
+            continuous: Some(true),
+            ..
+        }
+    ));
+    event(&mut rt, Ready, 0, "");
+    utterance(&mut rt);
+    for i in 0..12 {
+        assert!(matches!(rx.try_recv().unwrap(),DictationAudio{seq,..} if seq==i));
+    }
+    assert!(matches!(rx.try_recv().unwrap(), DictationFinish { .. }));
+    utterance(&mut rt);
+    assert!(rx.try_recv().is_err());
+    event(&mut rt, Final, 1, "打开计算器");
+    assert!(
+        matches!(rx.try_recv().unwrap(), Submit{text,mode:AssistantMode::Auto,..} if text=="打开计算器")
+    );
+    assert!(matches!(
+        rx.try_recv().unwrap(),
+        DictationStart {
+            continuous: Some(true),
+            ..
+        }
+    ));
+    rt.state.active_foreground_execution_id = Some("exec".into());
+    event(&mut rt, Ready, 0, "");
+    assert!(matches!(
+        rx.try_recv().unwrap(),
+        DictationAudio { seq: 0, .. }
+    ));
+    assert!(matches!(rx.try_iter().last(), Some(DictationFinish { .. })));
+    event(&mut rt, Interim, 1, "停止");
+    assert!(matches!(rx.try_recv().unwrap(), Stop { .. }));
+    event(&mut rt, Final, 2, "停止。");
+    assert!(matches!(
+        rx.try_recv().unwrap(),
+        DictationStart {
+            continuous: Some(true),
+            ..
+        }
+    ));
+    assert!(rx.try_recv().is_err());
+    event(&mut rt, Ready, 0, "");
+    utterance(&mut rt);
+    assert!(matches!(rx.try_iter().last(), Some(DictationFinish { .. })));
+    event(&mut rt, Final, 1, "结束对话");
+    assert!(matches!(rx.try_recv().unwrap(), DictationCancel { .. }));
+    assert!(rt.mic.is_none() && rt.active_attempt_id.is_none() && !rt.state.continuous_listening);
+    assert!(rx.try_recv().is_err());
+}

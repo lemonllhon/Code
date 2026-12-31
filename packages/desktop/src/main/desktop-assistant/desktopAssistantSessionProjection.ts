@@ -1,9 +1,30 @@
 import type { IDisposable } from "@lcode/rpc";
 import type { ILCodeAgentService } from "@lcode/services";
 import type { HostToAssistantMessage } from "@lcode/shared/desktop-assistant";
-import type { PendingInteraction } from "@lcode/shared/lcode-protocol-v4";
+import {
+  conversationTopic,
+  conversationTopicFrameSchema,
+  PROTOCOL_V4_LIMITS,
+  TopicWireFrameAssembler,
+  type ConversationTopicFrame,
+  type ConversationTopicWireCandidate,
+  type PendingInteraction,
+  type SessionControl,
+  type StatePatch,
+} from "@lcode/shared/lcode-protocol-v4";
+import {
+  createProgressDetails,
+  progressPreview,
+  type ProgressDetails,
+} from "./desktopAssistantProgressDetails.js";
 
-export interface ProjectedSessionProgressUpdate {
+interface SessionTarget {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  sessionId: string;
+}
+
+export interface ProjectedSessionProgressUpdate extends ProgressDetails {
   workspaceKey: string;
   sessionId: string;
   phase: Extract<HostToAssistantMessage, { type: "host.progress" }>["phase"];
@@ -24,12 +45,15 @@ function summarizePendingApproval(
   const first = interactions?.[0];
   if (!first) return undefined;
   if (first.payload.kind === "permission") {
-    const allowOnceOption = first.payload.options.find((opt) => opt.kind === "allowOnce");
+    const preview = progressPreview(first.payload.summary);
+    const allowOnceOption = preview
+      ? first.payload.options.find((opt) => opt.kind === "allowOnce")
+      : undefined;
     const denyOption = first.payload.options.find((opt) => opt.kind === "deny");
     return {
       interactionId: first.interactionId,
-      summary: first.payload.summary.trim().slice(0, 512) || "Action requires approval",
-      scopeDisplayName: first.payload.toolName.trim().slice(0, 128) || "Permission",
+      summary: preview ?? "Review action in LCode",
+      scopeDisplayName: progressPreview(first.payload.toolName.slice(0, 128)) ?? "Permission",
       ...(allowOnceOption?.optionId ? { allowOnceOptionId: allowOnceOption.optionId } : {}),
       ...(denyOption?.optionId ? { denyOptionId: denyOption.optionId } : {}),
     };
@@ -37,8 +61,10 @@ function summarizePendingApproval(
   if (first.payload.kind === "userInput") {
     return {
       interactionId: first.interactionId,
-      summary: first.payload.prompt.trim().slice(0, 512) || "Input required",
-      scopeDisplayName: first.payload.toolName?.trim().slice(0, 128) || "Session input",
+      summary:
+        (!first.payload.sensitive && progressPreview(first.payload.prompt)) || "Input required",
+      scopeDisplayName:
+        progressPreview(first.payload.toolName?.slice(0, 128) ?? "") ?? "Session input",
     };
   }
   return {
@@ -49,18 +75,14 @@ function summarizePendingApproval(
 }
 
 function mapControlPhase(
-  rawPhase: unknown,
+  rawPhase: SessionControl["phase"],
   hasPendingApproval: boolean,
 ): ProjectedSessionProgressUpdate["phase"] {
   if (hasPendingApproval) return "waitingApproval";
-  if (rawPhase === "running" || rawPhase === "streaming" || rawPhase === "busy") return "running";
-  if (rawPhase === "error" || rawPhase === "failed") return "error";
-  if (rawPhase === "completed") return "completed";
+  if (rawPhase === "running" || rawPhase === "prewarming") return "running";
+  if (rawPhase === "error") return "error";
+  if (rawPhase === "completedSuccess" || rawPhase === "completedInterrupted") return "completed";
   return "idle";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -72,75 +94,92 @@ export function createDesktopAssistantSessionProjection(params: {
   ensureReady?: () => Promise<void>;
   onUpdate: (update: ProjectedSessionProgressUpdate) => void;
 }) {
-  let activeSub: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-    workspaceKey: string;
-    sessionId: string;
-    subscriptionId?: string;
-    frameDisposable: IDisposable;
-  } | null = null;
-  let lastPhase: ProjectedSessionProgressUpdate["phase"] = "idle";
+  let activeSub:
+    | (SessionTarget & {
+        workspaceKey: string;
+        subscriptionId?: string;
+        frameDisposable: IDisposable;
+      })
+    | null = null;
+  let controlPhase: SessionControl["phase"] = "draft";
   let lastExecId: string | undefined;
   let lastPendingApproval: ProjectedSessionProgressUpdate["pendingApproval"];
   let lastSignature = "";
   let generation = 0;
+  let flushTimer: ReturnType<typeof setTimeout> | undefined;
+  const details = createProgressDetails();
+  const assembler = new TopicWireFrameAssembler(conversationTopicFrameSchema);
 
-  function emitIfChanged(workspaceKey: string, sessionId: string, stepSummary?: string): void {
-    const signature = JSON.stringify([
-      workspaceKey,
-      sessionId,
-      lastPhase,
-      lastExecId ?? null,
-      lastPendingApproval ?? null,
-      stepSummary ?? null,
-    ]);
-    if (signature === lastSignature) return;
-    lastSignature = signature;
-    params.onUpdate({
-      workspaceKey,
-      sessionId,
-      phase: lastPhase,
-      ...(stepSummary ? { stepSummary } : {}),
+  function emitIfChanged(): void {
+    clearTimeout(flushTimer);
+    flushTimer = undefined;
+    if (!activeSub) return;
+    const phase = mapControlPhase(controlPhase, Boolean(lastPendingApproval));
+    const update: ProjectedSessionProgressUpdate = {
+      workspaceKey: activeSub.workspaceKey,
+      sessionId: activeSub.sessionId,
+      phase,
+      ...details.read(),
+      stepSummary:
+        lastPendingApproval?.summary ?? (phase === "running" ? "Running in LCode" : undefined),
       ...(lastExecId ? { activeForegroundExecutionId: lastExecId } : {}),
       ...(lastPendingApproval ? { pendingApproval: lastPendingApproval } : {}),
-    });
+    };
+    const signature = JSON.stringify(update);
+    if (signature === lastSignature) return;
+    lastSignature = signature;
+    params.onUpdate(update);
   }
 
-  function applySnapshotOrPatch(
-    workspaceKey: string,
-    sessionId: string,
-    source: {
-      control?: unknown;
-      pendingInteractions?: readonly PendingInteraction[];
-    },
-  ): void {
+  function applyState(source: StatePatch): void {
     if (source.pendingInteractions !== undefined) {
       lastPendingApproval = summarizePendingApproval(source.pendingInteractions);
     }
-    let rawPhase: unknown = lastPhase === "waitingApproval" ? "running" : lastPhase;
-    if (isRecord(source.control)) {
-      if (source.control.phase !== undefined) rawPhase = source.control.phase;
-      if (typeof source.control.activeForegroundExecutionId === "string") {
-        lastExecId = source.control.activeForegroundExecutionId || undefined;
-      } else if (source.control.activeForegroundExecutionId === null) {
-        lastExecId = undefined;
+    if (source.control) {
+      const { phase, activeWorks } = source.control;
+      if (
+        mapControlPhase(controlPhase, false) !== "running" &&
+        mapControlPhase(phase, false) === "running"
+      )
+        details.reset();
+      controlPhase = phase;
+      // V4 按工作项报告前台执行 ID；旧的顶层字段不在真实帧中。
+      lastExecId =
+        activeWorks.find((work) => work.kind === "primaryTurn")?.foregroundExecutionId ??
+        (activeWorks.length === 1 ? activeWorks[0]?.foregroundExecutionId : undefined);
+    }
+  }
+
+  function project(payload: ConversationTopicFrame["payload"]) {
+    if (payload.kind === "snapshot") {
+      applyState(payload.snapshot);
+      details.snapshot(payload.snapshot);
+    } else {
+      for (const delta of payload.deltas) {
+        if (delta.op === "state.updated") applyState(delta.patch);
+      }
+      details.apply(payload.deltas);
+      // 同一批增量原子投影。只合并高频文本尾帧，不推迟审批、停止或状态变化。
+      if (payload.deltas.every((delta) => delta.op === "row.delta")) {
+        if (!flushTimer) {
+          flushTimer = setTimeout(emitIfChanged, 80);
+          flushTimer.unref?.();
+        }
+        return;
       }
     }
-    lastPhase = mapControlPhase(rawPhase, Boolean(lastPendingApproval));
-    const stepSummary = lastPendingApproval
-      ? lastPendingApproval.summary
-      : lastPhase === "running"
-        ? "Running in LCode"
-        : undefined;
-    emitIfChanged(workspaceKey, sessionId, stepSummary);
+    emitIfChanged();
   }
 
   function stop(): void {
     generation += 1;
     const prev = activeSub;
     activeSub = null;
-    lastPhase = "idle";
+    clearTimeout(flushTimer);
+    flushTimer = undefined;
+    assembler.clear();
+    details.reset();
+    controlPhase = "draft";
     lastExecId = undefined;
     lastPendingApproval = undefined;
     lastSignature = "";
@@ -160,14 +199,22 @@ export function createDesktopAssistantSessionProjection(params: {
     }
   }
 
-  async function watch(target: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-    sessionId: string;
-  }): Promise<void> {
+  function matchesTarget(target: SessionTarget): boolean {
+    return (
+      activeSub?.workspaceKey === (target.workspaceIdentity?.trim() || target.workspacePath) &&
+      activeSub.sessionId === target.sessionId.trim()
+    );
+  }
+
+  async function subscribe(target: SessionTarget, retry: boolean): Promise<void> {
     const workspaceKey = target.workspaceIdentity?.trim() || target.workspacePath;
     const sessionId = target.sessionId.trim();
-    if (activeSub && activeSub.workspaceKey === workspaceKey && activeSub.sessionId === sessionId) {
+    if (matchesTarget(target)) {
+      // 重新打开同一会话也会分配新绑定代次。复用原订阅并重发一次完整显示态，避免丢失审批。
+      if (lastSignature) {
+        lastSignature = "";
+        emitIfChanged();
+      }
       return;
     }
     stop();
@@ -183,34 +230,47 @@ export function createDesktopAssistantSessionProjection(params: {
       return;
     }
     const myGen = ++generation;
+    const topic = conversationTopic(sessionId);
+    const pending: ConversationTopicWireCandidate[] = [];
+    let pendingBytes = 0;
+    let watermark: number | undefined;
+
+    function recover() {
+      if (generation !== myGen) return;
+      stop();
+      // 断档后不可把后续文本拼到旧行，也不能继续允许已过期的审批。
+      params.onUpdate({ workspaceKey, sessionId, phase: "disconnected" });
+      if (retry && generation === myGen + 1) void subscribe(target, false);
+    }
+
+    function accept(candidate: ConversationTopicWireCandidate) {
+      if (generation !== myGen || candidate.subscriptionId !== activeSub?.subscriptionId) return;
+      for (const event of assembler.accept(candidate)) {
+        if (event.kind === "fault") return recover();
+        const { payload, fromSeq, toSeq } = event.frame;
+        if (watermark !== undefined && toSeq < watermark) continue;
+        if (payload.kind === "snapshot") {
+          if (payload.snapshot.sessionId !== sessionId || payload.snapshot.seq !== toSeq)
+            return recover();
+        } else {
+          if (toSeq === watermark) continue;
+          if (fromSeq !== watermark) return recover();
+        }
+        watermark = toSeq;
+        project(payload);
+      }
+    }
+
     const frameDisposable = params.agentService.onDynamicConversationFrame({
       workspacePath: target.workspacePath,
       ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
     })((candidate) => {
-      if (generation !== myGen || !isRecord(candidate)) return;
-      const frame = isRecord(candidate.frame) ? candidate.frame : candidate;
-      if (frame.sessionId && frame.sessionId !== sessionId) return;
-      if (frame.kind === "snapshot" && isRecord(frame.snapshot)) {
-        applySnapshotOrPatch(workspaceKey, sessionId, {
-          control: frame.snapshot.control,
-          pendingInteractions: Array.isArray(frame.snapshot.pendingInteractions)
-            ? (frame.snapshot.pendingInteractions as PendingInteraction[])
-            : undefined,
-        });
-        return;
-      }
-      if (frame.kind === "delta" && Array.isArray(frame.deltas)) {
-        for (const delta of frame.deltas) {
-          if (isRecord(delta) && delta.op === "state.updated" && isRecord(delta.patch)) {
-            applySnapshotOrPatch(workspaceKey, sessionId, {
-              control: delta.patch.control,
-              pendingInteractions: Array.isArray(delta.patch.pendingInteractions)
-                ? (delta.patch.pendingInteractions as PendingInteraction[])
-                : undefined,
-            });
-          }
-        }
-      }
+      if (generation !== myGen || candidate.topic !== topic) return;
+      // ACK 与初始通知可能在同一 RPC 批次到达；仅在 ACK 确认归属后交给共享解帧器。
+      if (activeSub?.subscriptionId) return accept(candidate);
+      pendingBytes += Buffer.byteLength(JSON.stringify(candidate));
+      if (pendingBytes > PROTOCOL_V4_LIMITS.logicalFrameAssemblyMaxStagedBytes) return recover();
+      pending.push(candidate);
     });
 
     activeSub = {
@@ -248,6 +308,10 @@ export function createDesktopAssistantSessionProjection(params: {
       }
       if (activeSub && result?.ack?.subscriptionId) {
         activeSub.subscriptionId = result.ack.subscriptionId;
+        for (const candidate of pending) accept(candidate);
+        pending.length = 0;
+      } else {
+        stop();
       }
     } catch (_subscribeFailed) {
       // 失败后若保留 activeSub，下次真实会话重绑会被误判为已订阅。旧请求不得清理新会话。
@@ -257,9 +321,11 @@ export function createDesktopAssistantSessionProjection(params: {
   }
 
   return {
-    watch,
+    watch: (target: SessionTarget) => subscribe(target, true),
     stop,
-    getPendingApproval: () => lastPendingApproval,
-    isRunning: () => lastPhase === "running" || lastPhase === "waitingApproval",
+    getPendingApproval: (target?: SessionTarget) =>
+      !target || matchesTarget(target) ? lastPendingApproval : undefined,
+    isRunning: () =>
+      mapControlPhase(controlPhase, false) === "running" || Boolean(lastPendingApproval),
   };
 }

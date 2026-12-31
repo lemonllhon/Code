@@ -174,6 +174,11 @@ test("V2 Phase 1: inline resolveApproval routes via priority lane to V4 resolveI
       return resolveBridgeApprovalViaV4({
         agentService: fakeAgent,
         clientId: "desktop-assistant-fixed",
+        getPendingApproval: () => ({
+          interactionId: "int-perm-9",
+          allowOnceOptionId: "allow_once",
+          denyOptionId: "deny",
+        }),
         ensureReady: async () => {
           handshakeCount += 1;
         },
@@ -232,4 +237,50 @@ test("V2 Phase 1: inline resolveApproval routes via priority lane to V4 resolveI
     assert.equal(sentMessages[0].controlKind, "resolveApproval");
     assert.equal(sentMessages[0].status, "accepted");
   }
+});
+
+test("inline approval requires both current permission options and revalidates after handshake", async () => {
+  const commands: unknown[] = [];
+  const pending = { interactionId: "current", allowOnceOptionId: "yes", denyOptionId: "no" };
+  const input = {
+    agentService: {
+      async sendConversationCommandV4(cmd: unknown) {
+        commands.push(cmd);
+        return { status: "accepted" };
+      },
+    } as never,
+    clientId: "test",
+    workspacePath: "/local/app",
+    sessionId: "session",
+    ensureReady: async () => {},
+    interactionId: "current",
+    decision: "allowOnce" as const,
+    optionId: "yes",
+    getPendingApproval: () => pending,
+  };
+  for (const override of [
+    { getPendingApproval: () => undefined },
+    { getPendingApproval: () => ({ interactionId: "current" }) },
+    { getPendingApproval: () => ({ interactionId: "current", allowOnceOptionId: "yes" }) },
+    { getPendingApproval: () => ({ ...pending, denyOptionId: "yes" }) },
+    { interactionId: "stale" },
+    { optionId: undefined },
+    { optionId: "no" },
+    { decision: "deny" as const },
+  ]) {
+    const result = await resolveBridgeApprovalViaV4({ ...input, ...override });
+    assert.notEqual(result.status, "accepted");
+  }
+  const changed = await resolveBridgeApprovalViaV4({
+    ...input,
+    ensureReady: async () => {
+      pending.interactionId = "replaced";
+    },
+  });
+  assert.notEqual(changed.status, "accepted");
+  assert.equal(commands.length, 0);
+  pending.interactionId = "current";
+  const denied = await resolveBridgeApprovalViaV4({ ...input, decision: "deny", optionId: "no" });
+  assert.equal(denied.status, "accepted");
+  assert.equal(commands.length, 1);
 });

@@ -5,6 +5,10 @@ import {
 } from "../src/main/desktop-assistant/desktopAssistantModeSubmission.ts";
 import { createDesktopAssistantTargetPreviewStore } from "../src/main/desktop-assistant/desktopAssistantTargetPreviewStore.ts";
 import { createDesktopAssistantSessionProjection } from "../src/main/desktop-assistant/desktopAssistantSessionProjection.ts";
+import {
+  progressFrames,
+  runningControl,
+} from "../src/main/desktop-assistant/testing/progressFrames.ts";
 
 export function createP2Harness() {
   const sentV4Commands = [];
@@ -14,6 +18,7 @@ export function createP2Harness() {
   const state = {
     pointerReadMode: "password",
     frameListener: null,
+    frames: null,
     hostCallbacks: null,
     emit: null,
   };
@@ -49,13 +54,16 @@ export function createP2Harness() {
         return { dispose() {} };
       };
     },
-    async subscribeConversationV4() {
-      state.frameListener?.({
-        sessionId: "sess-p2-1",
-        kind: "snapshot",
-        snapshot: { control: { phase: "idle" }, pendingInteractions: [] },
+    async subscribeConversationV4({ sessionId }) {
+      state.frames = progressFrames(state.frameListener, sessionId, "sub-p2-e2e");
+      state.frames.snapshot([], null, {
+        ...runningControl,
+        phase: "draft",
+        activeWorks: [],
+        canStop: false,
+        stopState: "idle",
       });
-      return { ack: { subscriptionId: "sub-p2-e2e", mode: "snapshot", logEpoch: "e1" } };
+      return { ack: { subscriptionId: "sub-p2-e2e", mode: "snapshot", logEpoch: "epoch-1" } };
     },
     async unsubscribeConversationV4() {},
     async sendConversationCommandV4(params) {
@@ -73,7 +81,7 @@ export function createP2Harness() {
       binaryPath: "fake-lcode-dive",
       status: {
         state: "ready",
-        version: "0.1.0",
+        version: "0.3.0",
         protocolVersion: 1,
         expectedProtocolVersion: 1,
         binarySource: "workspace-build",
@@ -163,7 +171,7 @@ export function createP2Harness() {
           type: "assistant.hello",
           protocol: "lcode-dive-bridge",
           protocolVersion: 1,
-          assistantVersion: "0.1.0",
+          assistantVersion: "0.3.0",
           pid: 9999,
           nonce,
           capabilities: ["draft", "progress", "voiceCapture", "takeover", "pointerReadOnly"],

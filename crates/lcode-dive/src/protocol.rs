@@ -469,6 +469,8 @@ pub enum AssistantToHostMessage {
         binding_generation: u64,
         attempt_id: String,
         target_key: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        continuous: Option<bool>,
     },
     #[serde(rename = "assistant.dictationAudio", rename_all = "camelCase")]
     DictationAudio {
@@ -594,6 +596,12 @@ pub enum HostToAssistantMessage {
         phase: ProgressPhase,
         #[serde(skip_serializing_if = "Option::is_none")]
         step_summary: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        plan_summary: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tool_summary: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reply_summary: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         target_app_display_name: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1069,12 +1077,23 @@ fn validate_host_message(msg: &HostToAssistantMessage) -> Result<(), ParseError>
         HostToAssistantMessage::Progress {
             binding_id,
             progress_seq,
+            plan_summary,
+            tool_summary,
+            reply_summary,
             takeover_state,
             cua_turn,
             ..
         } => {
             if !non_empty_bounded(binding_id, 256) || *progress_seq == 0 {
                 return invalid("Invalid progress header");
+            }
+            for summary in [plan_summary, tool_summary, reply_summary]
+                .into_iter()
+                .flatten()
+            {
+                if summary.trim().is_empty() || summary.encode_utf16().count() > 512 {
+                    return invalid("Invalid progress summary");
+                }
             }
             if let Some(cua) = cua_turn {
                 if !non_empty_bounded(&cua.turn_id, 256)
@@ -1310,4 +1329,20 @@ pub fn parse_host_to_assistant_line(raw_line: &str) -> Result<HostToAssistantMes
         .map_err(|e| ParseError::new(BridgeErrorCode::InvalidFrame, e.to_string()))?;
     validate_host_message(&msg)?;
     Ok(msg)
+}
+
+#[cfg(test)]
+#[test]
+fn island_progress_accepts_bounded_details_and_legacy_frames() {
+    let mut frame = serde_json::json!({
+        "type": "host.progress", "bindingId": "b", "bindingGeneration": 1,
+        "progressSeq": 1, "phase": "running"
+    });
+    assert!(parse_host_to_assistant_line(&frame.to_string()).is_ok());
+    frame["planSummary"] = "检查文件".into();
+    frame["toolSummary"] = "Read".into();
+    frame["replySummary"] = "摘要".into();
+    assert!(parse_host_to_assistant_line(&frame.to_string()).is_ok());
+    frame["replySummary"] = "x".repeat(513).into();
+    assert!(parse_host_to_assistant_line(&frame.to_string()).is_err());
 }

@@ -23,15 +23,15 @@ export const desktopAssistantZhCN = {
   "settings.desktopAssistant.detail.description": "控制展开态是否同时展示当前模型与语音通道摘要。",
   "settings.desktopAssistant.detail.compact": "紧凑",
   "settings.desktopAssistant.detail.detailed": "详细",
-  "settings.desktopAssistant.voiceAutoSubmit.title": "听写结束自动发送",
+  "settings.desktopAssistant.voiceAutoSubmit.title": "语音自动发送",
   "settings.desktopAssistant.voiceAutoSubmit.description":
-    "说话停顿或停录后直接提交给 AI 执行；关闭后仅写入小窗草稿供手动编辑。",
+    "说完后直接发送，必要操作仍需确认。关闭后只写入小窗草稿。",
   "settings.desktopAssistant.smoothActionMode.title": "顺滑执行模式（分级风控）",
   "settings.desktopAssistant.smoothActionMode.description":
     "只读观察与低危操作自动识别当前窗口/指针目标直出；发送、删除、付款与密码框仍强拦截并在灵动岛原地确认。",
-  "settings.desktopAssistant.vadSilenceAutoStop.title": "静音自动停录（VAD）",
+  "settings.desktopAssistant.vadSilenceAutoStop.title": "停顿自动断句（VAD）",
   "settings.desktopAssistant.vadSilenceAutoStop.description":
-    "本地检测人声结束后的短暂静音并自动停止录音，无需二次点击停录按钮。",
+    "与语音自动发送一起开启时可连续对话，执行中也能插话。说“停止”可打断操作，说“结束对话”可关麦。关闭此项后需手动结束每次录音。",
   "settings.desktopAssistant.overlayEnabled.title": "屏幕点击穿透视觉指引",
   "settings.desktopAssistant.overlayEnabled.description":
     "电脑操作或指哪问哪时在屏幕展示动画虚拟光标、高亮框与指引箭头（截图时自动隐身，不挡点击）。",
@@ -100,7 +100,7 @@ export const desktopAssistantZhCN = {
   "settings.desktopAssistant.degradation.component_incompatible":
     "本地 Rust 组件未通过离线安全自检，已阻止启动",
   "settings.desktopAssistant.degradation.push_to_talk_degraded_to_toggle":
-    "跨平台全局快捷键按点击/再次按键切换录音，停录仅定稿不自动发送",
+    "按语音快捷键开始，再按一次结束。连续对话中会丢弃尚未定稿的语音。",
   "settings.desktopAssistant.metrics.title": "启动与状态计数（仅元数据）",
   "settings.desktopAssistant.metrics.summary":
     "冷启 {cold} · 热启 {warm} · 未知态 {unknown} · 超时 {timeout}",
@@ -139,7 +139,7 @@ export const desktopAssistantZhCN = {
   "desktopAssistant.toast.boundsRecovered": "已将小窗恢复到主屏可见区域",
   "voiceInput.composer.error.busy": "麦克风正被其他窗口或桌面助手占用，请先结束另一处录音",
   "settings.shortcuts.command.summonDesktopAssistant": "唤起桌面助手（系统全局）",
-  "settings.shortcuts.command.desktopAssistantVoiceInput": "桌面助手语音听写（系统全局）",
+  "settings.shortcuts.command.desktopAssistantVoiceInput": "桌面助手语音输入（系统全局）",
   "settings.shortcuts.command.desktopAssistantTakeOver": "桌面助手快速接管电脑（系统全局）",
 };
 
@@ -176,9 +176,9 @@ export const desktopAssistantEnUS: Record<keyof typeof desktopAssistantZhCN, str
   "settings.desktopAssistant.smoothActionMode.title": "Smooth action mode (tiered safety)",
   "settings.desktopAssistant.smoothActionMode.description":
     "Auto-resolve foreground/pointer targets for read-only and low-risk actions; passwords and high-risk approvals stay strictly gated inline.",
-  "settings.desktopAssistant.vadSilenceAutoStop.title": "Silence auto-stop (local VAD)",
+  "settings.desktopAssistant.vadSilenceAutoStop.title": "Split speech at pauses (local VAD)",
   "settings.desktopAssistant.vadSilenceAutoStop.description":
-    "Detect trailing silence locally after speech and finalize dictation automatically without clicking Stop.",
+    "Enable with auto-submit for continuous conversation. Say “stop” to interrupt a task or “stop listening” to turn off the mic. When off, end each recording manually.",
   "settings.desktopAssistant.overlayEnabled.title": "Click-through screen visual cues",
   "settings.desktopAssistant.overlayEnabled.description":
     "Show an animated virtual cursor, highlight boxes, and guide arrows during Computer Use (hidden from captures, never steals clicks).",
@@ -247,7 +247,7 @@ export const desktopAssistantEnUS: Record<keyof typeof desktopAssistantZhCN, str
   "settings.desktopAssistant.degradation.component_incompatible":
     "Local Rust component failed offline self-check and was blocked",
   "settings.desktopAssistant.degradation.push_to_talk_degraded_to_toggle":
-    "Global dictation uses click/key toggle; stopping finalizes draft without auto-sending",
+    "Use the voice shortcut to start or stop. Ending continuous listening discards unfinished speech.",
   "settings.desktopAssistant.metrics.title": "Launch & outcome metrics (metadata only)",
   "settings.desktopAssistant.metrics.summary":
     "Cold {cold} · Warm {warm} · Unknown {unknown} · Timeout {timeout}",

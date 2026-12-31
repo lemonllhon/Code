@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ICuaPermissionService, ILCodeAgentService } from "@lcode/services";
+import { progressFrames, runningControl } from "./testing/progressFrames.js";
 import { createDesktopAssistantTargetPreviewStore } from "./desktopAssistantTargetPreviewStore.js";
 import {
   dispatchAssistantModeSubmission,
@@ -275,6 +276,7 @@ test("ask/look/act mode submission enforces zero-tool isolation, password refusa
 test("session projection streams pendingApproval and clears it once resolved in LCode", async () => {
   let listener: ((frame: unknown) => void) | undefined;
   let unsubscribed = 0;
+  const frames = progressFrames((wire) => listener?.(wire), "sess-1", "sub-p2-1");
   const agentService = {
     onDynamicConversationFrame() {
       return (cb: (frame: unknown) => void) => {
@@ -283,14 +285,7 @@ test("session projection streams pendingApproval and clears it once resolved in 
       };
     },
     async subscribeConversationV4() {
-      listener?.({
-        sessionId: "sess-1",
-        kind: "snapshot",
-        snapshot: {
-          control: { phase: "running", activeForegroundExecutionId: "exec-42" },
-          pendingInteractions: [],
-        },
-      });
+      frames.snapshot();
       return {
         ack: { subscriptionId: "sub-p2-1", mode: "snapshot", logEpoch: "epoch-1" },
       };
@@ -311,32 +306,26 @@ test("session projection streams pendingApproval and clears it once resolved in 
   assert.equal(updates.at(-1)?.activeForegroundExecutionId, "exec-42");
 
   // Pending permission interaction enters waitingApproval.
-  listener?.({
-    sessionId: "sess-1",
-    kind: "delta",
-    deltas: [
-      {
-        op: "state.updated",
-        patch: {
-          pendingInteractions: [
-            {
-              interactionId: "int-99",
-              kind: "permission",
-              anchorRowId: 3,
-              createdAt: 1,
-              payload: {
-                kind: "permission",
-                toolCallId: "tc-1",
-                toolName: "ComputerUse",
-                summary: "Type into Remark field in Notes",
-                detail: {},
-                options: [],
-              },
-            },
-          ],
+  frames.deltas({
+    op: "state.updated",
+    patch: {
+      pendingInteractions: [
+        {
+          interactionId: "int-99",
+          kind: "permission",
+          anchorRowId: 3,
+          createdAt: 1,
+          payload: {
+            kind: "permission",
+            toolCallId: "tc-1",
+            toolName: "ComputerUse",
+            summary: "Type into Remark field in Notes",
+            detail: {},
+            options: [],
+          },
         },
-      },
-    ],
+      ],
+    },
   });
   assert.equal(updates.at(-1)?.phase, "waitingApproval");
   assert.deepEqual(updates.at(-1)?.pendingApproval, {
@@ -346,20 +335,21 @@ test("session projection streams pendingApproval and clears it once resolved in 
   });
 
   // Resolving in LCode clears pendingApproval immediately on both surfaces.
-  listener?.({
-    sessionId: "sess-1",
-    kind: "delta",
-    deltas: [
-      {
-        op: "state.updated",
-        patch: {
-          control: { phase: "idle", activeForegroundExecutionId: null },
-          pendingInteractions: [],
-        },
+  frames.deltas({
+    op: "state.updated",
+    patch: {
+      control: {
+        ...runningControl,
+        phase: "completedSuccess",
+        activeWorks: [],
+        canStop: false,
+        stopState: "idle",
       },
-    ],
+      pendingInteractions: [],
+    },
   });
-  assert.equal(updates.at(-1)?.phase, "idle");
+  assert.equal(updates.at(-1)?.phase, "completed");
+  assert.equal(updates.at(-1)?.activeForegroundExecutionId, undefined);
   assert.equal(updates.at(-1)?.pendingApproval, undefined);
 
   projection.stop();

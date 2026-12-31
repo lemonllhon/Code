@@ -355,3 +355,26 @@ test(
     assert.equal((await s.getSnapshot()).channels[1]!.probe.status, "untested");
   },
 );
+
+test("unrecognized audio is distinguishable from a cancelled turn", async (t) => {
+  let testing = false;
+  const { service } = await setup(t, async (config, options) => ({
+    ...(await ok(config, options)),
+    async finish() {
+      return testing ? " " : "你好，世界。";
+    },
+  }));
+  await verified(service);
+  testing = true;
+  const events: VoiceDictationEvent[] = [];
+  service.onDidDictation((event) => events.push(event));
+  for (const id of ["silence", "blank", "cancel"]) {
+    await service.startDictation(id, "editor");
+    await service.pushAudio(id, 0, id === "silence" ? new Uint8Array(4) : pcm());
+    if (id === "cancel") await service.cancelDictation(id);
+    else await service.finishDictation(id);
+    const event = events.at(-1);
+    assert.ok(event?.type === "error" && event.code === "aborted");
+    assert.equal(event.noSpeech === true, id !== "cancel");
+  }
+});

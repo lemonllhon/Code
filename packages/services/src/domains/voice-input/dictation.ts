@@ -50,14 +50,15 @@ export function createDictation({
     recognizer?.close();
     recognizer = undefined;
   }
-  function stop(code?: VoiceErrorCode) {
+  function stop(code?: VoiceErrorCode, noSpeech = false) {
     if (closed) return;
     closed = true;
     clearTimeout(lifetime);
     drop();
     frames.length = 0;
     done();
-    if (code) emit({ type: "error", attemptId, generation, code });
+    if (code)
+      emit({ type: "error", attemptId, generation, code, ...(noSpeech ? { noSpeech: true } : {}) });
   }
   function enqueue(fn: () => Promise<void>) {
     const result = chain.then(async () => {
@@ -193,7 +194,7 @@ export function createDictation({
     finishing = true;
     return enqueue(async () => {
       if (!speech) {
-        stop("aborted");
+        stop("aborted", true);
         return;
       }
       while (!closed && recognizer) {
@@ -205,7 +206,7 @@ export function createDictation({
           check(await current());
           if (closed) return;
           if (!text) {
-            stop("aborted");
+            stop("aborted", true);
             return;
           }
           stop();

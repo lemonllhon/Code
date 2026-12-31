@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const defaultRepoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export const DIVE_VERSION = "0.2.0";
+export const DIVE_VERSION = "0.3.0";
 export const DIVE_PROTOCOL = "lcode-dive-bridge";
 export const DIVE_PROTOCOL_VERSION = 1;
 
