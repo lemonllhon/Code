@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { desktopAssistantOverlayEventPayloadSchema } from "../../domains/desktop-assistant/bridgeP2Schemas.js";
 const nonEmptyStringSchema = z.string().trim().min(1);
 export const hostCuaPipFocusChangedMessageSchema = z
   .object({
@@ -63,3 +64,15 @@ export const hostCuaDesktopResultSchema = z.strictObject({
   ok: z.boolean(),
   pasteAllowed: z.boolean().optional(),
 });
+
+export const hostCuaOverlayEventResponseSchema = z
+  .object({
+    type: z.literal("cua-overlay-event"),
+    sessionId: nonEmptyStringSchema,
+    workspacePath: nonEmptyStringSchema,
+    workspaceIdentity: nonEmptyStringSchema.optional(),
+    event: desktopAssistantOverlayEventPayloadSchema,
+  })
+  .strict();
+
+export type HostCuaOverlayEventResponse = z.infer<typeof hostCuaOverlayEventResponseSchema>;

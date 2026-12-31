@@ -112,3 +112,108 @@ export const hostBoundsUpdatedSchema = z
     reason: z.enum(["display_removed", "out_of_bounds", "user_reset"]),
   })
   .strict();
+
+export const assistantApprovalDecisionSchema = z.enum(["allowOnce", "deny"]);
+export type AssistantApprovalDecision = z.infer<typeof assistantApprovalDecisionSchema>;
+
+/** 灵动岛内联高危确认消息：仅允许单次允许或拒绝，禁止从小窗直接授予永久/全权限。 */
+export const assistantResolveApprovalSchema = z
+  .object({
+    type: z.literal("assistant.resolveApproval"),
+    requestId: nonEmptyIdSchema,
+    ...bindingHeaderShape,
+    interactionId: nonEmptyIdSchema,
+    decision: assistantApprovalDecisionSchema,
+    optionId: nonEmptyIdSchema.optional(),
+  })
+  .strict();
+
+export const desktopAssistantPrefsSummarySchema = z
+  .object({
+    voiceAutoSubmit: z.boolean(),
+    smoothActionMode: z.boolean(),
+    vadSilenceAutoStop: z.boolean(),
+    overlayEnabled: z.boolean(),
+  })
+  .strict();
+export type DesktopAssistantPrefsSummary = z.infer<typeof desktopAssistantPrefsSummarySchema>;
+
+const screenCoordSchema = z.number().int().min(-32_768).max(32_768);
+const screenExtentSchema = z.number().int().min(1).max(16_384);
+const overlayLabelSchema = z.string().trim().min(1).max(128);
+const overlayTtlSchema = z.number().int().min(100).max(30_000);
+
+/** V2 阶段 2 点击穿透屏幕视觉层事件（虚拟光标、点击涟漪、拖动轨迹、高亮框与教学箭头）。 */
+export const desktopAssistantOverlayEventPayloadSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("cursorMove"),
+      x: screenCoordSchema,
+      y: screenCoordSchema,
+      label: overlayLabelSchema.optional(),
+      durationMs: z.number().int().min(16).max(2_000).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("clickRipple"),
+      x: screenCoordSchema,
+      y: screenCoordSchema,
+      button: z.enum(["left", "right", "middle"]).optional(),
+      label: overlayLabelSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("dragPath"),
+      fromX: screenCoordSchema,
+      fromY: screenCoordSchema,
+      toX: screenCoordSchema,
+      toY: screenCoordSchema,
+      label: overlayLabelSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("highlightBox"),
+      id: nonEmptyIdSchema,
+      x: screenCoordSchema,
+      y: screenCoordSchema,
+      width: screenExtentSchema,
+      height: screenExtentSchema,
+      label: overlayLabelSchema.optional(),
+      style: z.enum(["focus", "teach", "warning"]).default("focus"),
+      ttlMs: overlayTtlSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("arrowHint"),
+      id: nonEmptyIdSchema,
+      fromX: screenCoordSchema,
+      fromY: screenCoordSchema,
+      toX: screenCoordSchema,
+      toY: screenCoordSchema,
+      label: overlayLabelSchema.optional(),
+      ttlMs: overlayTtlSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("clear"),
+      id: nonEmptyIdSchema.optional(),
+    })
+    .strict(),
+]);
+export type DesktopAssistantOverlayEventPayload = z.infer<
+  typeof desktopAssistantOverlayEventPayloadSchema
+>;
+
+export const hostOverlayEventSchema = z
+  .object({
+    type: z.literal("host.overlayEvent"),
+    ...bindingHeaderShape,
+    seq: posIntSchema,
+    event: desktopAssistantOverlayEventPayloadSchema,
+  })
+  .strict();

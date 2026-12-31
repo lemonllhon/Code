@@ -24,6 +24,10 @@ export const desktopAssistantSettingsSchema = z
     placement: desktopAssistantPlacementSchema.default("top"),
     alwaysOnTop: z.boolean().default(true),
     progressDetail: desktopAssistantProgressDetailSchema.default("compact"),
+    voiceAutoSubmit: z.boolean().default(true),
+    smoothActionMode: z.boolean().default(true),
+    vadSilenceAutoStop: z.boolean().default(true),
+    overlayEnabled: z.boolean().default(true),
     bounds: desktopAssistantWindowBoundsSchema.optional(),
   })
   .strict();
@@ -39,6 +43,10 @@ export const DEFAULT_DESKTOP_ASSISTANT_SETTINGS: DesktopAssistantSettings = {
   placement: "top",
   alwaysOnTop: true,
   progressDetail: "compact",
+  voiceAutoSubmit: true,
+  smoothActionMode: true,
+  vadSilenceAutoStop: true,
+  overlayEnabled: true,
 };
 
 export function resolveDesktopAssistantSettings(
@@ -51,6 +59,13 @@ export function resolveDesktopAssistantSettings(
     placement: settings?.placement ?? DEFAULT_DESKTOP_ASSISTANT_SETTINGS.placement,
     alwaysOnTop: settings?.alwaysOnTop ?? DEFAULT_DESKTOP_ASSISTANT_SETTINGS.alwaysOnTop,
     progressDetail: settings?.progressDetail ?? DEFAULT_DESKTOP_ASSISTANT_SETTINGS.progressDetail,
+    voiceAutoSubmit:
+      settings?.voiceAutoSubmit ?? DEFAULT_DESKTOP_ASSISTANT_SETTINGS.voiceAutoSubmit,
+    smoothActionMode:
+      settings?.smoothActionMode ?? DEFAULT_DESKTOP_ASSISTANT_SETTINGS.smoothActionMode,
+    vadSilenceAutoStop:
+      settings?.vadSilenceAutoStop ?? DEFAULT_DESKTOP_ASSISTANT_SETTINGS.vadSilenceAutoStop,
+    overlayEnabled: settings?.overlayEnabled ?? DEFAULT_DESKTOP_ASSISTANT_SETTINGS.overlayEnabled,
     ...(settings?.bounds ? { bounds: settings.bounds } : {}),
   };
 }

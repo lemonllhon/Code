@@ -13,6 +13,8 @@ export interface ProjectedSessionProgressUpdate {
     interactionId: string;
     summary: string;
     scopeDisplayName: string;
+    allowOnceOptionId?: string;
+    denyOptionId?: string;
   };
 }
 
@@ -22,10 +24,14 @@ function summarizePendingApproval(
   const first = interactions?.[0];
   if (!first) return undefined;
   if (first.payload.kind === "permission") {
+    const allowOnceOption = first.payload.options.find((opt) => opt.kind === "allowOnce");
+    const denyOption = first.payload.options.find((opt) => opt.kind === "deny");
     return {
       interactionId: first.interactionId,
       summary: first.payload.summary.trim().slice(0, 512) || "Action requires approval",
       scopeDisplayName: first.payload.toolName.trim().slice(0, 128) || "Permission",
+      ...(allowOnceOption?.optionId ? { allowOnceOptionId: allowOnceOption.optionId } : {}),
+      ...(denyOption?.optionId ? { denyOptionId: denyOption.optionId } : {}),
     };
   }
   if (first.payload.kind === "userInput") {
@@ -251,5 +257,6 @@ export function createDesktopAssistantSessionProjection(params: {
     watch,
     stop,
     getPendingApproval: () => lastPendingApproval,
+    isRunning: () => lastPhase === "running" || lastPhase === "waitingApproval",
   };
 }

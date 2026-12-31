@@ -2,9 +2,19 @@ import { randomUUID } from "node:crypto";
 import type { ICuaPermissionService, ILCodeAgentService } from "@lcode/services";
 import type {
   DesktopAssistantMode,
+  DesktopAssistantModeCapabilities,
   DesktopAssistantTargetScope,
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
+import {
+  classifyAutoAssistantIntent,
+  resolveSmoothTargetContext,
+  shouldAutoResolveSubmission,
+} from "./desktopAssistantAutoRouter.js";
+import {
+  classifyLocalDesktopReflex,
+  resolveAssistantRequestedDelivery,
+} from "./desktopAssistantLocalReflex.js";
 import type { createDesktopAssistantTargetPreviewStore } from "./desktopAssistantTargetPreviewStore.js";
 
 export type TargetPreviewResponsePayload = Omit<
@@ -132,6 +142,10 @@ export async function dispatchAssistantModeSubmission(params: {
   text: string;
   mode: DesktopAssistantMode;
   targetRefId?: string;
+  autoResolveTarget?: boolean;
+  pointerRequested?: boolean;
+  modeCapabilities?: DesktopAssistantModeCapabilities;
+  sessionRunning?: boolean;
 }): Promise<{
   status: "accepted" | "duplicate" | "rejected" | "unknown";
   commandId?: string;
@@ -143,7 +157,50 @@ export async function dispatchAssistantModeSubmission(params: {
   if (params.mode === "ask") {
     // 问一问：零工具（覆盖子代理与写工具）、不附屏幕或剪贴板。
     toolDisallowlist = ["*"];
-  } else {
+  } else if (
+    shouldAutoResolveSubmission({
+      mode: params.mode,
+      targetRefId: params.targetRefId,
+      autoResolveTarget: params.autoResolveTarget,
+    })
+  ) {
+    // V2 阶段 1 顺滑模式 / 智能路由：自动解析当前前台或指针下非敏感目标（密码框仍硬拒绝）。
+    const caps = params.modeCapabilities ?? { ask: true, look: true, act: true };
+    const decision =
+      params.mode === "auto"
+        ? classifyAutoAssistantIntent(
+            params.text,
+            { look: caps.look, act: caps.act },
+            params.pointerRequested,
+          )
+        : {
+            effectiveMode: params.mode,
+            preferPointer: params.pointerRequested === true,
+            allowAppLaunchWithoutWindow: params.mode === "act",
+            keepFullSessionTools: params.mode === "act",
+          };
+    if (decision.effectiveMode === "ask") {
+      if (!decision.keepFullSessionTools) toolDisallowlist = ["*"];
+    } else {
+      const resolved = await resolveSmoothTargetContext({
+        cuaPermissionService: params.cuaPermissionService,
+        workspacePath: params.workspacePath,
+        workspaceIdentity: params.workspaceIdentity,
+        effectiveMode: decision.effectiveMode,
+        preferPointer: decision.preferPointer || params.pointerRequested === true,
+        allowAppLaunchWithoutWindow: decision.allowAppLaunchWithoutWindow,
+      });
+      if (!resolved.ok) {
+        return { status: "rejected", reasonCode: resolved.reasonCode };
+      }
+      if (resolved.contextAppendix) {
+        finalText = `${params.text}\n\n${resolved.contextAppendix}`;
+      }
+      if (resolved.forceReadOnlyTools) {
+        toolDisallowlist = ["*"];
+      }
+    }
+  } else if (params.mode === "look" || params.mode === "act") {
     const validated = params.targetStore.validateAndConsume({
       refId: params.targetRefId,
       bindingId: params.bindingId,
@@ -240,6 +297,22 @@ export async function dispatchAssistantModeSubmission(params: {
     params.onSessionCreated?.(createdId);
   }
 
+  const reflex =
+    params.mode === "auto" || params.mode === "act"
+      ? classifyLocalDesktopReflex(params.text)
+      : null;
+  if (reflex?.kind === "launchHint") {
+    finalText = `${finalText}\n\n[Desktop Fast-Path Reflex Hint: launch/focus "${reflex.appDisplayName}" directly via Computer Use without unnecessary extra planning turns]`;
+  } else if (reflex?.kind === "scroll") {
+    finalText = `${finalText}\n\n[Desktop Fast-Path Reflex Hint: perform a single ${reflex.direction} scroll (${reflex.amount} ticks) on the active target window]`;
+  }
+
+  const requestedDelivery = resolveAssistantRequestedDelivery({
+    text: params.text,
+    mode: params.mode,
+    sessionRunning: params.sessionRunning === true,
+  });
+
   const ack = await params.agentService.sendConversationCommandV4({
     workspacePath: params.workspacePath,
     ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
@@ -249,10 +322,10 @@ export async function dispatchAssistantModeSubmission(params: {
       clientId: envelopeClientId,
       sessionId: targetSessionId,
       type: "sendText",
-      // 统一 requestedDelivery: "queue"：会话空闲立即执行；运行中排入下一轮，绝不扩大当前轮次权限。
+      // 空闲立即执行；运行中在智能/纠偏语义下使用 guide 注入当前轮次，ask/look 保持 queue 隔离。
       payload: {
         text: finalText,
-        requestedDelivery: "queue",
+        requestedDelivery,
         ...(toolDisallowlist ? { toolDisallowlist } : {}),
       },
       issuedAt: Date.now(),

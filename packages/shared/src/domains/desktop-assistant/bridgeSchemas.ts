@@ -2,8 +2,11 @@ import { z } from "zod";
 import { cuaTakeoverPhaseSchema } from "../../lcode-protocol-v4/cuaTakeover.js";
 import {
   assistantBoundsCommittedSchema,
+  assistantResolveApprovalSchema,
   assistantTargetPreviewRequestSchema,
+  desktopAssistantPrefsSummarySchema,
   hostBoundsUpdatedSchema,
+  hostOverlayEventSchema,
   hostShortcutActionSchema,
   hostTargetPreviewSchema,
 } from "./bridgeP2Schemas.js";
@@ -23,7 +26,7 @@ const summaryTextSchema = z.string().trim().min(1).max(1_024);
 const nonNegIntSchema = z.number().int().nonnegative();
 const posIntSchema = z.number().int().positive();
 
-export const desktopAssistantModeSchema = z.enum(["ask", "look", "act"]);
+export const desktopAssistantModeSchema = z.enum(["auto", "ask", "look", "act"]);
 export type DesktopAssistantMode = z.infer<typeof desktopAssistantModeSchema>;
 
 export const desktopAssistantCapabilitySchema = z.enum([
@@ -119,6 +122,8 @@ export const assistantToHostMessageSchema = z.discriminatedUnion("type", [
       text: z.string().min(1).max(DESKTOP_ASSISTANT_MAX_SUBMIT_TEXT_CHARS),
       mode: desktopAssistantModeSchema,
       targetRef: z.object({ refId: nonEmptyIdSchema }).strict().optional(),
+      autoResolveTarget: z.boolean().optional(),
+      pointerRequested: z.boolean().optional(),
     })
     .strict(),
   z
@@ -202,6 +207,7 @@ export const assistantToHostMessageSchema = z.discriminatedUnion("type", [
     })
     .strict(),
   assistantTargetPreviewRequestSchema,
+  assistantResolveApprovalSchema,
   assistantBoundsCommittedSchema,
   z
     .object({
@@ -261,6 +267,7 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
         })
         .strict(),
       modeCapabilities: desktopAssistantModeCapabilitiesSchema,
+      assistantPrefs: desktopAssistantPrefsSummarySchema.optional(),
     })
     .strict(),
   z
@@ -298,6 +305,8 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
           interactionId: nonEmptyIdSchema,
           summary: summaryTextSchema,
           scopeDisplayName: displayNameSchema,
+          allowOnceOptionId: nonEmptyIdSchema.optional(),
+          denyOptionId: nonEmptyIdSchema.optional(),
         })
         .strict()
         .optional(),
@@ -339,7 +348,7 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
       type: z.literal("host.controlAck"),
       requestId: nonEmptyIdSchema,
       ...bindingHeaderShape,
-      controlKind: z.enum(["stop", "takeOverComputerUse"]),
+      controlKind: z.enum(["stop", "takeOverComputerUse", "resolveApproval"]),
       status: z.enum(["accepted", "duplicate", "rejected", "unconfirmed", "stale"]),
       reasonCode: nonEmptyIdSchema.optional(),
       turnId: nonEmptyIdSchema.optional(),
@@ -348,6 +357,7 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
   hostTargetPreviewSchema,
   hostShortcutActionSchema,
   hostBoundsUpdatedSchema,
+  hostOverlayEventSchema,
   z
     .object({
       type: z.literal("host.shutdown"),

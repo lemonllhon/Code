@@ -1,16 +1,68 @@
 use std::collections::{HashSet, VecDeque};
 
 use crate::protocol::{
-    is_priority_control, AssistantCapability, AssistantMode, AssistantToHostMessage,
-    BindingStateKind, BindingSummary, BridgeErrorCode, ComputerUseSummary, ControlAckStatus,
-    CuaTurnSummary, DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind,
-    ModeCapabilities, NavDestination, PendingApprovalSummary, ProgressPhase, SelectedTarget,
-    ShortcutActionKind, SubmitAckStatus, TakeoverPhase, TakeoverProjection, TargetCandidate,
-    TargetPreviewMode, TargetPreviewStatus, TargetRef, TargetScope, TargetWindowHandle, ThemeKind,
-    VoiceSummary, BRIDGE_PROTOCOL, BRIDGE_VERSION,
+    is_priority_control, ApprovalDecision, AssistantCapability, AssistantMode,
+    AssistantPrefsSummary, AssistantToHostMessage, BindingStateKind, BindingSummary,
+    BridgeErrorCode, ComputerUseSummary, ControlAckStatus, ControlKind, CuaTurnSummary,
+    DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind,
+    ModeCapabilities, NavDestination, OverlayEventPayload, PendingApprovalSummary, ProgressPhase,
+    SelectedTarget, ShortcutActionKind, SubmitAckStatus, TakeoverPhase, TakeoverProjection,
+    TargetCandidate, TargetPreviewMode, TargetPreviewStatus, TargetRef, TargetScope,
+    TargetWindowHandle, ThemeKind, VoiceSummary, BRIDGE_PROTOCOL, BRIDGE_VERSION,
 };
 
 const MAX_OUTBOUND_AUDIO_QUEUE: usize = 64;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalVoiceReflex {
+    StopOrTakeover,
+    ResolveApproval(ApprovalDecision),
+}
+
+/// 纯本地零延迟语音口令匹配：执行中可秒停，审批中可原地确认/拒绝，不污染对话草稿。
+pub fn classify_local_voice_reflex(
+    text: &str,
+    has_active_work: bool,
+    has_pending_approval: bool,
+) -> Option<LocalVoiceReflex> {
+    let norm = text
+        .trim()
+        .trim_matches(|c: char| matches!(c, '。' | '！' | '!' | '.' | ',' | '，' | '?' | '？'))
+        .to_ascii_lowercase();
+    if norm.is_empty() {
+        return None;
+    }
+    if has_pending_approval {
+        if matches!(
+            norm.as_str(),
+            "确认" | "允许" | "允许一次" | "同意" | "好" | "好的" | "可以" | "confirm" | "allow" | "yes" | "ok"
+        ) {
+            return Some(LocalVoiceReflex::ResolveApproval(ApprovalDecision::AllowOnce));
+        }
+        if matches!(
+            norm.as_str(),
+            "不要" | "拒绝" | "取消" | "算了" | "不" | "deny" | "cancel" | "no" | "reject"
+        ) {
+            return Some(LocalVoiceReflex::ResolveApproval(ApprovalDecision::Deny));
+        }
+    }
+    if has_active_work
+        && matches!(
+            norm.as_str(),
+            "停" | "停止" | "停下" | "别动" | "不要动" | "取消" | "stop" | "cancel" | "abort"
+        )
+    {
+        return Some(LocalVoiceReflex::StopOrTakeover);
+    }
+    None
+}
+
+fn looks_like_pointer_query(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    ["指针", "鼠标指", "这个按钮", "这是什么", "什么意思", "explain this", "what is this", "pointer", "cursor"]
+        .iter()
+        .any(|kw| lower.contains(kw))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveDictationState {
@@ -32,6 +84,7 @@ pub struct MinimalShellState {
     pub step_summary: Option<String>,
     pub voice_summary: Option<VoiceSummary>,
     pub computer_use_summary: Option<ComputerUseSummary>,
+    pub assistant_prefs: AssistantPrefsSummary,
     pub theme: ThemeKind,
     pub locale: LocaleKind,
     pub last_dictation_error: Option<String>,
@@ -48,6 +101,10 @@ pub struct MinimalShellState {
     pub target_confirmed: bool,
     pub pending_shortcut_action: Option<(ShortcutActionKind, Option<DictationTriggerMode>)>,
     pub pending_bounds_update: Option<(i32, i32)>,
+    pub pending_overlay_events: VecDeque<OverlayEventPayload>,
+    pub pending_voice_reflex: Option<LocalVoiceReflex>,
+    pub pending_auto_submit: bool,
+    pub mode_user_overridden: bool,
     pub draft_text: String,
     pub draft_version: u64,
     pub selected_mode: AssistantMode,
@@ -87,6 +144,7 @@ impl MinimalShellState {
             step_summary: None,
             voice_summary: None,
             computer_use_summary: None,
+            assistant_prefs: AssistantPrefsSummary::default(),
             theme: ThemeKind::Dark,
             locale: LocaleKind::ZhCn,
             last_dictation_error: None,
@@ -103,6 +161,10 @@ impl MinimalShellState {
             target_confirmed: false,
             pending_shortcut_action: None,
             pending_bounds_update: None,
+            pending_overlay_events: VecDeque::new(),
+            pending_voice_reflex: None,
+            pending_auto_submit: false,
+            mode_user_overridden: false,
             draft_text: String::new(),
             draft_version: 0,
             selected_mode: AssistantMode::Ask,
@@ -144,6 +206,8 @@ impl MinimalShellState {
     pub fn explain_mode_unavailable(&mut self, mode: AssistantMode) {
         let zh = self.is_zh();
         let mode_label = match (mode, zh) {
+            (AssistantMode::Auto, true) => "「智能」",
+            (AssistantMode::Auto, false) => "Auto",
             (AssistantMode::Look, true) => "「看一看」",
             (AssistantMode::Act, true) => "「帮我做」",
             (AssistantMode::Look, false) => "Look",
@@ -375,6 +439,7 @@ impl MinimalShellState {
     }
 
     pub fn set_mode(&mut self, mode: AssistantMode) {
+        self.mode_user_overridden = true;
         if self.selected_mode != mode {
             // 切换模式只影响下一次明确提交；旧模式下预览/确认的目标必须失效重选。
             self.selected_mode = mode;
@@ -383,6 +448,37 @@ impl MinimalShellState {
             self.target_preview_status = None;
             self.last_submit_reason_code = None;
         }
+    }
+
+    pub fn queue_resolve_approval(
+        &mut self,
+        request_id: impl Into<String>,
+        decision: ApprovalDecision,
+    ) -> Result<(), BridgeErrorCode> {
+        if !self.handshake_accepted {
+            return Err(BridgeErrorCode::HandshakeRequired);
+        }
+        let Some(binding) = self.binding.clone() else {
+            return Err(BridgeErrorCode::BindingMismatch);
+        };
+        if !self.binding_active {
+            return Err(BridgeErrorCode::StaleGeneration);
+        }
+        let Some(pending) = self.pending_approval.clone() else {
+            return Err(BridgeErrorCode::InvalidFrame);
+        };
+        let option_id = match decision {
+            ApprovalDecision::AllowOnce => pending.allow_once_option_id,
+            ApprovalDecision::Deny => pending.deny_option_id,
+        };
+        self.enqueue_outbound(AssistantToHostMessage::ResolveApproval {
+            request_id: request_id.into(),
+            binding_id: binding.binding_id,
+            binding_generation: binding.binding_generation,
+            interaction_id: pending.interaction_id,
+            decision,
+            option_id,
+        })
     }
 
     pub fn mode_allowed(&self, mode: AssistantMode) -> bool {
@@ -476,21 +572,45 @@ impl MinimalShellState {
         if text.is_empty() {
             return Err(BridgeErrorCode::InvalidFrame);
         }
-        let target_ref = match self.selected_mode {
-            AssistantMode::Ask => None,
+        let (target_ref, auto_resolve_target, pointer_requested) = match self.selected_mode {
+            AssistantMode::Ask => (None, None, None),
+            AssistantMode::Auto => (
+                None,
+                Some(true),
+                if looks_like_pointer_query(&text) {
+                    Some(true)
+                } else {
+                    None
+                },
+            ),
             AssistantMode::Look | AssistantMode::Act => {
-                if !self.target_confirmed {
+                if self.target_confirmed {
+                    let Some(sel) = self.selected_target.as_ref() else {
+                        return Err(BridgeErrorCode::ModeNotAllowed);
+                    };
+                    if sel.protected_field {
+                        return Err(BridgeErrorCode::ModeNotAllowed);
+                    }
+                    (
+                        Some(TargetRef {
+                            ref_id: sel.ref_id.clone(),
+                        }),
+                        None,
+                        None,
+                    )
+                } else if self.assistant_prefs.smooth_action_mode {
+                    (
+                        None,
+                        Some(true),
+                        if self.selected_mode == AssistantMode::Look {
+                            Some(true)
+                        } else {
+                            None
+                        },
+                    )
+                } else {
                     return Err(BridgeErrorCode::ModeNotAllowed);
                 }
-                let Some(sel) = self.selected_target.as_ref() else {
-                    return Err(BridgeErrorCode::ModeNotAllowed);
-                };
-                if sel.protected_field {
-                    return Err(BridgeErrorCode::ModeNotAllowed);
-                }
-                Some(TargetRef {
-                    ref_id: sel.ref_id.clone(),
-                })
             }
         };
         self.target_confirmed = false;
@@ -503,6 +623,8 @@ impl MinimalShellState {
             text,
             mode: self.selected_mode,
             target_ref,
+            auto_resolve_target,
+            pointer_requested,
         })
     }
 
@@ -644,6 +766,7 @@ impl MinimalShellState {
                 voice_summary,
                 computer_use_summary,
                 mode_capabilities,
+                assistant_prefs,
                 ..
             } => {
                 if !self.matches_active_binding(&binding_id, binding_generation) {
@@ -654,11 +777,24 @@ impl MinimalShellState {
                 self.model_display_name = model_display_name;
                 self.voice_summary = Some(voice_summary);
                 self.computer_use_summary = Some(computer_use_summary);
+                if let Some(prefs) = assistant_prefs {
+                    self.assistant_prefs = prefs;
+                    if prefs.smooth_action_mode
+                        && !self.mode_user_overridden
+                        && self.draft_text.is_empty()
+                    {
+                        self.selected_mode = AssistantMode::Auto;
+                    }
+                }
                 if let Some(binding) = self.binding.as_mut() {
                     binding.mode_capabilities = mode_capabilities;
                 }
                 if !mode_capabilities.allows(self.selected_mode) {
-                    self.selected_mode = AssistantMode::Ask;
+                    self.selected_mode = if self.assistant_prefs.smooth_action_mode {
+                        AssistantMode::Auto
+                    } else {
+                        AssistantMode::Ask
+                    };
                     self.selected_target = None;
                     self.target_confirmed = false;
                 }
@@ -833,6 +969,20 @@ impl MinimalShellState {
                 }
                 self.pending_bounds_update = Some((x, y));
             }
+            HostToAssistantMessage::OverlayEvent {
+                binding_id,
+                binding_generation,
+                event,
+                ..
+            } => {
+                if !self.matches_active_binding(&binding_id, binding_generation) {
+                    return;
+                }
+                if self.pending_overlay_events.len() >= 64 {
+                    self.pending_overlay_events.pop_front();
+                }
+                self.pending_overlay_events.push_back(event);
+            }
             HostToAssistantMessage::DictationEvent {
                 binding_id,
                 binding_generation,
@@ -873,11 +1023,29 @@ impl MinimalShellState {
                         dict.interim_preview = text.unwrap_or_default();
                     }
                     DictationEventKind::Final => {
-                        // 听写定稿只进入本地草稿，绝不自动提交或向焦点窗口模拟键入。
                         if let Some(final_text) = text {
-                            if !final_text.is_empty() {
+                            let has_work = self.cua_turn.is_some()
+                                || self.active_foreground_execution_id.is_some()
+                                || self.phase == ProgressPhase::Running;
+                            if let Some(reflex) = classify_local_voice_reflex(
+                                &final_text,
+                                has_work,
+                                self.pending_approval.is_some(),
+                            ) {
+                                self.pending_voice_reflex = Some(reflex);
+                            } else if !final_text.is_empty() {
                                 self.draft_text.push_str(&final_text);
                                 self.draft_version += 1;
+                                let can_auto_submit = self.assistant_prefs.voice_auto_submit
+                                    && matches!(
+                                        self.selected_mode,
+                                        AssistantMode::Auto | AssistantMode::Ask
+                                    )
+                                    || (self.assistant_prefs.voice_auto_submit
+                                        && self.assistant_prefs.smooth_action_mode);
+                                if can_auto_submit {
+                                    self.pending_auto_submit = true;
+                                }
                             }
                         }
                         self.active_dictation = None;
@@ -902,12 +1070,35 @@ impl MinimalShellState {
             HostToAssistantMessage::ControlAck {
                 binding_id,
                 binding_generation,
+                control_kind,
                 status,
                 turn_id,
                 reason_code,
                 ..
             } => {
                 if !self.matches_active_binding(&binding_id, binding_generation) {
+                    return;
+                }
+                if control_kind == ControlKind::ResolveApproval {
+                    if matches!(
+                        status,
+                        ControlAckStatus::Accepted
+                            | ControlAckStatus::Duplicate
+                            | ControlAckStatus::Stale
+                    ) {
+                        self.pending_approval = None;
+                        self.last_status_notice = Some(if self.is_zh() {
+                            "已回传审批决定".into()
+                        } else {
+                            "Approval decision sent".into()
+                        });
+                    } else {
+                        self.last_status_notice = Some(if self.is_zh() {
+                            "审批提交未通过，请在 LCode 主窗口确认".into()
+                        } else {
+                            "Approval failed; check LCode window".into()
+                        });
+                    }
                     return;
                 }
                 if let Some(turn_id) = turn_id {
@@ -951,6 +1142,9 @@ impl MinimalShellState {
         self.binding_active = false;
         self.active_dictation = None;
         self.pending_approval = None;
+        self.pending_overlay_events.clear();
+        self.pending_overlay_events
+            .push_back(OverlayEventPayload::Clear { id: None });
         self.selected_target = None;
         self.target_candidates.clear();
         self.target_preview_status = None;

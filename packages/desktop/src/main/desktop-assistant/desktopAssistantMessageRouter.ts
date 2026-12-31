@@ -2,6 +2,7 @@ import {
   DESKTOP_ASSISTANT_BRIDGE_PROTOCOL,
   DESKTOP_ASSISTANT_BRIDGE_VERSION,
   isPriorityAssistantControlMessage,
+  type AssistantApprovalDecision,
   type AssistantToHostMessage,
   type DesktopAssistantBridgeErrorCode,
   type DesktopAssistantMode,
@@ -14,6 +15,7 @@ import type {
   DesktopAssistantDictationPort,
   createDesktopAssistantDictationRelay,
 } from "./desktopAssistantDictationRelay.js";
+import { handlePriorityAssistantControl } from "./desktopAssistantPriorityControls.js";
 
 export interface DesktopAssistantHostPort extends DesktopAssistantDictationPort {
   submitText(params: {
@@ -27,6 +29,9 @@ export interface DesktopAssistantHostPort extends DesktopAssistantDictationPort 
     text: string;
     mode: DesktopAssistantMode;
     targetRefId?: string;
+    autoResolveTarget?: boolean;
+    pointerRequested?: boolean;
+    modeCapabilities?: DesktopAssistantModeCapabilities;
   }): Promise<{
     status: "accepted" | "duplicate" | "rejected" | "unknown";
     commandId?: string;
@@ -62,6 +67,15 @@ export interface DesktopAssistantHostPort extends DesktopAssistantDictationPort 
     expectedTurnId: string;
     clientId: string;
   }): Promise<{ status: "accepted" | "unconfirmed" | "stale" | "rejected"; reasonCode?: string }>;
+  resolveApproval?(params: {
+    ownerHostId: string;
+    workspacePath: string;
+    workspaceIdentity?: string;
+    sessionId: string;
+    interactionId: string;
+    decision: AssistantApprovalDecision;
+    optionId?: string;
+  }): Promise<{ status: "accepted" | "duplicate" | "rejected" | "stale"; reasonCode?: string }>;
   navigate(params: {
     ownerWindowId: number;
     destination: DesktopAssistantNavDestination;
@@ -110,84 +124,6 @@ export interface AssistantRouterContext {
  * 桌面助手桥接协议路由器：隔离握手门禁、控制优先车道与普通提交/听写车道。
  */
 export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext) {
-  async function handlePriority(msg: AssistantToHostMessage): Promise<void> {
-    if (!ctx.isHandshakeComplete()) {
-      ctx.sendError("handshake_required", "Handshake must succeed before sending control frames");
-      return;
-    }
-    if (msg.type === "assistant.dictationCancel") {
-      if (!ctx.matchesActiveBinding(msg.bindingId, msg.bindingGeneration)) {
-        ctx.sendError(
-          "stale_generation",
-          "Dictation cancel binding generation mismatch",
-          msg.requestId,
-        );
-        return;
-      }
-      await ctx.dictation.handleCancel(msg.attemptId);
-      return;
-    }
-    if (msg.type !== "assistant.stop" && msg.type !== "assistant.takeOverComputerUse") return;
-    const current = ctx.getBinding();
-    if (!ctx.matchesActiveBinding(msg.bindingId, msg.bindingGeneration) || !current) {
-      ctx.sendError("stale_generation", "Control binding generation expired", msg.requestId);
-      return;
-    }
-    const cached = current.seenRequests.get(msg.requestId);
-    if (cached) {
-      ctx.send(cached);
-      return;
-    }
-    if (msg.type === "assistant.stop") {
-      const res = await ctx.hostPort
-        .stopExecution({
-          ownerHostId: current.ownerHostId,
-          workspacePath: current.workspacePath,
-          workspaceIdentity: current.workspaceIdentity,
-          sessionId: current.sessionId,
-          expectedForegroundExecutionId: msg.expectedForegroundExecutionId,
-        })
-        .catch(() => ({ status: "rejected" as const, reasonCode: "fault.command.stopFailed" }));
-      const ack: HostToAssistantMessage = {
-        type: "host.controlAck",
-        requestId: msg.requestId,
-        bindingId: msg.bindingId,
-        bindingGeneration: msg.bindingGeneration,
-        controlKind: "stop",
-        status: res.status,
-        ...(res.reasonCode ? { reasonCode: res.reasonCode } : {}),
-      };
-      current.seenRequests.set(msg.requestId, ack);
-      ctx.send(ack);
-      return;
-    }
-    const res = await ctx.hostPort
-      .takeOverComputerUse({
-        ownerHostId: current.ownerHostId,
-        workspacePath: current.workspacePath,
-        workspaceIdentity: current.workspaceIdentity,
-        sessionId: current.sessionId,
-        expectedTurnId: msg.expectedTurnId,
-        clientId: `desktop-assistant-${current.bindingId}`,
-      })
-      .catch(() => ({
-        status: "unconfirmed" as const,
-        reasonCode: "fault.command.cuaReleaseUnconfirmed",
-      }));
-    const ack: HostToAssistantMessage = {
-      type: "host.controlAck",
-      requestId: msg.requestId,
-      bindingId: msg.bindingId,
-      bindingGeneration: msg.bindingGeneration,
-      controlKind: "takeOverComputerUse",
-      status: res.status,
-      turnId: msg.expectedTurnId,
-      ...(res.reasonCode ? { reasonCode: res.reasonCode } : {}),
-    };
-    current.seenRequests.set(msg.requestId, ack);
-    ctx.send(ack);
-  }
-
   async function handleSubmit(
     current: ActiveBindingState,
     msg: Extract<AssistantToHostMessage, { type: "assistant.submit" }>,
@@ -202,7 +138,9 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
       });
       return;
     }
-    if (!current.modeCapabilities[msg.mode]) {
+    const modeAllowed =
+      msg.mode === "auto" ? current.modeCapabilities.ask : current.modeCapabilities[msg.mode];
+    if (!modeAllowed) {
       const rejected: HostToAssistantMessage = {
         type: "host.submitAck",
         requestId: msg.requestId,
@@ -215,7 +153,11 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
       ctx.send(rejected);
       return;
     }
-    if ((msg.mode === "look" || msg.mode === "act") && !msg.targetRef?.refId) {
+    if (
+      (msg.mode === "look" || msg.mode === "act") &&
+      !msg.targetRef?.refId &&
+      !msg.autoResolveTarget
+    ) {
       const rejected: HostToAssistantMessage = {
         type: "host.submitAck",
         requestId: msg.requestId,
@@ -247,6 +189,9 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
         text: msg.text,
         mode: msg.mode,
         targetRefId: msg.targetRef?.refId,
+        autoResolveTarget: msg.autoResolveTarget,
+        pointerRequested: msg.pointerRequested,
+        modeCapabilities: current.modeCapabilities,
       })
       .catch(() => ({
         status: "unknown" as const,
@@ -390,7 +335,7 @@ export function createDesktopAssistantMessageRouter(ctx: AssistantRouterContext)
   }
 
   return function dispatch(msg: AssistantToHostMessage): void {
-    if (isPriorityAssistantControlMessage(msg)) void handlePriority(msg);
+    if (isPriorityAssistantControlMessage(msg)) void handlePriorityAssistantControl(ctx, msg);
     else void handleNormal(msg);
   };
 }

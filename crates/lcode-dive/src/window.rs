@@ -68,7 +68,10 @@ mod win_impl {
     };
 
     use super::WindowLaunchConfig;
-    use crate::audio::{start_default_mic_capture, CaptureEvent, MicCaptureHandle};
+    use crate::audio::{
+        start_default_mic_capture, CaptureEvent, MicCaptureHandle, SpeechEndpointDetector,
+        VadDecision,
+    };
     use crate::native_input::{
         NativeInputOverlay, WM_INPUT_CHANGED, WM_INPUT_ESCAPE, WM_INPUT_SUBMIT,
     };
@@ -76,12 +79,14 @@ mod win_impl {
         render_island, target_logical_size, IslandMode, IslandMotion, NotchDetail, NotchFrame,
         NotchHit, NotchPlacement, IDLE_H, IDLE_W,
     };
+    use crate::overlay::win_overlay::Win32ScreenOverlay;
+    use crate::overlay::OverlayState;
     use crate::protocol::{
-        parse_host_to_assistant_line, AssistantMode, AssistantToHostMessage, BridgeErrorCode,
-        HostToAssistantMessage, NavDestination, ProgressPhase, ShortcutActionKind,
+        parse_host_to_assistant_line, ApprovalDecision, AssistantMode, AssistantToHostMessage,
+        BridgeErrorCode, HostToAssistantMessage, NavDestination, ProgressPhase, ShortcutActionKind,
         TargetPreviewMode, TargetScope, TargetWindowHandle, MAX_CONTROL_FRAME_BYTES,
     };
-    use crate::state::MinimalShellState;
+    use crate::state::{LocalVoiceReflex, MinimalShellState};
 
     const WM_BRIDGE_EVENT: u32 = WM_APP + 1;
     const WM_AUDIO_EVENT: u32 = WM_APP + 2;
@@ -113,8 +118,12 @@ mod win_impl {
         waveform_bars: [f32; 12],
         last_frame: Option<NotchFrame>,
         input_overlay: Option<NativeInputOverlay>,
+        overlay_state: OverlayState,
+        screen_overlay: Option<Win32ScreenOverlay>,
+        start_instant: Instant,
         last_synced_draft_ver: u64,
         mic: Option<MicCaptureHandle>,
+        vad: SpeechEndpointDetector,
         active_attempt_id: Option<String>,
         req_counter: u64,
         dragging: bool,
@@ -308,6 +317,36 @@ mod win_impl {
             }
         }
         ensure_anim_timer(hwnd, rt);
+    }
+
+    fn now_elapsed_ms(rt: &WindowRuntime) -> u64 {
+        rt.start_instant.elapsed().as_millis() as u64
+    }
+
+    fn drain_and_render_overlay(rt: &mut WindowRuntime, dt: f32) -> bool {
+        let now_ms = now_elapsed_ms(rt);
+        if !rt.state.assistant_prefs.overlay_enabled {
+            rt.state.pending_overlay_events.clear();
+            rt.overlay_state.clear_all();
+            if let Some(screen) = rt.screen_overlay.as_mut() {
+                screen.hide();
+            }
+            return false;
+        }
+        while let Some(ev) = rt.state.pending_overlay_events.pop_front() {
+            rt.overlay_state.apply_event(ev, now_ms);
+        }
+        let active = rt.overlay_state.tick(dt, now_ms);
+        if let Some(screen) = rt.screen_overlay.as_mut() {
+            if active {
+                let (vx, vy, vw, vh) = screen.bounds();
+                let frame = rt.overlay_state.render(vx, vy, vw, vh, rt.scale, now_ms);
+                screen.present(&frame);
+            } else {
+                screen.hide();
+            }
+        }
+        active
     }
 
     fn sync_native_input(rt: &mut WindowRuntime, frame: &NotchFrame, win_x: i32, win_y: i32, activate: bool) {
@@ -505,16 +544,22 @@ mod win_impl {
         rt.last_frame = Some(frame);
     }
 
-    fn toggle_mic_capture(hwnd: HWND, rt: &mut WindowRuntime) {
-        if let Some(attempt_id) = rt.active_attempt_id.clone() {
+    fn finish_mic_capture(rt: &mut WindowRuntime) {
+        if let Some(attempt_id) = rt.active_attempt_id.take() {
             if let Some(mic) = rt.mic.take() {
                 mic.stop();
             }
             let req = next_req_id(rt, "dict-finish");
             let _ = rt.state.queue_dictation_finish(req, attempt_id);
-            rt.active_attempt_id = None;
             rt.waveform_bars = [0.0; 12];
+            rt.vad.reset();
             flush_to_stdout(rt);
+        }
+    }
+
+    fn toggle_mic_capture(hwnd: HWND, rt: &mut WindowRuntime) {
+        if rt.active_attempt_id.is_some() {
+            finish_mic_capture(rt);
         } else {
             let voice_ready = rt
                 .state
@@ -530,6 +575,7 @@ mod win_impl {
             let attempt_id = next_req_id(rt, "attempt");
             let req = next_req_id(rt, "dict-start");
             if rt.state.queue_dictation_start(req, attempt_id.clone()).is_ok() {
+                rt.vad.reset();
                 let raw_hwnd = hwnd.0 as isize;
                 match start_default_mic_capture(move || unsafe {
                     let _ = PostMessageW(
@@ -619,6 +665,10 @@ mod win_impl {
                     activate_input = true;
                 }
             }
+            NotchHit::ModeAuto => {
+                rt.state.set_mode(AssistantMode::Auto);
+                rt.state.last_status_notice = None;
+            }
             NotchHit::ModeAsk => {
                 rt.state.set_mode(AssistantMode::Ask);
                 rt.state.last_status_notice = None;
@@ -627,14 +677,18 @@ mod win_impl {
                 if rt.state.mode_allowed(AssistantMode::Look) {
                     rt.state.set_mode(AssistantMode::Look);
                     rt.state.last_status_notice = None;
-                    request_target_preview(rt, TargetPreviewMode::Look, false);
+                    if !rt.state.assistant_prefs.smooth_action_mode {
+                        request_target_preview(rt, TargetPreviewMode::Look, false);
+                    }
                 }
             }
             NotchHit::ModeAct => {
                 if rt.state.mode_allowed(AssistantMode::Act) {
                     rt.state.set_mode(AssistantMode::Act);
                     rt.state.last_status_notice = None;
-                    request_target_preview(rt, TargetPreviewMode::Act, false);
+                    if !rt.state.assistant_prefs.smooth_action_mode {
+                        request_target_preview(rt, TargetPreviewMode::Act, false);
+                    }
                 }
             }
             NotchHit::ModeLookDisabled => {
@@ -653,11 +707,31 @@ mod win_impl {
             NotchHit::PreviewTarget => match rt.state.selected_mode {
                 AssistantMode::Look => request_target_preview(rt, TargetPreviewMode::Look, true),
                 AssistantMode::Act => request_target_preview(rt, TargetPreviewMode::Act, true),
-                AssistantMode::Ask => {}
+                AssistantMode::Ask | AssistantMode::Auto => {}
             },
             NotchHit::ConfirmTarget => {
                 let _ = rt.state.confirm_selected_target();
                 activate_input = true;
+            }
+            NotchHit::ApproveOnce => {
+                let req = next_req_id(rt, "approve-once");
+                if rt
+                    .state
+                    .queue_resolve_approval(req, ApprovalDecision::AllowOnce)
+                    .is_ok()
+                {
+                    flush_to_stdout(rt);
+                }
+            }
+            NotchHit::DenyApproval => {
+                let req = next_req_id(rt, "approve-deny");
+                if rt
+                    .state
+                    .queue_resolve_approval(req, ApprovalDecision::Deny)
+                    .is_ok()
+                {
+                    flush_to_stdout(rt);
+                }
             }
             NotchHit::OpenApproval => {
                 let req = next_req_id(rt, "nav-approval");
@@ -739,8 +813,9 @@ mod win_impl {
                             let pulse = has_active_activity(&rt.state);
                             let settled =
                                 rt.motion.advance(tw, th, rt.hovered_window, pulse, dt);
+                            let overlay_active = drain_and_render_overlay(rt, dt);
                             present_window(hwnd, rt, false);
-                            if settled {
+                            if settled && !overlay_active {
                                 stop_anim_timer(hwnd, rt);
                             }
                         } else if timer_id == TIMER_KEEPALIVE_ID {
@@ -805,6 +880,40 @@ mod win_impl {
                                             {
                                                 rt.mode = IslandMode::Idle;
                                             }
+                                            if let Some(reflex) =
+                                                rt.state.pending_voice_reflex.take()
+                                            {
+                                                match reflex {
+                                                    LocalVoiceReflex::StopOrTakeover => {
+                                                        if let Some(turn) =
+                                                            rt.state.cua_turn.clone()
+                                                        {
+                                                            let req = next_req_id(rt, "takeover");
+                                                            let _ = rt
+                                                                .state
+                                                                .queue_takeover(req, turn.turn_id);
+                                                        } else if let Some(exec_id) = rt
+                                                            .state
+                                                            .active_foreground_execution_id
+                                                            .clone()
+                                                        {
+                                                            let req = next_req_id(rt, "stop");
+                                                            let _ =
+                                                                rt.state.queue_stop(req, exec_id);
+                                                        }
+                                                    }
+                                                    LocalVoiceReflex::ResolveApproval(decision) => {
+                                                        let req = next_req_id(rt, "voice-approve");
+                                                        let _ = rt
+                                                            .state
+                                                            .queue_resolve_approval(req, decision);
+                                                    }
+                                                }
+                                            }
+                                            if rt.state.pending_auto_submit {
+                                                rt.state.pending_auto_submit = false;
+                                                submit_draft(hwnd, rt);
+                                            }
                                             if let Some((action, _mode)) =
                                                 rt.state.pending_shortcut_action.take()
                                             {
@@ -868,6 +977,7 @@ mod win_impl {
                             }
                         }
                         if !should_close {
+                            let _ = drain_and_render_overlay(rt, 1.0 / 60.0);
                             ensure_anim_timer(hwnd, rt);
                             present_window(hwnd, rt, activate_input);
                         }
@@ -901,6 +1011,27 @@ mod win_impl {
                                         {
                                             stop_mic_if_any(rt, true);
                                             break;
+                                        }
+                                        if rt.state.assistant_prefs.vad_silence_auto_stop {
+                                            match rt.vad.observe(pkt.rms_level) {
+                                                VadDecision::SpeechEnded => {
+                                                    finish_mic_capture(rt);
+                                                    break;
+                                                }
+                                                VadDecision::InitialSilenceTimeout => {
+                                                    stop_mic_if_any(rt, true);
+                                                    rt.state.last_status_notice = Some(
+                                                        if rt.state.is_zh() {
+                                                            "未检测到说话，已自动结束录音".into()
+                                                        } else {
+                                                            "No speech detected; recording stopped"
+                                                                .into()
+                                                        },
+                                                    );
+                                                    break;
+                                                }
+                                                VadDecision::Continue => {}
+                                            }
                                         }
                                     }
                                 }
@@ -1220,6 +1351,7 @@ mod win_impl {
             (28, 31, 39),
             (244, 246, 250),
         );
+        let screen_overlay = Win32ScreenOverlay::create();
 
         {
             let mut guard = runtime_slot()
@@ -1240,8 +1372,12 @@ mod win_impl {
                 waveform_bars: [0.0; 12],
                 last_frame: None,
                 input_overlay,
+                overlay_state: OverlayState::new(),
+                screen_overlay,
+                start_instant: Instant::now(),
                 last_synced_draft_ver: 0,
                 mic: None,
+                vad: SpeechEndpointDetector::new(),
                 active_attempt_id: None,
                 req_counter: 0,
                 dragging: false,

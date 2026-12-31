@@ -620,6 +620,8 @@ export const HostResponseTypes = {
   WorkspaceRunningTaskCountChanged: "workspace-running-task-count-changed",
   /** host → main：Windows desktop-local CUA turn 的操作提示状态 */
   CuaOperationState: "cua-operation-state",
+  /** host → main：本地 CUA / 教学标注驱动屏幕点击穿透视觉层 */
+  CuaOverlayEvent: "cua-overlay-event",
   CuaDesktopRequest: "cua-desktop-request",
   /** host → main：workspace generation 已可安全 attach */
   RemoteWorkspaceAcquired: "remote-workspace-acquired",

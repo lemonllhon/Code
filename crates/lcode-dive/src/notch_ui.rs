@@ -134,6 +134,7 @@ pub enum NotchHit {
     None,
     DragBar,
     ToggleExpand,
+    ModeAuto,
     ModeAsk,
     ModeLook,
     ModeAct,
@@ -141,6 +142,8 @@ pub enum NotchHit {
     ModeActDisabled,
     PreviewTarget,
     ConfirmTarget,
+    ApproveOnce,
+    DenyApproval,
     OpenApproval,
     OpenComputerUseSettings,
     Mic,
@@ -420,8 +423,8 @@ fn status_label(state: &MinimalShellState) -> String {
         }
         return if zh { "聆听中…".into() } else { "Listening...".into() };
     }
-    if state.pending_approval.is_some() {
-        return if zh { "等待 LCode 审批".into() } else { "Approval needed".into() };
+    if let Some(approval) = &state.pending_approval {
+        return approval.summary.clone();
     }
     if state.pending_submit_request_id.is_some() {
         return if zh { "正在发送…".into() } else { "Sending...".into() };
@@ -447,17 +450,27 @@ fn status_label(state: &MinimalShellState) -> String {
             if zh { "执行出错".into() } else { "Error".into() }
         }
         ProgressPhase::Idle => match state.selected_mode {
+            AssistantMode::Auto => {
+                if zh { "智能 · 按 F8 说话或直接打字，自动识别看/做".into() } else { "Auto · Press F8 or type naturally".into() }
+            }
             AssistantMode::Ask => {
-                if zh { "问一问 · 随时输入或说话".into() } else { "Ask · Type or speak".into() }
+                if zh { "问一问 · 纯文本问答".into() } else { "Ask · Text Q&A".into() }
             }
             AssistantMode::Look => {
-                if zh { "看一看 · 只读观察确认目标".into() } else { "Look · Read-only target".into() }
+                if zh { "看一看 · 只读观察指针或前台窗口".into() } else { "Look · Read-only inspect".into() }
             }
             AssistantMode::Act => {
-                if zh { "帮我做 · 受 LCode 原审批保护".into() } else { "Act · Approval guarded".into() }
+                if zh { "帮我做 · 受 LCode 分级风控保护".into() } else { "Act · Guarded automation".into() }
             }
         },
     }
+}
+
+fn needs_target_card(state: &MinimalShellState) -> bool {
+    matches!(state.selected_mode, AssistantMode::Look | AssistantMode::Act)
+        && (!state.assistant_prefs.smooth_action_mode
+            || state.selected_target.is_some()
+            || state.target_preview_status == Some(TargetPreviewStatus::ProtectedField))
 }
 
 pub fn target_logical_size(
@@ -471,7 +484,14 @@ pub fn target_logical_size(
             IDLE_W + if hovered { 10.0 } else { 0.0 },
             IDLE_H + if hovered { 2.0 } else { 0.0 },
         ),
-        IslandMode::Compact => (COMPACT_W, COMPACT_H),
+        IslandMode::Compact => (
+            if state.pending_approval.is_some() && state.cua_turn.is_none() {
+                412.0
+            } else {
+                COMPACT_W
+            },
+            COMPACT_H,
+        ),
         IslandMode::Expanded => {
             let base = if detail == NotchDetail::Detailed {
                 EXPANDED_DETAILED_H
@@ -479,11 +499,7 @@ pub fn target_logical_size(
                 EXPANDED_COMPACT_H
             };
             let extra_approval = if state.pending_approval.is_some() { 48.0 } else { 0.0 };
-            let extra_target = if state.selected_mode != AssistantMode::Ask {
-                60.0
-            } else {
-                0.0
-            };
+            let extra_target = if needs_target_card(state) { 60.0 } else { 0.0 };
             (EXPANDED_W, base + extra_approval + extra_target)
         }
     }
@@ -689,6 +705,9 @@ fn render_island_inner(
             motion.pulse_phase,
         );
 
+        let inline_approval_compact =
+            state.cua_turn.is_none() && state.pending_approval.is_some();
+
         let right_action = if state.cua_turn.is_some() {
             Some((
                 NotchHit::Takeover,
@@ -697,14 +716,8 @@ fn render_island_inner(
                 pal.btn_fg,
                 70.0,
             ))
-        } else if state.pending_approval.is_some() {
-            Some((
-                NotchHit::OpenApproval,
-                if zh { "去审批" } else { "Approve" },
-                pal.warn,
-                (20, 20, 24),
-                66.0,
-            ))
+        } else if inline_approval_compact {
+            None
         } else if state.active_dictation.is_some() {
             Some((
                 NotchHit::Mic,
@@ -725,7 +738,11 @@ fn render_island_inner(
             None
         };
 
-        let right_reserved = right_action.map_or(18.0, |a| a.4 + 22.0);
+        let right_reserved = if inline_approval_compact {
+            130.0
+        } else {
+            right_action.map_or(18.0, |a| a.4 + 22.0)
+        };
         let wave_reserved = if state.active_dictation.is_some() {
             68.0
         } else {
@@ -760,7 +777,47 @@ fn render_island_inner(
             }
         }
 
-        if let Some((hit, label, bg, fg, bw)) = right_action {
+        if inline_approval_compact {
+            let deny_btn = Rect {
+                x: ox + shell_w - 124.0,
+                y: oy + (shell_h - 26.0) * 0.5,
+                w: 54.0,
+                h: 26.0,
+            };
+            fill_rounded(
+                &mut pixmap,
+                deny_btn.scaled(scale),
+                13.0 * scale,
+                pill_bg(NotchHit::DenyApproval, false),
+            );
+            push_hit(&mut hits, NotchHit::DenyApproval, deny_btn);
+            push_text(
+                &mut texts,
+                deny_btn,
+                if zh { "拒绝" } else { "Deny" }.into(),
+                pal.fg,
+                11.5,
+                true,
+                true,
+            );
+            let ok_btn = Rect {
+                x: ox + shell_w - 64.0,
+                y: oy + (shell_h - 26.0) * 0.5,
+                w: 56.0,
+                h: 26.0,
+            };
+            fill_rounded(&mut pixmap, ok_btn.scaled(scale), 13.0 * scale, pal.warn);
+            push_hit(&mut hits, NotchHit::ApproveOnce, ok_btn);
+            push_text(
+                &mut texts,
+                ok_btn,
+                if zh { "允许" } else { "Allow" }.into(),
+                (20, 20, 24),
+                11.5,
+                true,
+                true,
+            );
+        } else if let Some((hit, label, bg, fg, bw)) = right_action {
             let btn = Rect {
                 x: ox + shell_w - bw - 8.0,
                 y: oy + (shell_h - 26.0) * 0.5,
@@ -812,7 +869,7 @@ fn render_island_inner(
         Rect {
             x: ox + 32.0,
             y: oy + 11.0,
-            w: 136.0,
+            w: 122.0,
             h: 18.0,
         },
         title_label,
@@ -822,15 +879,16 @@ fn render_island_inner(
         false,
     );
 
-    // 极简三段式模式胶囊（问 / 看 / 做）—— 禁用态也允许点击并明确反馈原因
+    // 四段式模式胶囊（智能 / 问 / 看 / 做）—— 禁用态也允许点击并明确反馈原因
     let seg_bg = Rect {
-        x: ox + 172.0,
+        x: ox + 158.0,
         y: oy + 8.0,
-        w: 152.0,
+        w: 170.0,
         h: 24.0,
     };
     fill_rounded(&mut pixmap, seg_bg.scaled(scale), 12.0 * scale, pal.surface);
-    let modes: [(AssistantMode, NotchHit, NotchHit, &str, &str); 3] = [
+    let modes: [(AssistantMode, NotchHit, NotchHit, &str, &str); 4] = [
+        (AssistantMode::Auto, NotchHit::ModeAuto, NotchHit::ModeAuto, "智能", "Auto"),
         (AssistantMode::Ask, NotchHit::ModeAsk, NotchHit::ModeAsk, "问", "Ask"),
         (AssistantMode::Look, NotchHit::ModeLook, NotchHit::ModeLookDisabled, "看", "Look"),
         (AssistantMode::Act, NotchHit::ModeAct, NotchHit::ModeActDisabled, "做", "Act"),
@@ -839,9 +897,9 @@ fn render_island_inner(
         let allowed = state.mode_allowed(*m);
         let active = state.selected_mode == *m;
         let pill = Rect {
-            x: seg_bg.x + 2.0 + idx as f32 * 50.0,
+            x: seg_bg.x + 2.0 + idx as f32 * 41.5,
             y: seg_bg.y + 2.0,
-            w: 48.0,
+            w: 40.5,
             h: 20.0,
         };
         let hit_kind = if allowed { *hit_ok } else { *hit_dis };
@@ -984,7 +1042,7 @@ fn render_island_inner(
     }
     cursor_y += 22.0;
 
-    // 原审批等待提示卡（绝不本地跳过审批，只跳转 LCode 原审批）
+    // 内联审批确认卡（支持单次允许/拒绝，同时保留跳转 LCode 详情）
     if let Some(approval) = &state.pending_approval {
         let card = Rect {
             x: ox + 14.0,
@@ -999,12 +1057,12 @@ fn render_island_inner(
             Rect {
                 x: card.x + 10.0,
                 y: card.y + 4.0,
-                w: card.w - 122.0,
+                w: card.w - 188.0,
                 h: 16.0,
             },
             format!(
                 "{} · {}",
-                if zh { "等待原审批" } else { "Approval" },
+                if zh { "确认操作" } else { "Approval" },
                 approval.scope_display_name
             ),
             (pal.warn.0, pal.warn.1, pal.warn.2),
@@ -1017,7 +1075,7 @@ fn render_island_inner(
             Rect {
                 x: card.x + 10.0,
                 y: card.y + 21.0,
-                w: card.w - 122.0,
+                w: card.w - 188.0,
                 h: 17.0,
             },
             approval.summary.clone(),
@@ -1026,18 +1084,62 @@ fn render_island_inner(
             false,
             false,
         );
-        let btn = Rect {
-            x: card.x + card.w - 108.0,
+        let detail_btn = Rect {
+            x: card.x + card.w - 178.0,
             y: card.y + 8.0,
-            w: 100.0,
+            w: 46.0,
             h: 26.0,
         };
-        fill_rounded(&mut pixmap, btn.scaled(scale), 13.0 * scale, pal.warn);
-        push_hit(&mut hits, NotchHit::OpenApproval, btn);
+        fill_rounded(
+            &mut pixmap,
+            detail_btn.scaled(scale),
+            13.0 * scale,
+            pill_bg(NotchHit::OpenApproval, false),
+        );
+        push_hit(&mut hits, NotchHit::OpenApproval, detail_btn);
         push_text(
             &mut texts,
-            btn,
-            if zh { "前往审批" } else { "Approve" }.into(),
+            detail_btn,
+            if zh { "详情" } else { "View" }.into(),
+            pal.subtle,
+            10.5,
+            false,
+            true,
+        );
+        let deny_btn = Rect {
+            x: card.x + card.w - 128.0,
+            y: card.y + 8.0,
+            w: 50.0,
+            h: 26.0,
+        };
+        fill_rounded(
+            &mut pixmap,
+            deny_btn.scaled(scale),
+            13.0 * scale,
+            pill_bg(NotchHit::DenyApproval, false),
+        );
+        push_hit(&mut hits, NotchHit::DenyApproval, deny_btn);
+        push_text(
+            &mut texts,
+            deny_btn,
+            if zh { "拒绝" } else { "Deny" }.into(),
+            pal.fg,
+            11.0,
+            true,
+            true,
+        );
+        let allow_btn = Rect {
+            x: card.x + card.w - 74.0,
+            y: card.y + 8.0,
+            w: 66.0,
+            h: 26.0,
+        };
+        fill_rounded(&mut pixmap, allow_btn.scaled(scale), 13.0 * scale, pal.warn);
+        push_hit(&mut hits, NotchHit::ApproveOnce, allow_btn);
+        push_text(
+            &mut texts,
+            allow_btn,
+            if zh { "允许一次" } else { "Allow" }.into(),
             (20, 20, 24),
             11.0,
             true,
@@ -1046,8 +1148,8 @@ fn render_island_inner(
         cursor_y += 48.0;
     }
 
-    // 目标确认条（仅在「看 / 做」显示，紧凑双行）
-    if state.selected_mode != AssistantMode::Ask {
+    // 目标确认条（严格模式或命中密码/手动预览时显示，顺滑模式零多余占高）
+    if needs_target_card(state) {
         let card = Rect {
             x: ox + 14.0,
             y: cursor_y,
@@ -1225,14 +1327,17 @@ fn render_island_inner(
     if !has_native_input || state.draft_text.is_empty() {
         let draft_display = if state.draft_text.is_empty() {
             match state.selected_mode {
+                AssistantMode::Auto => {
+                    if zh { "按 F8 直接说，或输入指令（如“打开计算器” / “这是什么”）…" } else { "Press F8 to speak, or type a command..." }
+                }
                 AssistantMode::Ask => {
                     if zh { "直接打字（支持中文输入法）或点麦克风说话…" } else { "Type or dictate a question..." }
                 }
                 AssistantMode::Look => {
-                    if zh { "确认目标后，说明想了解的内容…" } else { "Confirm target, then ask..." }
+                    if zh { "说明想看的内容（支持直接指着按钮提问）…" } else { "Describe what you want to inspect..." }
                 }
                 AssistantMode::Act => {
-                    if zh { "确认目标后，说出想让 LCode 帮你做的事…" } else { "Confirm target, then describe task..." }
+                    if zh { "说出想让 LCode 帮你做的事…" } else { "Describe what LCode should do..." }
                 }
             }
             .to_string()

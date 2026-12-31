@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type {
   DesktopAssistantBridgeErrorCode,
   DesktopAssistantModeCapabilities,
+  DesktopAssistantOverlayEventPayload,
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
 import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
@@ -55,6 +56,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
   const assistantHolderId = `assistant-${randomUUID()}`;
 
   let bindingGeneration = 0;
+  let overlaySeq = 0;
   let binding: ActiveBindingState | null = null;
   let transport: AssistantBridgeTransport | null = null;
   let expectedNonce: string | null = null;
@@ -62,20 +64,12 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
   let disposed = false;
   const readyListeners = new Set<() => void>();
 
-  const send = (message: HostToAssistantMessage) => {
-    transport?.send(message);
-  };
-  const sendError = (
-    code: DesktopAssistantBridgeErrorCode,
-    message: string,
-    requestId?: string,
-  ) => {
+  const send = (message: HostToAssistantMessage) => transport?.send(message);
+  const sendError = (code: DesktopAssistantBridgeErrorCode, message: string, requestId?: string) =>
     send({ type: "host.error", ...(requestId ? { requestId } : {}), code, message });
-  };
   const matchesActiveBinding = (bindingId: string, generation: number): boolean =>
     Boolean(
-      binding &&
-      binding.hostAlive &&
+      binding?.hostAlive &&
       binding.bindingId === bindingId &&
       binding.bindingGeneration === generation,
     );
@@ -199,10 +193,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     transport = spawned;
 
     await new Promise<void>((resolve, reject) => {
-      if (handshakeComplete) {
-        resolve();
-        return;
-      }
+      if (handshakeComplete) return resolve();
       const onReady = () => {
         clearTimeout(timer);
         resolve();
@@ -253,7 +244,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
       "type" | "bindingId" | "bindingGeneration"
     >,
   ): boolean {
-    if (!binding || !binding.hostAlive || !transport) return false;
+    if (!binding?.hostAlive || !transport) return false;
     binding.modeCapabilities = { ...summary.modeCapabilities };
     return transport.send({
       type: "host.configSummary",
@@ -267,7 +258,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     action: Extract<HostToAssistantMessage, { type: "host.shortcutAction" }>["action"],
     triggerMode?: Extract<HostToAssistantMessage, { type: "host.shortcutAction" }>["triggerMode"],
   ): boolean {
-    if (!binding || !binding.hostAlive || !transport) return false;
+    if (!binding?.hostAlive || !transport) return false;
     return transport.send({
       type: "host.shortcutAction",
       bindingId: binding.bindingId,
@@ -282,7 +273,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     y: number,
     reason: Extract<HostToAssistantMessage, { type: "host.boundsUpdated" }>["reason"],
   ): boolean {
-    if (!binding || !binding.hostAlive || !transport) return false;
+    if (!binding?.hostAlive || !transport) return false;
     return transport.send({
       type: "host.boundsUpdated",
       bindingId: binding.bindingId,
@@ -290,6 +281,18 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
       x: Math.round(x),
       y: Math.round(y),
       reason,
+    });
+  }
+
+  function sendOverlayEvent(event: DesktopAssistantOverlayEventPayload): boolean {
+    if (!binding?.hostAlive || !transport) return false;
+    overlaySeq += 1;
+    return transport.send({
+      type: "host.overlayEvent",
+      bindingId: binding.bindingId,
+      bindingGeneration: binding.bindingGeneration,
+      seq: overlaySeq,
+      event,
     });
   }
 
@@ -309,7 +312,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
       "type" | "bindingId" | "bindingGeneration"
     >,
   ): boolean {
-    if (!binding || !binding.hostAlive || !transport) return false;
+    if (!binding?.hostAlive || !transport) return false;
     return transport.send({
       type: "host.dictationEvent",
       bindingId: binding.bindingId,
@@ -324,6 +327,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     sendConfigSummary,
     sendShortcutAction,
     sendBoundsUpdated,
+    sendOverlayEvent,
     forwardDictationEvent,
     stopProcess,
     onOwnerWindowMinimized(_windowId: number): void {
@@ -380,10 +384,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     async dispose(): Promise<void> {
       if (disposed) return;
       disposed = true;
-      invalidateBinding("app_quit", false);
-      const active = transport;
-      transport = null;
-      if (active) await active.shutdown("app_quit");
+      await stopProcess("app_quit");
     },
   };
 }

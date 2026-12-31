@@ -14,9 +14,37 @@ pub const MAX_SUBMIT_TEXT_CHARS: usize = 32_768;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AssistantMode {
+    Auto,
     Ask,
     Look,
     Act,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ApprovalDecision {
+    AllowOnce,
+    Deny,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssistantPrefsSummary {
+    pub voice_auto_submit: bool,
+    pub smooth_action_mode: bool,
+    pub vad_silence_auto_stop: bool,
+    pub overlay_enabled: bool,
+}
+
+impl Default for AssistantPrefsSummary {
+    fn default() -> Self {
+        Self {
+            voice_auto_submit: false,
+            smooth_action_mode: false,
+            vad_silence_auto_stop: false,
+            overlay_enabled: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +103,7 @@ pub struct ModeCapabilities {
 impl ModeCapabilities {
     pub fn allows(&self, mode: AssistantMode) -> bool {
         match mode {
+            AssistantMode::Auto => self.ask,
             AssistantMode::Ask => self.ask,
             AssistantMode::Look => self.look,
             AssistantMode::Act => self.act,
@@ -260,6 +289,10 @@ pub struct PendingApprovalSummary {
     pub interaction_id: String,
     pub summary: String,
     pub scope_display_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_once_option_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deny_option_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,6 +320,7 @@ pub enum DictationEventKind {
 pub enum ControlKind {
     Stop,
     TakeOverComputerUse,
+    ResolveApproval,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -314,6 +348,78 @@ pub enum BoundsUpdateReason {
     DisplayRemoved,
     OutOfBounds,
     UserReset,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum OverlayBoxStyle {
+    #[default]
+    Focus,
+    Teach,
+    Warning,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", deny_unknown_fields)]
+pub enum OverlayEventPayload {
+    #[serde(rename = "cursorMove", rename_all = "camelCase")]
+    CursorMove {
+        x: i32,
+        y: i32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u32>,
+    },
+    #[serde(rename = "clickRipple", rename_all = "camelCase")]
+    ClickRipple {
+        x: i32,
+        y: i32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        button: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+    },
+    #[serde(rename = "dragPath", rename_all = "camelCase")]
+    DragPath {
+        from_x: i32,
+        from_y: i32,
+        to_x: i32,
+        to_y: i32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+    },
+    #[serde(rename = "highlightBox", rename_all = "camelCase")]
+    HighlightBox {
+        id: String,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default)]
+        style: OverlayBoxStyle,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ttl_ms: Option<u32>,
+    },
+    #[serde(rename = "arrowHint", rename_all = "camelCase")]
+    ArrowHint {
+        id: String,
+        from_x: i32,
+        from_y: i32,
+        to_x: i32,
+        to_y: i32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ttl_ms: Option<u32>,
+    },
+    #[serde(rename = "clear", rename_all = "camelCase")]
+    Clear {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -344,6 +450,10 @@ pub enum AssistantToHostMessage {
         mode: AssistantMode,
         #[serde(skip_serializing_if = "Option::is_none")]
         target_ref: Option<TargetRef>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        auto_resolve_target: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pointer_requested: Option<bool>,
     },
     #[serde(rename = "assistant.navigate", rename_all = "camelCase")]
     Navigate {
@@ -407,6 +517,16 @@ pub enum AssistantToHostMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         selected_window: Option<TargetWindowHandle>,
     },
+    #[serde(rename = "assistant.resolveApproval", rename_all = "camelCase")]
+    ResolveApproval {
+        request_id: String,
+        binding_id: String,
+        binding_generation: u64,
+        interaction_id: String,
+        decision: ApprovalDecision,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        option_id: Option<String>,
+    },
     #[serde(rename = "assistant.boundsCommitted", rename_all = "camelCase")]
     BoundsCommitted {
         binding_id: String,
@@ -463,6 +583,8 @@ pub enum HostToAssistantMessage {
         voice_summary: VoiceSummary,
         computer_use_summary: ComputerUseSummary,
         mode_capabilities: ModeCapabilities,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        assistant_prefs: Option<AssistantPrefsSummary>,
     },
     #[serde(rename = "host.progress", rename_all = "camelCase")]
     Progress {
@@ -557,6 +679,13 @@ pub enum HostToAssistantMessage {
         y: i32,
         reason: BoundsUpdateReason,
     },
+    #[serde(rename = "host.overlayEvent", rename_all = "camelCase")]
+    OverlayEvent {
+        binding_id: String,
+        binding_generation: u64,
+        seq: u64,
+        event: OverlayEventPayload,
+    },
     #[serde(rename = "host.shutdown", rename_all = "camelCase")]
     Shutdown { reason: ShutdownReason },
     #[serde(rename = "host.error", rename_all = "camelCase")]
@@ -588,6 +717,7 @@ pub fn is_priority_control(msg: &AssistantToHostMessage) -> bool {
         msg,
         AssistantToHostMessage::Stop { .. }
             | AssistantToHostMessage::TakeOverComputerUse { .. }
+            | AssistantToHostMessage::ResolveApproval { .. }
             | AssistantToHostMessage::DictationCancel { .. }
     )
 }
@@ -846,6 +976,25 @@ fn validate_assistant_message(msg: &AssistantToHostMessage) -> Result<(), ParseE
                 }
             }
         }
+        AssistantToHostMessage::ResolveApproval {
+            request_id,
+            binding_id,
+            interaction_id,
+            option_id,
+            ..
+        } => {
+            if !non_empty_bounded(request_id, 256)
+                || !non_empty_bounded(binding_id, 256)
+                || !non_empty_bounded(interaction_id, 256)
+            {
+                return invalid("Invalid resolveApproval header");
+            }
+            if let Some(opt) = option_id {
+                if !non_empty_bounded(opt, 256) {
+                    return invalid("Invalid resolveApproval optionId");
+                }
+            }
+        }
         AssistantToHostMessage::BoundsCommitted {
             binding_id,
             x,
@@ -1016,6 +1165,111 @@ fn validate_host_message(msg: &HostToAssistantMessage) -> Result<(), ParseError>
                 || !(-32_768..=32_768).contains(y)
             {
                 return invalid("Invalid boundsUpdated values");
+            }
+        }
+        HostToAssistantMessage::OverlayEvent {
+            binding_id,
+            seq,
+            event,
+            ..
+        } => {
+            if !non_empty_bounded(binding_id, 256) || *seq == 0 {
+                return invalid("Invalid overlayEvent header");
+            }
+            let coord_ok = |v: i32| (-32_768..=32_768).contains(&v);
+            match event {
+                OverlayEventPayload::CursorMove {
+                    x,
+                    y,
+                    label,
+                    duration_ms,
+                } => {
+                    if !coord_ok(*x)
+                        || !coord_ok(*y)
+                        || label.as_deref().is_some_and(|l| !non_empty_bounded(l, 128))
+                        || duration_ms.is_some_and(|d| !(16..=2_000).contains(&d))
+                    {
+                        return invalid("Invalid cursorMove overlay event");
+                    }
+                }
+                OverlayEventPayload::ClickRipple {
+                    x,
+                    y,
+                    button,
+                    label,
+                } => {
+                    if !coord_ok(*x)
+                        || !coord_ok(*y)
+                        || button
+                            .as_deref()
+                            .is_some_and(|b| !matches!(b, "left" | "right" | "middle"))
+                        || label.as_deref().is_some_and(|l| !non_empty_bounded(l, 128))
+                    {
+                        return invalid("Invalid clickRipple overlay event");
+                    }
+                }
+                OverlayEventPayload::DragPath {
+                    from_x,
+                    from_y,
+                    to_x,
+                    to_y,
+                    label,
+                } => {
+                    if !coord_ok(*from_x)
+                        || !coord_ok(*from_y)
+                        || !coord_ok(*to_x)
+                        || !coord_ok(*to_y)
+                        || label.as_deref().is_some_and(|l| !non_empty_bounded(l, 128))
+                    {
+                        return invalid("Invalid dragPath overlay event");
+                    }
+                }
+                OverlayEventPayload::HighlightBox {
+                    id,
+                    x,
+                    y,
+                    width,
+                    height,
+                    label,
+                    ttl_ms,
+                    ..
+                } => {
+                    if !non_empty_bounded(id, 256)
+                        || !coord_ok(*x)
+                        || !coord_ok(*y)
+                        || !(1..=16_384).contains(width)
+                        || !(1..=16_384).contains(height)
+                        || label.as_deref().is_some_and(|l| !non_empty_bounded(l, 128))
+                        || ttl_ms.is_some_and(|t| !(100..=30_000).contains(&t))
+                    {
+                        return invalid("Invalid highlightBox overlay event");
+                    }
+                }
+                OverlayEventPayload::ArrowHint {
+                    id,
+                    from_x,
+                    from_y,
+                    to_x,
+                    to_y,
+                    label,
+                    ttl_ms,
+                } => {
+                    if !non_empty_bounded(id, 256)
+                        || !coord_ok(*from_x)
+                        || !coord_ok(*from_y)
+                        || !coord_ok(*to_x)
+                        || !coord_ok(*to_y)
+                        || label.as_deref().is_some_and(|l| !non_empty_bounded(l, 128))
+                        || ttl_ms.is_some_and(|t| !(100..=30_000).contains(&t))
+                    {
+                        return invalid("Invalid arrowHint overlay event");
+                    }
+                }
+                OverlayEventPayload::Clear { id } => {
+                    if id.as_deref().is_some_and(|v| !non_empty_bounded(v, 256)) {
+                        return invalid("Invalid clear overlay id");
+                    }
+                }
             }
         }
         HostToAssistantMessage::Shutdown { .. } => {}

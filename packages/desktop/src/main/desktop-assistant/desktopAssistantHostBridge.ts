@@ -8,15 +8,17 @@ import {
   IVoiceInputService,
   type CuaAssistantCapabilities,
 } from "@lcode/services";
-import type { DesktopAssistantWindowBounds } from "@lcode/shared";
+import { resolveDesktopAssistantSettings, type DesktopAssistantWindowBounds } from "@lcode/shared";
 import type {
   DesktopAssistantNavDestination,
+  DesktopAssistantPrefsSummary,
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
 import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
 import {
   ensureBridgeAgentV4Handshake,
   mapVoiceDictationEvent,
+  resolveBridgeApprovalViaV4,
   summarizeVoiceAvailability,
   wrapMainElectronPort,
   type DesktopAssistantDictationForwardEvent,
@@ -163,6 +165,7 @@ export function createDesktopAssistantHostBridge(params: {
     alwaysOnTop: boolean;
     progressDetail: "compact" | "detailed";
     assistantEnabled: boolean;
+    assistantPrefs: DesktopAssistantPrefsSummary;
     bounds?: DesktopAssistantWindowBounds;
   }> {
     const [settings, voiceSnapshot, computerUseCapabilities] = await Promise.all([
@@ -185,29 +188,33 @@ export function createDesktopAssistantHostBridge(params: {
       channels: voiceSnapshot.channels,
       localModels: voiceSnapshot.localModels,
     });
-    const pref = settings.desktopAssistant;
+    const pref = resolveDesktopAssistantSettings(settings.desktopAssistant);
     lastLocale = settings.locale === "en-US" ? "en-US" : "zh-CN";
     return {
       locale: lastLocale,
       voiceSummary,
       computerUseCapabilities,
-      assistantPlacement: pref?.placement ?? "top",
-      alwaysOnTop: pref?.alwaysOnTop ?? true,
-      progressDetail: pref?.progressDetail ?? "compact",
-      assistantEnabled: pref?.enabled ?? true,
-      ...(pref?.bounds ? { bounds: pref.bounds } : {}),
+      assistantPlacement: pref.placement,
+      alwaysOnTop: pref.alwaysOnTop,
+      progressDetail: pref.progressDetail,
+      assistantEnabled: pref.enabled,
+      assistantPrefs: {
+        voiceAutoSubmit: pref.voiceAutoSubmit,
+        smoothActionMode: pref.smoothActionMode,
+        vadSilenceAutoStop: pref.vadSilenceAutoStop,
+        overlayEnabled: pref.overlayEnabled,
+      },
+      ...(pref.bounds ? { bounds: pref.bounds } : {}),
     };
   }
 
   async function persistAssistantBounds(bounds: DesktopAssistantWindowBounds): Promise<void> {
     const current = await settingService.get();
+    const pref = resolveDesktopAssistantSettings(current.desktopAssistant);
     await settingService.update({
       desktopAssistant: {
-        enabled: current.desktopAssistant?.enabled ?? true,
-        showSidebarEntry: current.desktopAssistant?.showSidebarEntry ?? true,
+        ...pref,
         placement: current.desktopAssistant?.placement ?? "floating",
-        alwaysOnTop: current.desktopAssistant?.alwaysOnTop ?? true,
-        progressDetail: current.desktopAssistant?.progressDetail ?? "compact",
         bounds,
       },
     });
@@ -257,6 +264,23 @@ export function createDesktopAssistantHostBridge(params: {
         text: input.text,
         mode: input.mode,
         targetRefId: input.targetRefId,
+        autoResolveTarget: input.autoResolveTarget,
+        pointerRequested: input.pointerRequested,
+        modeCapabilities: input.modeCapabilities,
+        sessionRunning: sessionProjection.isRunning(),
+      });
+    },
+    async resolveApproval(input) {
+      return resolveBridgeApprovalViaV4({
+        agentService,
+        clientId: assistantClientId,
+        ensureReady: ensureAgentV4Handshake,
+        workspacePath: input.workspacePath,
+        workspaceIdentity: input.workspaceIdentity,
+        sessionId: input.sessionId,
+        interactionId: input.interactionId,
+        decision: input.decision,
+        optionId: input.optionId,
       });
     },
     async navigate(input) {

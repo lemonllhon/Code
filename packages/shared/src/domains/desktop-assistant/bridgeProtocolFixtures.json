@@ -401,6 +401,84 @@
         "y": 12,
         "reason": "display_removed"
       }
+    },
+    {
+      "name": "assistant_submit_auto_smooth_pointer",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.submit",
+        "requestId": "req-auto-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "draftVersion": 3,
+        "text": "解释一下我鼠标指着的按钮",
+        "mode": "auto",
+        "autoResolveTarget": true,
+        "pointerRequested": true
+      }
+    },
+    {
+      "name": "assistant_resolve_approval_allow_once",
+      "direction": "assistantToHost",
+      "frame": {
+        "type": "assistant.resolveApproval",
+        "requestId": "req-appr-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "interactionId": "int-perm-1",
+        "decision": "allowOnce",
+        "optionId": "allow_once"
+      }
+    },
+    {
+      "name": "host_control_ack_resolve_approval",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.controlAck",
+        "requestId": "req-appr-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "controlKind": "resolveApproval",
+        "status": "accepted"
+      }
+    },
+    {
+      "name": "host_overlay_event_teach_box",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.overlayEvent",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "seq": 1,
+        "event": {
+          "kind": "highlightBox",
+          "id": "hint-save",
+          "x": 320,
+          "y": 180,
+          "width": 120,
+          "height": 36,
+          "label": "点击这里保存",
+          "style": "teach",
+          "ttlMs": 4500
+        }
+      }
+    },
+    {
+      "name": "host_overlay_event_click_ripple",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.overlayEvent",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "seq": 2,
+        "event": {
+          "kind": "clickRipple",
+          "x": 380,
+          "y": 198,
+          "button": "left",
+          "label": "点击保存"
+        }
+      }
     }
   ],
   "invalid": [
@@ -652,6 +730,39 @@
         "x": 100,
         "y": 100,
         "reason": "force_hijack"
+      }
+    },
+    {
+      "name": "resolve_approval_forbids_allow_always",
+      "direction": "assistantToHost",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "assistant.resolveApproval",
+        "requestId": "req-appr-bad-1",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "interactionId": "int-perm-1",
+        "decision": "allowAlways"
+      }
+    },
+    {
+      "name": "overlay_event_zero_width_box_rejected",
+      "direction": "hostToAssistant",
+      "expectedCode": "invalid_frame",
+      "frame": {
+        "type": "host.overlayEvent",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "seq": 3,
+        "event": {
+          "kind": "highlightBox",
+          "id": "bad-box",
+          "x": 100,
+          "y": 100,
+          "width": 0,
+          "height": 40,
+          "style": "focus"
+        }
       }
     }
   ]

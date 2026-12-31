@@ -274,6 +274,87 @@ impl Pcm16kPacketizer {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VadDecision {
+    Continue,
+    SpeechEnded,
+    InitialSilenceTimeout,
+}
+
+/// Pure-Rust adaptive noise-floor speech endpoint detector for 100ms 16kHz PCM frames.
+/// Detects speech onset and triggers automatic dictation finish after ~1.1s trailing silence.
+#[derive(Debug, Clone)]
+pub struct SpeechEndpointDetector {
+    ambient_floor: f32,
+    frames_seen: u32,
+    consecutive_speech: u32,
+    speech_detected: bool,
+    trailing_silence_frames: u32,
+}
+
+impl Default for SpeechEndpointDetector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SpeechEndpointDetector {
+    const SPEECH_ONSET_FRAMES: u32 = 2;
+    const TRAILING_SILENCE_STOP_FRAMES: u32 = 11; // ~1.1s at 100ms/frame
+    const INITIAL_SILENCE_TIMEOUT_FRAMES: u32 = 80; // 8.0s with no speech
+
+    pub fn new() -> Self {
+        Self {
+            ambient_floor: 0.035,
+            frames_seen: 0,
+            consecutive_speech: 0,
+            speech_detected: false,
+            trailing_silence_frames: 0,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn speech_detected(&self) -> bool {
+        self.speech_detected
+    }
+
+    pub fn observe(&mut self, rms_level: f32) -> VadDecision {
+        let level = if rms_level.is_finite() {
+            rms_level.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.frames_seen = self.frames_seen.saturating_add(1);
+        let threshold = (self.ambient_floor * 2.4).clamp(0.07, 0.32);
+
+        if level >= threshold {
+            self.consecutive_speech = self.consecutive_speech.saturating_add(1);
+            self.trailing_silence_frames = 0;
+            if self.consecutive_speech >= Self::SPEECH_ONSET_FRAMES {
+                self.speech_detected = true;
+            }
+            return VadDecision::Continue;
+        }
+
+        // Adapt noise floor slowly on quiet frames so room hum does not false-trigger.
+        self.ambient_floor = (self.ambient_floor * 0.9 + level * 0.1).clamp(0.015, 0.14);
+        self.consecutive_speech = 0;
+
+        if self.speech_detected {
+            self.trailing_silence_frames = self.trailing_silence_frames.saturating_add(1);
+            if self.trailing_silence_frames >= Self::TRAILING_SILENCE_STOP_FRAMES {
+                return VadDecision::SpeechEnded;
+            }
+        } else if self.frames_seen >= Self::INITIAL_SILENCE_TIMEOUT_FRAMES {
+            return VadDecision::InitialSilenceTimeout;
+        }
+        VadDecision::Continue
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum CaptureEvent {
     Packet(EncodedAudioPacket),

@@ -26,6 +26,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createActionVerification } from "./action-verification.mjs";
+import { attachFastBatchHelpers } from "./fast-batch.mjs";
 import {
   createGuardedInput,
   rememberObservation,
@@ -1252,6 +1253,7 @@ export async function setupComputerUseRuntime({ globals }) {
       },
     });
   }
+  attachFastBatchHelpers(computer, COMPUTER_METHOD_NAMES, excluded, call, unwrapEnvelope, brokerErrorCodeOf, ComputerUseError);
 
   const cua = {
     async describePointer(ref) {

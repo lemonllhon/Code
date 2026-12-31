@@ -65,7 +65,11 @@ export interface ShortcutCommandEntry {
 export const SHORTCUT_COMMANDS: readonly ShortcutCommandEntry[] = [
   { id: "openQuickConversation", channel: "system", defaultBindings: ["CmdOrCtrl+Alt+p"] },
   { id: "summonDesktopAssistant", channel: "system", defaultBindings: ["CmdOrCtrl+Alt+d"] },
-  { id: "desktopAssistantVoiceInput", channel: "system", defaultBindings: ["CmdOrCtrl+Alt+v"] },
+  {
+    id: "desktopAssistantVoiceInput",
+    channel: "system",
+    defaultBindings: ["F8", "CmdOrCtrl+Alt+v"],
+  },
   { id: "desktopAssistantTakeOver", channel: "system", defaultBindings: ["CmdOrCtrl+Alt+x"] },
   {
     id: "openCommandCenter",

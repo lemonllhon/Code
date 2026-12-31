@@ -147,6 +147,9 @@ export function createAppDesktopAssistantController(deps: {
         indicator.handleState(source, event);
         controller.onCuaOperationStateChanged(event);
       },
+      onCuaOverlayEvent: (event: import("@lcode/shared").HostCuaOverlayEventResponse) => {
+        controller.onCuaOverlayEvent(event);
+      },
       onCuaOperationStateSourceExited: (source: Electron.UtilityProcess) => {
         indicator.clearSource(source);
         controller.onOwnerHostExited(winId);

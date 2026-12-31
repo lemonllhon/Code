@@ -8,7 +8,9 @@ import {
   type DesktopAssistantRuntimeSnapshot,
   type DesktopAssistantWindowContext,
   type HostCuaOperationStateResponse,
+  type HostCuaOverlayEventResponse,
 } from "@lcode/shared";
+import type { DesktopAssistantOverlayEventPayload } from "@lcode/shared/desktop-assistant";
 import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
 import { probeDesktopAssistantComponent } from "./desktopAssistantComponentProbe.js";
 import { createDesktopAssistantCoordinator } from "./desktopAssistantCoordinator.js";
@@ -108,13 +110,10 @@ export function createDesktopAssistantMainController(
 
   const isAssistantBusy = (): boolean =>
     Boolean(activeCuaTurnId || captureLease.current()?.holderKind === "assistant");
-  const emitState = (): void => {
+  const emitState = () =>
     options.broadcastState(PlatformChannels.DesktopAssistantState, buildSnapshot());
-  };
   const flushDeferredIfIdle = () =>
-    p3.flushDeferredUpgradeIfIdle(isAssistantBusy, async () => {
-      await checkComponent();
-    });
+    p3.flushDeferredUpgradeIfIdle(isAssistantBusy, async () => void (await checkComponent()));
 
   const windowLeases = createWindowAudioLeaseTracker(captureLease, emitState);
 
@@ -162,11 +161,9 @@ export function createDesktopAssistantMainController(
     ) {
       return { bridge: activeBridge, coordinator: activeCoordinator };
     }
-    if (activeCoordinator) {
-      await activeCoordinator.dispose();
-      activeCoordinator = null;
-      activeBinaryPath = null;
-    }
+    await activeCoordinator?.dispose();
+    activeCoordinator = null;
+    activeBinaryPath = null;
     disposeBridge();
     const bridge = buildBridge({
       attachment: options.attachLocalDesktopHost(windowId),
@@ -222,11 +219,11 @@ export function createDesktopAssistantMainController(
     return { bridge, coordinator: activeCoordinator };
   }
 
-  async function openForWindow(
+  const openForWindow = (
     windowId: number,
     request: DesktopAssistantOpenRequest = {},
-  ): Promise<DesktopAssistantOpenResult> {
-    return executeDesktopAssistantOpenFlow({
+  ): Promise<DesktopAssistantOpenResult> =>
+    executeDesktopAssistantOpenFlow({
       windowId,
       request,
       platform,
@@ -251,7 +248,6 @@ export function createDesktopAssistantMainController(
       emitState,
       buildSnapshot,
     });
-  }
 
   async function closeAssistant(): Promise<void> {
     await stopActiveAssistantWithTakeover({
@@ -282,10 +278,10 @@ export function createDesktopAssistantMainController(
     return buildSnapshot();
   }
 
-  async function manageComponent(
+  const manageComponent = (
     request: DesktopAssistantComponentManageRequest,
-  ): Promise<DesktopAssistantComponentManageResult> {
-    return p3.manageComponent(request, {
+  ): Promise<DesktopAssistantComponentManageResult> =>
+    p3.manageComponent(request, {
       isBusy: isAssistantBusy,
       fallbackRepairSourcePath: cachedProbe.binaryPath,
       recheck: async () => void (await checkComponent()),
@@ -293,7 +289,6 @@ export function createDesktopAssistantMainController(
       recordDiagnostic: (entry) => diagnostics.record(entry),
       emitState,
     });
-  }
 
   function onCuaOperationStateChanged(event: HostCuaOperationStateResponse): void {
     const next = applyCuaOperationStateUpdate({
@@ -304,9 +299,20 @@ export function createDesktopAssistantMainController(
     if (!next.changed) return;
     activeCuaTurnId = next.activeCuaTurnId;
     if (next.clearTakeover) activeTakeoverState = null;
-    if (!activeCuaTurnId) void flushDeferredIfIdle();
+    if (!activeCuaTurnId) {
+      activeCoordinator?.sendOverlayEvent({ kind: "clear" });
+      void flushDeferredIfIdle();
+    }
     emitState();
   }
+
+  const emitOverlayEvent = (event: DesktopAssistantOverlayEventPayload): boolean =>
+    activeCoordinator?.sendOverlayEvent(event) ?? false;
+  const onCuaOverlayEvent = (event: HostCuaOverlayEventResponse): void => {
+    if (activeCoordinator?.getActiveBinding()?.sessionId === event.sessionId) {
+      activeCoordinator.sendOverlayEvent(event.event);
+    }
+  };
 
   function releaseOwner(windowId: number, hostExited: boolean): void {
     windowLeases.releaseAllForWindow(windowId);
@@ -351,8 +357,8 @@ export function createDesktopAssistantMainController(
       shortcutsStatus = next;
       emitState();
     },
-    async triggerGlobalAction(action: "summon" | "toggleDictation" | "takeover"): Promise<boolean> {
-      return dispatchGlobalAssistantShortcutAction({
+    triggerGlobalAction: (action: "summon" | "toggleDictation" | "takeover"): Promise<boolean> =>
+      dispatchGlobalAssistantShortcutAction({
         action,
         coordinator: activeCoordinator,
         bridge: activeBridge,
@@ -361,9 +367,10 @@ export function createDesktopAssistantMainController(
         lastLocalWindowId,
         getWindowContext: (windowId) => windowContexts.get(windowId),
         openForWindow: (windowId) => openForWindow(windowId),
-      });
-    },
+      }),
     onCuaOperationStateChanged,
+    onCuaOverlayEvent,
+    emitOverlayEvent,
     acquireMainWindowAudioLease: windowLeases.acquire,
     releaseMainWindowAudioLease: windowLeases.release,
     releaseAllAudioLeasesForWindow: windowLeases.releaseAllForWindow,
@@ -378,7 +385,7 @@ export function createDesktopAssistantMainController(
       const coord = activeCoordinator;
       activeCoordinator = null;
       activeBinaryPath = null;
-      if (coord) await coord.dispose();
+      await coord?.dispose();
       disposeBridge();
       activeOwnerWindowId = null;
       status = "stopped";

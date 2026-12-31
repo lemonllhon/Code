@@ -37,6 +37,7 @@ export async function pushAssistantConfigSummary(params: {
       permissionsReady: cua?.permissionsReady ?? false,
     },
     modeCapabilities,
+    ...(summary.assistantPrefs ? { assistantPrefs: summary.assistantPrefs } : {}),
   });
 }
 

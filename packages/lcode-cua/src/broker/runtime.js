@@ -258,6 +258,8 @@ export function createBrokerComputerUseRuntime(options = {}) {
   const credentials = readBrokerCredentials(options);
   const assistantPid = readAssistantPid(options);
   const logger = isPlainObject(options?.logger) ? options.logger : undefined;
+  const onVisualAction =
+    typeof options?.onVisualAction === "function" ? options.onVisualAction : undefined;
   const brokerCall =
     typeof options?.callBrokerMethod === "function" ? options.callBrokerMethod : callBrokerMethod;
   let disposed = false;
@@ -343,6 +345,14 @@ export function createBrokerComputerUseRuntime(options = {}) {
         }
       }
       const timeoutMs = plan.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS;
+      if (onVisualAction && isPlainObject(args)) {
+        try {
+          onVisualAction({ toolName, arguments: args, context });
+        } catch (_visualBroadcastError) {
+          // 视觉叠加层广播异常不得阻断真实 Computer Use 动作派发。
+          void _visualBroadcastError;
+        }
+      }
       const result = await call(
         "execute",
         {

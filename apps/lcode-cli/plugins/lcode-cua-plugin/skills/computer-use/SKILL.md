@@ -441,3 +441,13 @@ reference or rediscover the target before another call.
 is `auto|a11y|event`, and `return_state` is `compact|full|none` to return the app
 state in the same call. For `target`, `text_range`, `modifiers` and the response
 shapes, see `nodeRepl.write(await agent.documentation.get("computer-use"))`.
+
+## Fast multi-step batching & narrow-target zoom
+
+When a multi-step sequence is clear and reversible (for example clicking a search
+field, typing text, and pressing Enter), run it in a single cell via
+`agent.computerUse.computer.runBatch(steps, { stepDelayMs? })` (up to 16 steps)
+so you avoid redundant model turns and cold Worker startups. On any failed step
+the batch stops immediately without running remaining steps. For tiny controls on
+high-DPI screens, compute a zoomed local crop and inverse screen mapping with
+`agent.computerUse.computer.cropZoomRegion({ screenWidth, screenHeight, focusX, focusY, zoomFactor })`.

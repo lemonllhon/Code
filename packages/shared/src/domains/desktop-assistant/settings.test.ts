@@ -16,6 +16,10 @@ test("AppSettings provides deterministic Desktop Assistant defaults and rejects 
   assert.equal(defaults.desktopAssistant?.placement, "top");
   assert.equal(defaults.desktopAssistant?.alwaysOnTop, true);
   assert.equal(defaults.desktopAssistant?.progressDetail, "compact");
+  assert.equal(defaults.desktopAssistant?.voiceAutoSubmit, true);
+  assert.equal(defaults.desktopAssistant?.smoothActionMode, true);
+  assert.equal(defaults.desktopAssistant?.vadSilenceAutoStop, true);
+  assert.equal(defaults.desktopAssistant?.overlayEnabled, true);
 
   const updated = appSettingsPatchSchema.parse({
     desktopAssistant: {
@@ -24,6 +28,10 @@ test("AppSettings provides deterministic Desktop Assistant defaults and rejects 
       placement: "floating",
       alwaysOnTop: false,
       progressDetail: "detailed",
+      voiceAutoSubmit: false,
+      smoothActionMode: false,
+      vadSilenceAutoStop: false,
+      overlayEnabled: false,
     },
   });
   assert.deepEqual(resolveDesktopAssistantSettings(updated.desktopAssistant), {
@@ -32,6 +40,10 @@ test("AppSettings provides deterministic Desktop Assistant defaults and rejects 
     placement: "floating",
     alwaysOnTop: false,
     progressDetail: "detailed",
+    voiceAutoSubmit: false,
+    smoothActionMode: false,
+    vadSilenceAutoStop: false,
+    overlayEnabled: false,
   });
 
   assert.equal(

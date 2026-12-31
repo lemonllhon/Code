@@ -22,6 +22,7 @@ export function isPriorityAssistantControlMessage(message: AssistantToHostMessag
   return (
     message.type === "assistant.stop" ||
     message.type === "assistant.takeOverComputerUse" ||
+    message.type === "assistant.resolveApproval" ||
     message.type === "assistant.dictationCancel"
   );
 }

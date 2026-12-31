@@ -8,6 +8,7 @@ import { z } from "zod";
 import {
   hostCuaDesktopRequestSchema,
   hostCuaDesktopResultSchema,
+  hostCuaOverlayEventResponseSchema,
   hostCuaPipFocusChangedMessageSchema,
 } from "./cuaDesktop.js";
 export * from "./cuaDesktop.js";
@@ -938,6 +939,7 @@ export const hostResponseMessageSchema = z.discriminatedUnion("type", [
   hostAgentRunningTaskCountChangedResponseSchema,
   hostWorkspaceRunningTaskCountChangedResponseSchema,
   hostCuaOperationStateResponseSchema,
+  hostCuaOverlayEventResponseSchema,
   hostCuaDesktopRequestSchema,
   hostBroadcastEnvelopeSchema,
   hostBroadcastClaimRequestResponseSchema,

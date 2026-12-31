@@ -119,7 +119,7 @@ test("P2 Chromium E2E: Desktop shows system assistant shortcuts (Web hides them)
   assert.deepEqual(outcome.desktopIds, [
     "openQuickConversation:CmdOrCtrl+Alt+p",
     "summonDesktopAssistant:CmdOrCtrl+Alt+d",
-    "desktopAssistantVoiceInput:CmdOrCtrl+Alt+v",
+    "desktopAssistantVoiceInput:F8",
     "desktopAssistantTakeOver:CmdOrCtrl+Alt+x",
   ]);
   assert.equal(outcome.webVisibleCount, 0);

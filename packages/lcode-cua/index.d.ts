@@ -46,8 +46,28 @@ export interface ComputerUseRuntimeOptions {
   refreshMarkerPath?: string;
   env?: Record<string, string | undefined>;
   logger?: ComputerUseRuntimeLogger;
+  onVisualAction?: (event: {
+    toolName: string;
+    arguments: Record<string, unknown>;
+    context: ComputerUseRuntimeContext;
+  }) => void;
 }
 
 export declare function createComputerUseRuntime(
   options?: ComputerUseRuntimeOptions,
 ): ComputerUseRuntime;
+
+export {
+  executeActionBatch,
+  type ActionBatchResult,
+  type ActionBatchStep,
+} from "./src/broker/action-batch.js";
+export {
+  computeZoomCropRegion,
+  mapCropCoordToScreen,
+  type ZoomCropRegion,
+} from "./src/broker/crop-zoom.js";
+export {
+  probeNativeCuaHelperV2,
+  type NativeCuaHelperV2ProbeResult,
+} from "./src/broker/native-helper-v2.js";

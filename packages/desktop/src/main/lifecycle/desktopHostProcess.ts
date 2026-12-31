@@ -8,6 +8,7 @@ import {
   type HostAgentProcessReadyResponse,
   type HostAgentProcessSpawnedResponse,
   type HostCuaOperationStateResponse,
+  type HostCuaOverlayEventResponse,
   type HostMcpTelemetryResponse,
   type HostSessionCreateTelemetryResponse,
   type TaskRealtimeHostDeliveryKind,
@@ -176,6 +177,7 @@ export function spawnHostProcess(
       source: ElectronUtilityProcess,
       event: HostCuaOperationStateResponse,
     ) => void;
+    onCuaOverlayEvent?: (event: HostCuaOverlayEventResponse) => void;
     onCuaOperationStateSourceExited?: (source: ElectronUtilityProcess) => void;
     /** host → main：定时任务派发结果，转交给 cron scheduler 结算调度状态机。 */
     onCronRunResult?: (result: {
@@ -380,6 +382,11 @@ export function spawnHostProcess(
     if (result.data.type === HostResponseTypes.CuaOperationState) {
       // Main 只投影 Host 已经判定的 turn 状态，不在这里重复解析 session/tool 业务事件。
       dependencies.onCuaOperationStateChanged?.(child, result.data);
+      return;
+    }
+
+    if (result.data.type === HostResponseTypes.CuaOverlayEvent) {
+      dependencies.onCuaOverlayEvent?.(result.data);
       return;
     }
 

@@ -138,6 +138,9 @@ export function useDesktopAssistant(platform: IPlatformService) {
         await update({ desktopAssistant: next });
         if (patch.enabled === false) {
           await platform.closeDesktopAssistant?.();
+        } else {
+          // 偏好变更后触发一次配置摘要同步，让已运行的小窗实时获取最新 V2 行为开关。
+          void platform.syncDesktopAssistantContext?.({});
         }
       } finally {
         setSavingPreferences(false);

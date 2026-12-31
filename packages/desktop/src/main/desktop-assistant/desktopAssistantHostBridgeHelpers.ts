@@ -1,12 +1,15 @@
+import { randomUUID } from "node:crypto";
 import type { MessagePortMain } from "electron";
 import type { MessagePortLike, MessagePortPayload } from "@lcode/rpc";
 import type {
   CuaAssistantCapabilities,
+  ILCodeAgentService,
   VoiceChannelConfig,
   VoiceLocalModelEntry,
 } from "@lcode/services";
 import { isRemoteWorkspaceIdentity } from "@lcode/shared";
 import type {
+  AssistantApprovalDecision,
   DesktopAssistantModeCapabilities,
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
@@ -183,6 +186,45 @@ export async function ensureBridgeAgentV4Handshake(params: {
     appVersion: "lcode-dive-host-bridge",
     capabilities: { workspaceHookReviewUi: true },
   });
+}
+
+export async function resolveBridgeApprovalViaV4(params: {
+  agentService: ILCodeAgentService;
+  clientId: string;
+  ensureReady: () => Promise<void>;
+  workspacePath: string;
+  workspaceIdentity?: string;
+  sessionId: string;
+  interactionId: string;
+  decision: AssistantApprovalDecision;
+  optionId?: string;
+}): Promise<{ status: "accepted" | "duplicate" | "rejected" | "stale"; reasonCode?: string }> {
+  await params.ensureReady();
+  const ack = await params.agentService.sendConversationCommandV4({
+    workspacePath: params.workspacePath,
+    ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
+    clientMode: "desktop-continuous",
+    envelope: {
+      commandId: randomUUID(),
+      clientId: params.clientId,
+      sessionId: params.sessionId,
+      type: "resolveInteraction",
+      payload: {
+        interactionId: params.interactionId,
+        answer: {
+          ...(params.optionId ? { optionId: params.optionId } : {}),
+          action: params.decision === "allowOnce" ? "accept" : "decline",
+        },
+      },
+      issuedAt: Date.now(),
+    },
+  });
+  if (ack.status === "accepted") return { status: "accepted" };
+  if (ack.status === "duplicate") return { status: "duplicate" };
+  if (ack.reasonCode === "proto.alreadyResolved") {
+    return { status: "stale", reasonCode: ack.reasonCode };
+  }
+  return { status: "rejected", reasonCode: ack.reasonCode };
 }
 
 export function mapVoiceDictationEvent(

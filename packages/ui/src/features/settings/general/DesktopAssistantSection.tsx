@@ -226,6 +226,78 @@ export function DesktopAssistantSection({
           }
         />
         <SettingsRow
+          label={intl.formatMessage({ id: "settings.desktopAssistant.voiceAutoSubmit.title" })}
+          description={intl.formatMessage({
+            id: "settings.desktopAssistant.voiceAutoSubmit.description",
+          })}
+          control={
+            <Switch
+              checked={assistant.preferences.voiceAutoSubmit}
+              disabled={assistant.savingPreferences}
+              aria-label={intl.formatMessage({
+                id: "settings.desktopAssistant.voiceAutoSubmit.title",
+              })}
+              onCheckedChange={(checked) =>
+                void assistant.updatePreferences({ voiceAutoSubmit: checked })
+              }
+            />
+          }
+        />
+        <SettingsRow
+          label={intl.formatMessage({ id: "settings.desktopAssistant.smoothActionMode.title" })}
+          description={intl.formatMessage({
+            id: "settings.desktopAssistant.smoothActionMode.description",
+          })}
+          control={
+            <Switch
+              checked={assistant.preferences.smoothActionMode}
+              disabled={assistant.savingPreferences}
+              aria-label={intl.formatMessage({
+                id: "settings.desktopAssistant.smoothActionMode.title",
+              })}
+              onCheckedChange={(checked) =>
+                void assistant.updatePreferences({ smoothActionMode: checked })
+              }
+            />
+          }
+        />
+        <SettingsRow
+          label={intl.formatMessage({ id: "settings.desktopAssistant.vadSilenceAutoStop.title" })}
+          description={intl.formatMessage({
+            id: "settings.desktopAssistant.vadSilenceAutoStop.description",
+          })}
+          control={
+            <Switch
+              checked={assistant.preferences.vadSilenceAutoStop}
+              disabled={assistant.savingPreferences}
+              aria-label={intl.formatMessage({
+                id: "settings.desktopAssistant.vadSilenceAutoStop.title",
+              })}
+              onCheckedChange={(checked) =>
+                void assistant.updatePreferences({ vadSilenceAutoStop: checked })
+              }
+            />
+          }
+        />
+        <SettingsRow
+          label={intl.formatMessage({ id: "settings.desktopAssistant.overlayEnabled.title" })}
+          description={intl.formatMessage({
+            id: "settings.desktopAssistant.overlayEnabled.description",
+          })}
+          control={
+            <Switch
+              checked={assistant.preferences.overlayEnabled}
+              disabled={assistant.savingPreferences}
+              aria-label={intl.formatMessage({
+                id: "settings.desktopAssistant.overlayEnabled.title",
+              })}
+              onCheckedChange={(checked) =>
+                void assistant.updatePreferences({ overlayEnabled: checked })
+              }
+            />
+          }
+        />
+        <SettingsRow
           label={intl.formatMessage({ id: "settings.desktopAssistant.instance.title" })}
           description={instanceLabel}
           controlLayout="wide"

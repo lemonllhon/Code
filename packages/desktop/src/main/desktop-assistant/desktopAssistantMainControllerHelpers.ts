@@ -51,6 +51,12 @@ export interface DesktopAssistantHostBridgeLike {
     alwaysOnTop: boolean;
     progressDetail: "compact" | "detailed";
     assistantEnabled: boolean;
+    assistantPrefs?: {
+      voiceAutoSubmit: boolean;
+      smoothActionMode: boolean;
+      vadSilenceAutoStop: boolean;
+      overlayEnabled: boolean;
+    };
     bounds?: DesktopAssistantWindowBounds;
   }>;
   persistAssistantBounds?(bounds: DesktopAssistantWindowBounds): Promise<void>;

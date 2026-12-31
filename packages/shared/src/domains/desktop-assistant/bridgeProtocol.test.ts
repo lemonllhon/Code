@@ -97,7 +97,7 @@ test("bridge protocol enforces control 64KiB and audio 3200B PCM / 8KiB wire lim
   if (!badAudio.ok) assert.equal(badAudio.code, "audio_limit_exceeded");
 });
 
-test("priority classification elevates stop, takeover and dictationCancel over audio/submit", () => {
+test("priority classification elevates stop, takeover, resolveApproval and dictationCancel over audio/submit", () => {
   for (const item of fixtures.valid.filter((f) => f.direction === "assistantToHost")) {
     const parsed = parseAssistantBridgeLine(JSON.stringify(item.frame), "assistantToHost");
     assert.equal(parsed.ok, true);
@@ -105,6 +105,7 @@ test("priority classification elevates stop, takeover and dictationCancel over a
     const expected =
       parsed.message.type === "assistant.stop" ||
       parsed.message.type === "assistant.takeOverComputerUse" ||
+      parsed.message.type === "assistant.resolveApproval" ||
       parsed.message.type === "assistant.dictationCancel";
     assert.equal(isPriorityAssistantControlMessage(parsed.message), expected, item.name);
   }

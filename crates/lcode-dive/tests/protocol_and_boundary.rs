@@ -5,20 +5,23 @@ use std::process::{Command, Stdio};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use lcode_dive::audio::{SpeechEndpointDetector, VadDecision};
 use lcode_dive::notch_ui::{
     render_island, render_notch, target_logical_size, IslandMode, IslandMotion, NotchDetail,
     NotchHit,
 };
+use lcode_dive::overlay::OverlayState;
 use lcode_dive::protocol::{
-    parse_assistant_to_host_line, parse_host_to_assistant_line, AssistantCapability, AssistantMode,
-    AssistantToHostMessage, BindingStateKind, BindingSummary, BoundsUpdateReason, BridgeErrorCode,
-    CuaTurnSummary, DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind,
-    ModeCapabilities, PendingApprovalSummary, ProgressPhase, SelectedTarget, ShortcutActionKind,
-    ShutdownReason, SubmitAckStatus, TakeoverPhase, TakeoverProjection, TargetCandidate,
-    TargetPreviewMode, TargetPreviewStatus, TargetScope, ThemeKind, VoiceSummary, BRIDGE_PROTOCOL,
-    BRIDGE_VERSION, MAX_AUDIO_PCM_BYTES, MAX_CONTROL_FRAME_BYTES,
+    parse_assistant_to_host_line, parse_host_to_assistant_line, ApprovalDecision,
+    AssistantCapability, AssistantMode, AssistantPrefsSummary, AssistantToHostMessage,
+    BindingStateKind, BindingSummary, BoundsUpdateReason, BridgeErrorCode, CuaTurnSummary,
+    DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind, ModeCapabilities,
+    OverlayBoxStyle, OverlayEventPayload, PendingApprovalSummary, ProgressPhase, SelectedTarget,
+    ShortcutActionKind, ShutdownReason, SubmitAckStatus, TakeoverPhase, TakeoverProjection,
+    TargetCandidate, TargetPreviewMode, TargetPreviewStatus, TargetScope, ThemeKind, VoiceSummary,
+    BRIDGE_PROTOCOL, BRIDGE_VERSION, MAX_AUDIO_PCM_BYTES, MAX_CONTROL_FRAME_BYTES,
 };
-use lcode_dive::state::MinimalShellState;
+use lcode_dive::state::{classify_local_voice_reflex, LocalVoiceReflex, MinimalShellState};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -522,6 +525,7 @@ fn notch_ui_exposes_voice_settings_when_unconfigured_and_collapsed_cua_takeover(
                 look: false,
                 act: false,
             },
+            assistant_prefs: None,
         })
         .unwrap();
 
@@ -557,6 +561,7 @@ fn notch_ui_exposes_voice_settings_when_unconfigured_and_collapsed_cua_takeover(
                 look: false,
                 act: false,
             },
+            assistant_prefs: None,
         })
         .unwrap();
     let frame_ready = render_notch(&state, true, NotchDetail::Compact, &[0.0; 12]);
@@ -716,6 +721,8 @@ fn p2_controlled_actions_require_target_confirmation_refuse_password_and_jump_to
                 interaction_id: "int-5".into(),
                 summary: "Type into Remark field".into(),
                 scope_display_name: "ComputerUse".into(),
+                allow_once_option_id: Some("allow_once".into()),
+                deny_option_id: Some("deny".into()),
             }),
         })
         .unwrap();
@@ -916,4 +923,214 @@ fn dynamic_island_three_states_preserve_draft_on_reject_and_explain_disabled_mod
         .unwrap();
     assert_eq!(state.draft_text, "");
     assert!(state.should_collapse_after_submit);
+}
+
+#[test]
+fn v2_phase1_vad_voice_reflex_auto_mode_and_inline_approval_capsule() {
+    // 1. Local VAD detects speech onset and ends recording after ~1.1s trailing silence.
+    let mut vad = SpeechEndpointDetector::new();
+    for _ in 0..3 {
+        assert_eq!(vad.observe(0.01), VadDecision::Continue);
+    }
+    assert!(!vad.speech_detected());
+    assert_eq!(vad.observe(0.45), VadDecision::Continue);
+    assert_eq!(vad.observe(0.48), VadDecision::Continue);
+    assert!(vad.speech_detected());
+    let mut ended = false;
+    for _ in 0..12 {
+        if vad.observe(0.01) == VadDecision::SpeechEnded {
+            ended = true;
+            break;
+        }
+    }
+    assert!(ended, "VAD must stop after trailing silence once speech occurred");
+
+    // 2. Local voice reflexes intercept stop/cancel and approval confirm/deny cleanly.
+    assert_eq!(
+        classify_local_voice_reflex("停止！", true, false),
+        Some(LocalVoiceReflex::StopOrTakeover)
+    );
+    assert_eq!(
+        classify_local_voice_reflex("确认", false, true),
+        Some(LocalVoiceReflex::ResolveApproval(ApprovalDecision::AllowOnce))
+    );
+    assert_eq!(
+        classify_local_voice_reflex("不要", false, true),
+        Some(LocalVoiceReflex::ResolveApproval(ApprovalDecision::Deny))
+    );
+
+    // 3. Smooth Auto mode + auto-submit + inline approval capsule in Compact mode.
+    let mut state = MinimalShellState::new();
+    state
+        .handle_host_message(HostToAssistantMessage::HelloAck {
+            protocol: BRIDGE_PROTOCOL.into(),
+            protocol_version: BRIDGE_VERSION,
+            accepted: true,
+            error_code: None,
+            capabilities: vec![AssistantCapability::Draft, AssistantCapability::Progress],
+            binding: Some(BindingSummary {
+                binding_id: "bind-v2".into(),
+                binding_generation: 1,
+                mode_capabilities: ModeCapabilities {
+                    ask: true,
+                    look: true,
+                    act: true,
+                },
+            }),
+        })
+        .unwrap();
+    state
+        .handle_host_message(HostToAssistantMessage::ConfigSummary {
+            binding_id: "bind-v2".into(),
+            binding_generation: 1,
+            config_revision: 1,
+            theme: ThemeKind::Dark,
+            locale: LocaleKind::ZhCn,
+            model_display_name: Some("test-model".into()),
+            voice_summary: VoiceSummary {
+                enabled: true,
+                available: true,
+                primary_channel_label: Some("X-ASR".into()),
+                fallback_count: 0,
+            },
+            computer_use_summary: lcode_dive::protocol::ComputerUseSummary {
+                enabled: true,
+                helper_compatible: true,
+                permissions_ready: true,
+            },
+            mode_capabilities: ModeCapabilities {
+                ask: true,
+                look: true,
+                act: true,
+            },
+            assistant_prefs: Some(AssistantPrefsSummary {
+                voice_auto_submit: true,
+                smooth_action_mode: true,
+                vad_silence_auto_stop: true,
+                overlay_enabled: true,
+            }),
+        })
+        .unwrap();
+    assert_eq!(state.selected_mode, AssistantMode::Auto);
+
+    // Finalized dictation sets pending_auto_submit and submits with autoResolveTarget + pointerRequested.
+    state
+        .handle_host_message(HostToAssistantMessage::DictationEvent {
+            binding_id: "bind-v2".into(),
+            binding_generation: 1,
+            attempt_id: "att-1".into(),
+            channel_generation: 1,
+            event_seq: 1,
+            kind: DictationEventKind::Final,
+            text: Some("这是什么按钮".into()),
+            channel_label: None,
+            reason_code: None,
+        })
+        .unwrap();
+    assert!(state.pending_auto_submit);
+    state.queue_submit("req-auto-v2").unwrap();
+    assert!(matches!(
+        state.drain_next_outbound(),
+        Some(AssistantToHostMessage::Submit {
+            mode: AssistantMode::Auto,
+            auto_resolve_target: Some(true),
+            pointer_requested: Some(true),
+            ..
+        })
+    ));
+
+    // Pending approval exposes inline ApproveOnce + DenyApproval right inside Compact capsule.
+    state
+        .handle_host_message(HostToAssistantMessage::Progress {
+            binding_id: "bind-v2".into(),
+            binding_generation: 1,
+            progress_seq: 1,
+            phase: ProgressPhase::WaitingApproval,
+            step_summary: Some("清空回收站？".into()),
+            target_app_display_name: Some("Explorer".into()),
+            active_foreground_execution_id: Some("exec-9".into()),
+            cua_turn: None,
+            takeover_state: None,
+            pending_approval: Some(PendingApprovalSummary {
+                interaction_id: "int-v2-1".into(),
+                summary: "清空回收站？".into(),
+                scope_display_name: "ComputerUse".into(),
+                allow_once_option_id: Some("opt-allow".into()),
+                deny_option_id: Some("opt-deny".into()),
+            }),
+        })
+        .unwrap();
+    let compact = render_notch(&state, false, NotchDetail::Compact, &[0.0; 12]);
+    assert!(compact.hits.iter().any(|h| h.hit == NotchHit::ApproveOnce));
+    assert!(compact.hits.iter().any(|h| h.hit == NotchHit::DenyApproval));
+
+    state
+        .queue_resolve_approval("req-resolve-1", ApprovalDecision::AllowOnce)
+        .unwrap();
+    assert!(matches!(
+        state.drain_next_outbound(),
+        Some(AssistantToHostMessage::ResolveApproval {
+            ref interaction_id,
+            decision: ApprovalDecision::AllowOnce,
+            ref option_id,
+            ..
+        }) if interaction_id == "int-v2-1" && option_id.as_deref() == Some("opt-allow")
+    ));
+}
+
+#[test]
+fn v2_phase2_click_through_overlay_renders_virtual_cursor_ripples_boxes_arrows_and_expires() {
+    let mut overlay = OverlayState::new();
+    assert!(overlay.is_empty());
+
+    overlay.apply_event(
+        OverlayEventPayload::ClickRipple {
+            x: 240,
+            y: 160,
+            button: Some("left".into()),
+            label: Some("点击保存".into()),
+        },
+        100,
+    );
+    overlay.apply_event(
+        OverlayEventPayload::HighlightBox {
+            id: "box-1".into(),
+            x: 120,
+            y: 80,
+            width: 180,
+            height: 48,
+            label: Some("在这里输入".into()),
+            style: OverlayBoxStyle::Teach,
+            ttl_ms: Some(1_000),
+        },
+        100,
+    );
+    overlay.apply_event(
+        OverlayEventPayload::ArrowHint {
+            id: "arrow-1".into(),
+            from_x: 60,
+            from_y: 60,
+            to_x: 120,
+            to_y: 100,
+            label: Some("第 1 步".into()),
+            ttl_ms: Some(1_000),
+        },
+        100,
+    );
+
+    assert!(overlay.tick(1.0 / 60.0, 200));
+    let frame = overlay.render(0, 0, 640, 480, 1.0, 200);
+    assert!(frame.texts.len() >= 3);
+    assert!(frame.pixmap.data().iter().any(|&b| b > 0));
+
+    // Explicit clear by ID removes only that annotation; full expiration returns to idle empty state.
+    overlay.apply_event(
+        OverlayEventPayload::Clear {
+            id: Some("arrow-1".into()),
+        },
+        300,
+    );
+    assert!(overlay.tick(1.0 / 60.0, 350));
+    assert!(!overlay.tick(1.0 / 60.0, 5_000));
+    assert!(overlay.is_empty());
 }

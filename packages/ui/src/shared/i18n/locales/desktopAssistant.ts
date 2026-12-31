@@ -23,6 +23,18 @@ export const desktopAssistantZhCN = {
   "settings.desktopAssistant.detail.description": "控制展开态是否同时展示当前模型与语音通道摘要。",
   "settings.desktopAssistant.detail.compact": "紧凑",
   "settings.desktopAssistant.detail.detailed": "详细",
+  "settings.desktopAssistant.voiceAutoSubmit.title": "听写结束自动发送",
+  "settings.desktopAssistant.voiceAutoSubmit.description":
+    "说话停顿或停录后直接提交给 AI 执行；关闭后仅写入小窗草稿供手动编辑。",
+  "settings.desktopAssistant.smoothActionMode.title": "顺滑执行模式（分级风控）",
+  "settings.desktopAssistant.smoothActionMode.description":
+    "只读观察与低危操作自动识别当前窗口/指针目标直出；发送、删除、付款与密码框仍强拦截并在灵动岛原地确认。",
+  "settings.desktopAssistant.vadSilenceAutoStop.title": "静音自动停录（VAD）",
+  "settings.desktopAssistant.vadSilenceAutoStop.description":
+    "本地检测人声结束后的短暂静音并自动停止录音，无需二次点击停录按钮。",
+  "settings.desktopAssistant.overlayEnabled.title": "屏幕点击穿透视觉指引",
+  "settings.desktopAssistant.overlayEnabled.description":
+    "电脑操作或指哪问哪时在屏幕展示动画虚拟光标、高亮框与指引箭头（截图时自动隐身，不挡点击）。",
   "settings.desktopAssistant.instance.title": "当前助手实例",
   "settings.desktopAssistant.instance.running": "运行中（PID {pid}）",
   "settings.desktopAssistant.instance.stopped": "未运行",
@@ -158,6 +170,18 @@ export const desktopAssistantEnUS: Record<keyof typeof desktopAssistantZhCN, str
     "Choose whether the expanded window also shows current model and voice channel summaries.",
   "settings.desktopAssistant.detail.compact": "Compact",
   "settings.desktopAssistant.detail.detailed": "Detailed",
+  "settings.desktopAssistant.voiceAutoSubmit.title": "Auto-submit after dictation",
+  "settings.desktopAssistant.voiceAutoSubmit.description":
+    "Send finalized speech directly to the assistant; disable to keep text in the draft box first.",
+  "settings.desktopAssistant.smoothActionMode.title": "Smooth action mode (tiered safety)",
+  "settings.desktopAssistant.smoothActionMode.description":
+    "Auto-resolve foreground/pointer targets for read-only and low-risk actions; passwords and high-risk approvals stay strictly gated inline.",
+  "settings.desktopAssistant.vadSilenceAutoStop.title": "Silence auto-stop (local VAD)",
+  "settings.desktopAssistant.vadSilenceAutoStop.description":
+    "Detect trailing silence locally after speech and finalize dictation automatically without clicking Stop.",
+  "settings.desktopAssistant.overlayEnabled.title": "Click-through screen visual cues",
+  "settings.desktopAssistant.overlayEnabled.description":
+    "Show an animated virtual cursor, highlight boxes, and guide arrows during Computer Use (hidden from captures, never steals clicks).",
   "settings.desktopAssistant.instance.title": "Assistant instance",
   "settings.desktopAssistant.instance.running": "Running (PID {pid})",
   "settings.desktopAssistant.instance.stopped": "Stopped",
