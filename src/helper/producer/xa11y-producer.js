@@ -98,6 +98,7 @@ export function createXa11yProducer(options = {}) {
   });
 
   const observer = createProducerObserver({
+    platform,
     xa11y,
     discovery,
     readPointer: options.readPointer,

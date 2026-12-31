@@ -106,13 +106,13 @@ export function createProducerActions({
   }
 
   async function click(params, context) {
-    const target = await resolveTarget(params.target, params.appRef, context);
+    const singleLeft =
+      params.mouseButton === "left" && params.clickCount === 1 && params.modifiers.length === 0;
+    const checkTab =
+      context.requireForeground && singleLeft && ["event", "a11y"].includes(params.strategy);
+    const target = await resolveTarget(params.target, params.appRef, context, checkTab);
     const canPress =
-      target.kind === "element" &&
-      params.mouseButton === "left" &&
-      params.clickCount === 1 &&
-      params.modifiers.length === 0 &&
-      target.entry.row.actions.includes("press");
+      target.kind === "element" && singleLeft && target.entry.row.actions.includes("press");
     if (params.strategy === "a11y" || (params.strategy === "auto" && canPress)) {
       if (!canPress)
         throw producerError("ACTION_UNAVAILABLE", "element has no compatible press action");

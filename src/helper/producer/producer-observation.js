@@ -1,3 +1,4 @@
+import { browserTabSignature, isBrowserTabButton, supportedBrowser } from "./browser-tab-guard.js";
 import { checkActive } from "./producer-control.js";
 import { describePointer } from "./producer-pointer.js";
 import {
@@ -22,6 +23,7 @@ import {
 } from "./producer-tree.js";
 
 export function createProducerObserver({
+  platform,
   xa11y,
   discovery,
   readPointer,
@@ -183,13 +185,20 @@ export function createProducerObserver({
       appRef: canonicalAppRef(app, window),
       windowIdentityStable: resolved.windowIdentityStable,
       entries,
+      complete: tree.complete,
       frame,
       treeUnavailable,
     };
     sessionSnapshots.set(resolved.targetKey, snapshot);
     if (params.treeShownToModel && resolved.windowIdentityStable && !treeUnavailable) {
-      // 差量基线只需要控件和编号。静默取图更新后旧截图的原生像素可以及时释放。
-      sessionBaselines.set(resolved.targetKey, { stateId, entries, complete: tree.complete });
+      // 基线只保留控件和窗口身份。静默取图更新后旧截图的原生像素可以及时释放。
+      sessionBaselines.set(resolved.targetKey, {
+        stateId,
+        entries,
+        complete: tree.complete,
+        app,
+        window,
+      });
     }
 
     return {
@@ -251,7 +260,7 @@ export function createProducerObserver({
     return { snapshot, resolved };
   }
 
-  async function resolveTarget(target, appRef, context) {
+  async function resolveTarget(target, appRef, context, checkTab = false) {
     const { snapshot, resolved } = await snapshotFor(appRef, context);
     if (target.type === "element") {
       if (snapshot.treeUnavailable) {
@@ -262,6 +271,20 @@ export function createProducerObserver({
       const entry = snapshot.entries[target.index];
       const shown = baselines.get(context.key)?.get(snapshot.targetKey);
       const previous = shown?.entries[target.index];
+      // 静默预读可能重建 Chromium 全部 UIA 句柄。关闭非当前标签需要对齐展示树与最新树，
+      // 并将同一份证据带到派发前的最后一次检查。其余控件沿用原来的原生身份校验。
+      const tabClose =
+        checkTab &&
+        platform === "win32" &&
+        (supportedBrowser(shown?.app) || supportedBrowser(snapshot.app)) &&
+        appRef?.pid === snapshot.app.pid &&
+        appRef?.window_id === snapshot.window.window_id &&
+        (isBrowserTabButton(shown?.entries, target.index) ||
+          isBrowserTabButton(snapshot.entries, target.index));
+      const tabSignature =
+        tabClose && shown
+          ? browserTabSignature(shown, target.index, shown.app, shown.window)
+          : undefined;
       // getApp 静默重绑会重建控件表。编号仍属于调用方看到的树，只认可同一原生控件
       // 或两次观察都唯一的稳定标识；没有身份依据时必须先展示新树。
       if (
@@ -271,13 +294,24 @@ export function createProducerObserver({
         previous.row.role !== entry.row.role ||
         previous.row.sensitive !== entry.row.sensitive ||
         previous.row.stable_id !== entry.row.stable_id ||
-        !sameObservedElement(previous, entry, shown.entries, snapshot.entries)
+        (tabClose
+          ? !tabSignature ||
+            tabSignature !==
+              browserTabSignature(snapshot, target.index, snapshot.app, snapshot.window)
+          : !sameObservedElement(previous, entry, shown.entries, snapshot.entries))
       ) {
         throw producerError("ELEMENT_UNAVAILABLE", "element index is unknown or stale", {
           retry: "reobserve",
         });
       }
-      return { kind: "element", nativeTarget: entry.handle, entry, snapshot, resolved };
+      return {
+        kind: "element",
+        nativeTarget: entry.handle,
+        entry,
+        snapshot,
+        resolved,
+        tabSignature,
+      };
     }
     const frame = snapshot.frame;
     if (!frame || !frame.mappingAvailable || typeof frame.shot?.imageToDesktop !== "function") {

@@ -1,3 +1,4 @@
+import { browserTabSignature } from "./browser-tab-guard.js";
 import { producerError } from "./producer-errors.js";
 import { checkActive } from "./producer-control.js";
 import {
@@ -94,7 +95,10 @@ function liveTarget(target, tree) {
     current.row.name !== entry.row.name ||
     current.row.sensitive !== entry.row.sensitive ||
     (entry.row.enabled && !current.row.enabled) ||
-    !sameObservedElement(entry, current, target.snapshot.entries, tree.entries)
+    (target.tabSignature
+      ? target.tabSignature !==
+        browserTabSignature(tree, entry.row.index, target.snapshot.app, target.snapshot.window)
+      : !sameObservedElement(entry, current, target.snapshot.entries, tree.entries))
   )
     stale();
   // 按钮和菜单项可在虚拟列表中复用。相同名称与稳定 ID 仍需核对实际路径。
@@ -148,12 +152,22 @@ export function createInputGuard({
     checkActive(context);
     const frame = targets.find((target) => target.frame)?.frame;
     const key = resolved.targetKey;
+    const tabTarget = targets.find((target) => target.tabSignature);
     const revalidate = async () => {
-      const current = semantic
-        ? await resolveAppAndWindow(canonicalAppRef(resolved.app.record, resolved.window.record))
-        : await verifyStillForeground(context, resolved, frame);
+      const current =
+        semantic && !tabTarget
+          ? await resolveAppAndWindow(canonicalAppRef(resolved.app.record, resolved.window.record))
+          : await verifyStillForeground(context, resolved, frame);
       checkActive(context);
       checkWindowForInput(current);
+      if (
+        tabTarget &&
+        (current.app.record.name !== tabTarget.snapshot.app.name ||
+          !current.window.record.onscreen ||
+          current.window.record.title !== tabTarget.snapshot.window.title ||
+          !sameWindowGeometry(current.window.record.bounds, tabTarget.snapshot.window.bounds))
+      )
+        stale();
       if (!current.windowIdentityStable || key !== current.targetKey) stale();
       if (
         semantic &&
