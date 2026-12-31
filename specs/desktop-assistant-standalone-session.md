@@ -23,7 +23,7 @@
      - 未设置或为 `null` 时跟随 LCode 全局默认模型；
      - 已设置时在桌面助手创建独立会话（`createSession.config.modelSelection`）及后续每轮发送（`sendText.modelSelection`）时优先应用该模型，切换后下一句立即生效。
    - 「设置 → 桌面助手」的专属模型选择器直接读取 Local Host 的 `IModelSelectionService`（不依赖当前是否打开本地工作区，也不受远端 SSH 标签影响），显示完整的带边框下拉触发器（含当前生效模型名/「跟随 LCode 默认模型」），并内置「管理供应商」直达入口。
-   - `host.configSummary` 同步轻量只读模型目录摘要（`modelDisplayName`、`defaultModelDisplayName`、`selectedModel`、`modelOptions` 最多 48 条纯展示元数据，零密钥零网络）；Rust 展开面板底部模型芯片始终可见当前模型名或默认模型名（带 `▾`/`▴` 指示），点击后在悬浮小窗内直接展开内联模型选择列表（含「跟随 LCode 全局默认」、全部已配置模型、滚轮滚动及底部「管理模型供应商 ↗」）。
+   - `host.configSummary` 同步轻量只读模型目录摘要（`modelDisplayName`、`defaultModelDisplayName`、`selectedModel`、`modelOptions` 每帧最多 48 条纯展示元数据，完整目录按下文分帧传输，零密钥零网络）；Rust 展开面板底部模型芯片始终可见当前模型名或默认模型名（带 `▾`/`▴` 指示），点击后在悬浮小窗内直接展开内联模型选择列表（含「跟随 LCode 全局默认」、全部已配置模型、滚轮滚动及底部「管理模型供应商 ↗」）。
    - 用户在小窗内点选模型后，Rust 发送 `assistant.selectModel`（`selection: { providerId, modelId } | null`），由 Local Host 校验补全后写入唯一配置源 `ISettingService`（`AppSettings.desktopAssistant.modelSelection`），同时向主窗口广播 `SettingsChanged` 并向小窗回推最新 `host.configSummary`，确保设置页与悬浮小窗始终一致。
 
 4. **小窗内完整多行回复展示与滚动查看**
@@ -46,3 +46,17 @@
 4. 点击 Rust 悬浮小窗展开面板底部的模型芯片，在小窗内直接展开模型选择列表（不与原生输入框重叠），可直接点选「跟随 LCode 全局默认」或任意已配置模型，选中后立即生效并同步回设置页；点击底部「管理模型供应商 ↗」可唤起主窗口直达模型供应商设置。
 5. 点击展开面板「`+` 新对话」后，当前进度清空，下一句自动在全新独立会话中执行。
 6. 桌面助手发送的所有轮次（含“继续”）统一附带简洁执行纪律（禁刷 `TodoWrite`、禁写 PowerShell/user32 注入脚本、优先网页直达）。
+
+## 小窗完整模型目录和视觉筛选
+
+小窗以当前 Local Host 的模型选择视图为唯一来源，按主会话候选规则列出所有可选供应商与模型。供应商管理中的空配置、禁用项、无可选模型的连接不作为可执行选项。按 providerId 与 modelId 组合识别，保留不同供应商下的同名模型。原生视觉标记复用主会话的展示规则，不把服务端图片桥接视为原生视觉。设置侧变更沿用原有变更订阅刷新，选择时再核实可用性，目录不可用或条目已删除时不保存未知选择。小窗可以立即预览所选名称，当前选择被拒绝时恢复最近确认的模型并提示，迟到回执不能覆盖新选择或新配置。管理入口与跟随默认仍保持可用，不传凭据和内部配置。
+
+```text
+Host getView → Main 按绑定与配置修订号复核 → configSummary → 同修订号目录分片
+  → Rust 按 bindingId、bindingGeneration、configRevision、offset 收齐 → 一次替换目录
+  → 全部 / 切换供应商 / 仅视觉 → 原始索引 → selectModel → Host 校验及写回 → 配置刷新
+```
+
+- 新版 Rust 组件 0.4.0 在原 v1 桥上接收可选 supportsVisionInput: true 与 host.modelCatalogPage。控制帧仍为 64 KiB。目录适合单帧时沿用内联 modelOptions；超过 48 项或超出字节预算则先发不带目录的配置，再发送各不超过 48 项的分片。分片带绑定、configRevision、offset、last、modelOptions，不重发语音和权限。每次最多接收 65536 条，超出时拒绝整次目录，不能静默发布截断版本。老组件只接收不含新字段、满足原有条数和字节限制的兼容摘要。
+- 新修订号废弃旧的未完成目录，旧绑定、迟到、乱序和重复分片不能拼接或覆盖已完成目录。新绑定清空旧目录。单次刷新期间保留同绑定上次完整目录。选择、滚轮、翻页和行高按筛选后的结果计算，点击始终使用原始条目身份。默认显示全部，可切换供应商并只看视觉；视觉选项有明确标记，空筛选可直接恢复。保留中英文、原主题和窗口内操作。
+- 验收覆盖首家超过 48 项、末家同名视觉模型、长中文名、跨帧、旧端兼容、晚到刷新、空结果、切换供应商、清除筛选和选择校验。无持久化目录、无新增模型执行器，不更改主会话或手机的选择行为。

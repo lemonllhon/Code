@@ -118,20 +118,17 @@ impl Surface<'_> {
         );
     }
     pub(super) fn idle(&mut self, shell: Rect, zh: bool) {
-        // 悬停从正中向两侧展开，按钮只在尺寸足够时出现，避免过渡帧把单击开麦变成打开编辑器。
+        // 整个待机球均可点击或拖动，仅在悬停按钮完整出现后提供独立开麦入口。
         let cx = shell.x + shell.w / 2.;
         let cy = shell.y + shell.h / 2.;
-        let pad = shell.h.min(48.);
         self.ball(cx, cy, 21.5, false);
-        // 浮动位置按窗口左边缘锚定时球心会移动，过渡到展开按钮出现前，原点击位置仍可开麦。
         if shell.w > 172. || shell.h > 56. {
             return;
         }
+        self.hit(NotchHit::IslandBody, shell);
         if shell.w < 155. {
-            self.hit(NotchHit::Mic, shell);
             return;
         }
-        self.hit(NotchHit::Mic, area(cx - pad / 2., cy - pad / 2., pad, pad));
         let side = (shell.w - 54.) / 2. - 6.;
         let left = area(cx - side - 27., cy - 16., side, 32.);
         self.label(
@@ -257,7 +254,7 @@ impl Surface<'_> {
         let cy = shell.y + shell.h / 2.;
         let mut edge = shell.x + shell.w - 10.;
         if settled {
-            self.hit(NotchHit::ToggleExpand, shell);
+            self.hit(NotchHit::IslandBody, shell);
         }
         // 接管保留任务。执行中的右侧方块始终停止整个任务，左侧麦克风可单独结束听写。
         if s.cua_turn.is_some() {

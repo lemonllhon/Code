@@ -775,3 +775,87 @@ test("stop deduplicates requests and stale execution cannot invalidate a later s
   // 只观察过运行投影，未由助手提交的主会话不在离开时被停止。
   assert.deepEqual(requests, ["first"]);
 });
+
+for (const version of ["0.3.0", "0.4.0"]) {
+  test("model catalog respects the wire budget and binding revision for " + version, async (t) => {
+    const sim = createSimulatedProcess();
+    const coordinator = createDesktopAssistantCoordinator({
+      binaryPath: "simulated",
+      hostPort: createFakeHostPort().port,
+      spawnProcess: sim.spawnProcess,
+    });
+    t.after(() => coordinator.dispose());
+    const start = coordinator.bindAndEnsureStarted(localTarget());
+    await sim.spawned;
+    sim.emitFromChild({
+      type: "assistant.hello",
+      protocol: DESKTOP_ASSISTANT_BRIDGE_PROTOCOL,
+      protocolVersion: DESKTOP_ASSISTANT_BRIDGE_VERSION,
+      assistantVersion: version,
+      pid: 7788,
+      nonce: sim.getNonce(),
+      capabilities: ["draft", "progress"],
+    });
+    await start;
+    const items = Array.from({ length: 110 }, (_, i) => ({
+      providerId: i < 100 ? "a" : "b",
+      modelId: "m" + i,
+      label: "模型".repeat(120),
+      providerName: "供应商".repeat(80),
+      supportsVisionInput: true as const,
+    }));
+    const config = {
+      theme: "dark" as const,
+      locale: "zh-CN" as const,
+      configRevision: 2,
+      modelOptions: items,
+      modeCapabilities: localTarget().modeCapabilities,
+      voiceSummary: { enabled: true, available: true, fallbackCount: 0 },
+      computerUseSummary: { enabled: true, helperCompatible: true, permissionsReady: true },
+    };
+    const previous = sim.sentToChild.length;
+    assert.ok(coordinator.sendConfigSummary(config));
+    const frames = sim.sentToChild.slice(previous);
+    const summary = frames[0];
+    assert.ok(summary?.type === "host.configSummary");
+    for (const frame of frames) {
+      assert.ok(Buffer.byteLength(JSON.stringify(frame)) <= 64 * 1024);
+      hostToAssistantMessageSchema.parse(frame);
+    }
+    if (version === "0.3.0") {
+      assert.equal(frames.length, 1);
+      assert.ok(summary.modelOptions?.length && summary.modelOptions.length <= 48);
+      assert.ok(summary.modelOptions.every((item) => !("supportsVisionInput" in item)));
+    } else {
+      assert.equal(summary.modelOptions, undefined);
+      const options = [];
+      for (const frame of frames.slice(1)) {
+        assert.ok(frame.type === "host.modelCatalogPage");
+        assert.equal(frame.offset, options.length);
+        assert.equal(frame.last, frame === frames.at(-1));
+        assert.equal(frame.configRevision, 2);
+        assert.equal(frame.bindingId, summary.bindingId);
+        assert.equal(frame.bindingGeneration, summary.bindingGeneration);
+        options.push(...frame.modelOptions);
+      }
+      assert.deepEqual(options, items);
+    }
+    const after = sim.sentToChild.length;
+    assert.equal(coordinator.sendConfigSummary({ ...config, configRevision: 1 }), false);
+    assert.equal(sim.sentToChild.length, after);
+    assert.ok(
+      coordinator.sendConfigSummary({
+        ...config,
+        configRevision: 3,
+        modelOptions: items.slice(0, 1),
+      }),
+    );
+    const single = sim.sentToChild.at(-1);
+    assert.ok(single?.type === "host.configSummary");
+    assert.equal(single.modelOptions?.length, 1);
+    assert.equal(
+      single.modelOptions?.[0]?.supportsVisionInput,
+      version === "0.4.0" ? true : undefined,
+    );
+  });
+}

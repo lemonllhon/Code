@@ -12,6 +12,7 @@ use crate::protocol::{
     BRIDGE_VERSION,
 };
 
+mod model_catalog;
 mod stop;
 mod voice;
 const MAX_OUTBOUND_AUDIO_QUEUE: usize = 64;
@@ -114,6 +115,11 @@ pub struct MinimalShellState {
     pub default_model_display_name: Option<String>,
     pub selected_model: Option<ModelSelectionRef>,
     pub model_options: Vec<ModelOption>,
+    pub model_provider_filter: Option<String>,
+    pub model_vision_only: bool,
+    model_catalog_revision: Option<u64>,
+    pending_model_change: Option<model_catalog::PendingModelChange>,
+    model_staging: Option<Vec<ModelOption>>,
     pub model_picker_open: bool,
     pub model_picker_scroll: usize,
     pub step_summary: Option<String>,
@@ -197,6 +203,11 @@ impl MinimalShellState {
             default_model_display_name: None,
             selected_model: None,
             model_options: Vec::new(),
+            model_provider_filter: None,
+            model_vision_only: false,
+            model_catalog_revision: None,
+            pending_model_change: None,
+            model_staging: None,
             model_picker_open: false,
             model_picker_scroll: 0,
             step_summary: None,
@@ -526,28 +537,6 @@ impl MinimalShellState {
         }
     }
 
-    pub fn toggle_model_picker(&mut self) {
-        self.model_picker_open = !self.model_picker_open;
-        if self.model_picker_open {
-            // 打开时自动把当前选中项滚入可视 6 行内，避免长列表找不到已选模型。
-            let selected_idx = self.selected_model.as_ref().and_then(|sel| {
-                self.model_options
-                    .iter()
-                    .position(|o| o.provider_id == sel.provider_id && o.model_id == sel.model_id)
-            });
-            let max_scroll = self.model_options.len().saturating_sub(6);
-            self.model_picker_scroll = selected_idx
-                .map(|idx| idx.saturating_sub(2).min(max_scroll))
-                .unwrap_or(0);
-        }
-    }
-
-    pub fn scroll_model_picker(&mut self, delta: isize) {
-        let max_scroll = self.model_options.len().saturating_sub(6);
-        let next = (self.model_picker_scroll as isize + delta).clamp(0, max_scroll as isize);
-        self.model_picker_scroll = next as usize;
-    }
-
     /// 小窗内直选模型：立即乐观更新芯片文案并关闭菜单，交由 Local Host 校验并写入唯一配置源。
     pub fn queue_select_model(
         &mut self,
@@ -564,6 +553,8 @@ impl MinimalShellState {
         if !self.binding_active {
             return Err(BridgeErrorCode::StaleGeneration);
         }
+        let request_id = request_id.into();
+        self.begin_model_change(&request_id);
         self.selected_model = selection.clone();
         self.model_display_name = selection.as_ref().map(|sel| {
             self.model_options
@@ -573,7 +564,7 @@ impl MinimalShellState {
                 .unwrap_or_else(|| sel.model_id.clone())
         });
         self.enqueue_outbound(AssistantToHostMessage::SelectModel {
-            request_id: request_id.into(),
+            request_id,
             binding_id: binding.binding_id,
             binding_generation: binding.binding_generation,
             selection,
@@ -977,6 +968,7 @@ impl MinimalShellState {
                 if protocol != BRIDGE_PROTOCOL || protocol_version != BRIDGE_VERSION {
                     return Err(BridgeErrorCode::UnsupportedVersion);
                 }
+                self.clear_model_catalog();
                 self.handshake_accepted = accepted;
                 if accepted {
                     self.capabilities = capabilities;
@@ -998,6 +990,7 @@ impl MinimalShellState {
             HostToAssistantMessage::Error { request_id, .. } => {
                 // 桥接层可能在生成控制回执前拒绝过期请求，不能一直显示“正在停止”。
                 if let Some(id) = request_id {
+                    self.accept_model_ack(&id, ControlAckStatus::Rejected);
                     self.accept_stop_ack(&id, ControlAckStatus::Rejected, None);
                     self.accept_reset_ack(&id, ControlAckStatus::Rejected, None);
                 }
@@ -1044,6 +1037,7 @@ impl MinimalShellState {
                 if !self.matches_active_binding(&binding_id, binding_generation)
                     || state == BindingStateKind::Invalidated
                 {
+                    self.clear_model_catalog();
                     self.end_voice_session();
                     self.stopping = None;
                     self.accepted_submit_request_id = None;
@@ -1104,7 +1098,20 @@ impl MinimalShellState {
                     }
                 }
             }
+            HostToAssistantMessage::ModelCatalogPage {
+                binding_id,
+                binding_generation,
+                config_revision,
+                offset,
+                last,
+                model_options,
+            } => {
+                if self.matches_active_binding(&binding_id, binding_generation) {
+                    self.accept_model_page(config_revision, offset, last, model_options);
+                }
+            }
             HostToAssistantMessage::ConfigSummary {
+                config_revision,
                 binding_id,
                 binding_generation,
                 theme,
@@ -1123,21 +1130,15 @@ impl MinimalShellState {
                 if !self.matches_active_binding(&binding_id, binding_generation) {
                     return;
                 }
+                if !self.begin_model_catalog(config_revision, model_options) {
+                    return;
+                }
                 self.theme = theme;
                 self.theme_tokens = theme_tokens;
                 self.locale = locale;
                 self.model_display_name = model_display_name;
-                if default_model_display_name.is_some() {
-                    self.default_model_display_name = default_model_display_name;
-                }
+                self.default_model_display_name = default_model_display_name;
                 self.selected_model = selected_model;
-                if let Some(options) = model_options {
-                    self.model_options = options;
-                    let max_scroll = self.model_options.len().saturating_sub(6);
-                    if self.model_picker_scroll > max_scroll {
-                        self.model_picker_scroll = max_scroll;
-                    }
-                }
                 self.voice_summary = Some(voice_summary);
                 self.computer_use_summary = Some(computer_use_summary);
                 if let Some(prefs) = assistant_prefs {
@@ -1444,6 +1445,10 @@ impl MinimalShellState {
                 ..
             } => {
                 if !self.matches_active_binding(&binding_id, binding_generation) {
+                    return;
+                }
+                if control_kind == ControlKind::SelectModel {
+                    self.accept_model_ack(&request_id, status);
                     return;
                 }
                 if control_kind == ControlKind::Stop {

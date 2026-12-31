@@ -9,6 +9,7 @@ export * from "./effective-model-selection.js";
 export * from "./provider-auth-config-migration.js";
 export * from "./provider-deletion.js";
 export * from "./model-selection-config.js";
+export { shouldShowModelVisionBadge } from "./model-vision-badge.js";
 export * from "./owned-order.js";
 export { createOpenAICatalogSpeedSpec, readOpenAIServiceTiers } from "./openai-service-tiers.js";
 export type { ReasoningSource } from "./resolve-provider-model-config.js";

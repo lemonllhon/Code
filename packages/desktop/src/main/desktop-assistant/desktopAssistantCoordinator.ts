@@ -5,6 +5,10 @@ import type {
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
 import semver from "semver";
+import {
+  sendAssistantConfigSummary,
+  type AssistantConfigSummary,
+} from "./desktopAssistantCatalogFrames.js";
 import { releaseAssistantTasks } from "./desktopAssistantPriorityControls.js";
 import { createLocalAudioCaptureLease } from "./localAudioCaptureLease.js";
 import { createDesktopAssistantDictationRelay } from "./desktopAssistantDictationRelay.js";
@@ -45,6 +49,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
   let expectedNonce: string | null = null;
   let handshakeComplete = false;
   let supportsDetails = false;
+  let supportsCatalogPages = false;
   let disposed = false;
   const readyListeners = new Set<() => void>();
 
@@ -77,6 +82,9 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
       // 旧组件严格拒绝未知字段，能力只取已通过 nonce 校验的实际进程版本。
       supportsDetails = Boolean(
         semver.valid(assistantVersion) && semver.gte(assistantVersion, "0.3.0"),
+      );
+      supportsCatalogPages = Boolean(
+        semver.valid(assistantVersion) && semver.gte(assistantVersion, "0.4.0"),
       );
       handshakeComplete = true;
       for (const listener of Array.from(readyListeners)) listener();
@@ -157,6 +165,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     expectedNonce = nonce;
     handshakeComplete = false;
     supportsDetails = false;
+    supportsCatalogPages = false;
     const spawned = spawnProcess({
       binaryPath: options.binaryPath,
       nonce,
@@ -230,20 +239,8 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     options.onStateChanged?.();
   }
 
-  function sendConfigSummary(
-    summary: Omit<
-      Extract<HostToAssistantMessage, { type: "host.configSummary" }>,
-      "type" | "bindingId" | "bindingGeneration"
-    >,
-  ): boolean {
-    if (!binding?.hostAlive || !transport) return false;
-    binding.modeCapabilities = { ...summary.modeCapabilities };
-    return transport.send({
-      type: "host.configSummary",
-      bindingId: binding.bindingId,
-      bindingGeneration: binding.bindingGeneration,
-      ...summary,
-    });
+  function sendConfigSummary(summary: AssistantConfigSummary): boolean {
+    return sendAssistantConfigSummary(binding, transport, supportsCatalogPages, summary);
   }
 
   function sendShortcutAction(

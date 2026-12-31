@@ -6,16 +6,21 @@ import {
   type DesktopAssistantHostBridgeCallbacks,
 } from "./desktopAssistantHostBridge.js";
 import { type DesktopAssistantHostBridgeLike } from "./desktopAssistantMainControllerHelpers.js";
+import { assistantModelLabel } from "./desktopAssistantModelCatalog.js";
 import type { ProjectedSessionProgressUpdate } from "./desktopAssistantSessionProjection.js";
 
 export async function pushAssistantConfigSummary(params: {
   bridge: DesktopAssistantHostBridgeLike;
-  coordinator: ReturnType<typeof createDesktopAssistantCoordinator>;
+  coordinator: Pick<
+    ReturnType<typeof createDesktopAssistantCoordinator>,
+    "getActiveBinding" | "sendConfigSummary"
+  >;
   ctx?: DesktopAssistantWindowContext;
   nextRevision: number;
 }): Promise<boolean> {
   const binding = params.coordinator.getActiveBinding();
-  const scopePath = binding?.workspacePath ?? params.ctx?.workspacePath;
+  if (!binding) return false;
+  const scopePath = binding.workspacePath ?? params.ctx?.workspacePath;
   const summary = await params.bridge.readVoiceSummary(
     scopePath
       ? {
@@ -23,11 +28,20 @@ export async function pushAssistantConfigSummary(params: {
         }
       : undefined,
   );
+  // 读取期间可能换绑；sendConfigSummary 会自动填充当前绑定，不能让旧配置借用新身份。
+  const current = params.coordinator.getActiveBinding();
+  if (
+    current?.bindingId !== binding.bindingId ||
+    current.bindingGeneration !== binding.bindingGeneration
+  )
+    return false;
   const cua = summary.computerUseCapabilities;
   const modeCapabilities = resolveModeCapabilitiesFromCua(
     cua ? { ...cua, pointerContextAvailable: cua.pointerContextAvailable } : undefined,
   );
-  const modelDisplayName = summary.modelDisplayName ?? params.ctx?.modelDisplayName;
+  const modelDisplayName = assistantModelLabel(
+    summary.modelDisplayName ?? params.ctx?.modelDisplayName ?? "",
+  );
   return params.coordinator.sendConfigSummary({
     configRevision: params.nextRevision,
     theme: params.ctx?.theme ?? "dark",

@@ -231,9 +231,22 @@ export const desktopAssistantModelOptionSchema = z
     modelId: nonEmptyIdSchema,
     label: displayNameSchema,
     providerName: displayNameSchema,
+    supportsVisionInput: z.literal(true).optional(),
   })
   .strict();
 export type DesktopAssistantModelOption = z.infer<typeof desktopAssistantModelOptionSchema>;
+
+export const hostModelCatalogPageSchema = z
+  .object({
+    type: z.literal("host.modelCatalogPage"),
+    ...bindingHeaderShape,
+    configRevision: nonNegIntSchema,
+    offset: nonNegIntSchema.max(65535),
+    last: z.boolean(),
+    modelOptions: z.array(desktopAssistantModelOptionSchema).min(1).max(48),
+  })
+  .strict()
+  .refine((page) => page.offset + page.modelOptions.length <= 65536, "Model catalog too large");
 
 export const desktopAssistantSelectedModelSchema = z
   .object({

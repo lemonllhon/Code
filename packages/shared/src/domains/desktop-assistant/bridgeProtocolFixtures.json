@@ -67,6 +67,27 @@
       }
     },
     {
+      "name": "host_model_catalog_page",
+      "direction": "hostToAssistant",
+      "frame": {
+        "type": "host.modelCatalogPage",
+        "bindingId": "bind-1",
+        "bindingGeneration": 1,
+        "configRevision": 3,
+        "offset": 0,
+        "last": true,
+        "modelOptions": [
+          {
+            "providerId": "fixture",
+            "providerName": "Demo",
+            "modelId": "multimodal",
+            "label": "Vision",
+            "supportsVisionInput": true
+          }
+        ]
+      }
+    },
+    {
       "name": "host_progress_with_takeover",
       "direction": "hostToAssistant",
       "frame": {

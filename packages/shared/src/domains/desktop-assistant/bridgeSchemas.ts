@@ -9,6 +9,7 @@ import {
   desktopAssistantPrefsSummarySchema,
   desktopAssistantSelectedModelSchema,
   desktopAssistantThemeTokensSchema,
+  hostModelCatalogPageSchema,
   hostBoundsUpdatedSchema,
   hostOverlayEventSchema,
   hostShortcutActionSchema,
@@ -249,6 +250,7 @@ export const hostToAssistantMessageSchema = z.discriminatedUnion("type", [
       modeCapabilities: desktopAssistantModeCapabilitiesSchema,
     })
     .strict(),
+  hostModelCatalogPageSchema,
   z
     .object({
       type: z.literal("host.configSummary"),

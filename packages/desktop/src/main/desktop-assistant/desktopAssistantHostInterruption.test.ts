@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import type { MessagePortMain } from "electron";
-import { ChannelServer, Event, MessagePortProtocol, ProxyChannel } from "@lcode/rpc";
-import { ICuaPermissionService, ILCodeAgentService, IVoiceInputService } from "@lcode/services";
+import { ChannelServer, Emitter, Event, MessagePortProtocol, ProxyChannel } from "@lcode/rpc";
+import {
+  ICuaPermissionService,
+  ILCodeAgentService,
+  IModelSelectionService,
+  ISettingService,
+  IVoiceInputService,
+} from "@lcode/services";
 import { createDesktopAssistantHostBridge } from "./desktopAssistantHostBridge.js";
 
 import { createAssistantSubmissionControl } from "./desktopAssistantSubmissionControl.js";
@@ -19,11 +25,21 @@ const submit = {
   mode: "auto",
 } as const;
 
-function fixture(t: TestContext, pauseAt: "query" | "sendText" | "createSession") {
+function fixture(
+  t: TestContext,
+  pauseAt: "query" | "sendText" | "createSession" | "initialSettings",
+) {
   const { port1, port2 } = new MessageChannel();
   const protocol = new MessagePortProtocol(port2);
   const server = new ChannelServer(protocol, "host");
   const calls: string[] = [];
+  const models: unknown[] = [];
+  const changed = new Emitter<void>();
+  const refresh = Promise.withResolvers<void>();
+  let settings: object = {
+    desktopAssistant: { modelSelection: { providerId: "fixture", modelId: "old" } },
+  };
+  let first = true;
   const entered = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   const pause = async (at: string) => {
@@ -37,6 +53,43 @@ function fixture(t: TestContext, pauseAt: "query" | "sendText" | "createSession"
     },
     listen: () => Event.None,
   });
+  server.registerChannel(
+    ISettingService.channelName,
+    ProxyChannel.fromService({
+      async get() {
+        const snapshot = settings;
+        if (first) {
+          first = false;
+          await pause("initialSettings");
+        }
+        return snapshot;
+      },
+      async update(patch: object) {
+        settings = { ...settings, ...patch };
+      },
+    }),
+  );
+  server.registerChannel(
+    IModelSelectionService.channelName,
+    ProxyChannel.fromService({
+      onDidChange: changed.event,
+      async getView() {
+        return {
+          revision: 1,
+          providers: [
+            {
+              providerId: "fixture",
+              config: { api: { type: "openai-responses" } },
+              models: ["old", "new"].map((modelId) => ({
+                modelId,
+                config: { optionSpecs: { reasoningLevel: { values: ["medium"] } } },
+              })),
+            },
+          ],
+        };
+      },
+    }),
+  );
   server.registerChannel(
     ICuaPermissionService.channelName,
     ProxyChannel.fromService({
@@ -66,9 +119,10 @@ function fixture(t: TestContext, pauseAt: "query" | "sendText" | "createSession"
       async sendConversationCommandV4({
         envelope,
       }: {
-        envelope: { type: string; commandId: string };
+        envelope: { type: string; commandId: string; payload?: { modelSelection?: unknown } };
       }) {
         calls.push(envelope.type);
+        if (envelope.type === "sendText") models.push(envelope.payload?.modelSelection);
         await pause(envelope.type);
         return {
           status: "accepted",
@@ -92,16 +146,49 @@ function fixture(t: TestContext, pauseAt: "query" | "sendText" | "createSession"
       } as unknown as MessagePortMain,
       detach: () => port1.close(),
     },
-    callbacks: { onNavigate: async () => ({ accepted: true }), onSessionCreated: () => true },
+    callbacks: {
+      onNavigate: async () => ({ accepted: true }),
+      onSessionCreated: () => true,
+      onVoiceConfigChanged: () => refresh.resolve(),
+    },
   });
   t.after(() => {
     resume.resolve();
     bridge.dispose();
+    changed.dispose();
     server.dispose();
     protocol.disconnect();
   });
-  return { port: bridge.hostPort, calls, entered: entered.promise, resume: resume.resolve };
+  return {
+    port: bridge.hostPort,
+    calls,
+    entered: entered.promise,
+    resume: resume.resolve,
+    read: bridge.readVoiceSummary,
+    models,
+    changeModels: () => changed.fire(),
+    refreshed: refresh.promise,
+  };
 }
+
+test(
+  "model notifications request a refresh, but delayed settings cannot undo a confirmed pick",
+  { timeout: 5000 },
+  async (t) => {
+    const f = fixture(t, "initialSettings");
+    const earlier = f.read();
+    await f.entered;
+    f.changeModels();
+    await f.refreshed;
+    const selection = { providerId: "fixture", modelId: "new" };
+    assert.equal((await f.port.selectModel?.({ selection }))?.status, "accepted");
+    assert.deepEqual((await f.read()).selectedModel, selection);
+    f.resume();
+    await earlier;
+    await f.port.submitText(submit);
+    assert.deepEqual(f.models, [{ ...selection, options: { reasoningLevel: "medium" } }]);
+  },
+);
 
 for (const phase of ["query", "createSession"] as const) {
   test(

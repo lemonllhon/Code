@@ -19,6 +19,7 @@ import {
   type DesktopAssistantHostBridgeLike,
 } from "./desktopAssistantMainController.js";
 import { resolveStandaloneAssistantWorkspacePath } from "./desktopAssistantMainControllerHelpers.js";
+import { pushAssistantConfigSummary } from "./desktopAssistantMainControllerActions.js";
 import type {
   AssistantBridgeTransport,
   SpawnAssistantBridgeOptions,
@@ -131,6 +132,31 @@ function createMockBridge(options?: {
 
   return { bridge, audioFrames, isDisposed: () => disposed };
 }
+
+test("late catalog reads cannot update a different assistant binding", async () => {
+  const { bridge } = createMockBridge();
+  const binding = {
+    bindingId: "one",
+    bindingGeneration: 1,
+    workspacePath: "/fixture",
+    workspaceKey: "/fixture",
+    sessionId: "s",
+    ownerHostId: "h",
+    ownerWindowId: 1,
+  };
+  const coordinator = {
+    getActiveBinding: () => ({ ...binding }),
+    sendConfigSummary() {
+      assert.fail("stale binding received a new model list");
+    },
+  };
+  const pending = pushAssistantConfigSummary({ bridge, coordinator, nextRevision: 1 });
+  binding.bindingGeneration++;
+  assert.equal(await pending, false);
+  const other = pushAssistantConfigSummary({ bridge, coordinator, nextRevision: 2 });
+  binding.bindingId = "two";
+  assert.equal(await other, false);
+});
 
 test("probeDesktopAssistantComponent validates real Rust binary offline and fails closed on missing/incompatible", async () => {
   const missing = await probeDesktopAssistantComponent({

@@ -13,19 +13,13 @@ import {
   type DesktopAssistantWindowBounds,
   type ModelSelection,
 } from "@lcode/shared";
-import type {
-  DesktopAssistantModelOption,
-  DesktopAssistantPrefsSummary,
-  DesktopAssistantSelectedModel,
-  HostToAssistantMessage,
-} from "@lcode/shared/desktop-assistant";
+import type { HostToAssistantMessage } from "@lcode/shared/desktop-assistant";
 import { createDesktopAssistantDictationPort } from "./desktopAssistantDictationPort.js";
 import {
   ensureBridgeAgentV4Handshake,
   resolveBridgeApprovalViaV4,
   summarizeVoiceAvailability,
   wrapMainElectronPort,
-  type DesktopAssistantVoiceConfigSummary,
 } from "./desktopAssistantHostBridgeHelpers.js";
 import type {
   DesktopAssistantHostPort,
@@ -100,6 +94,7 @@ export function createDesktopAssistantHostBridge(params: {
   let v4HandshakePromise: Promise<void> | null = null;
   let lastLocale: "zh-CN" | "en-US" = "zh-CN";
   let activeModelSelection: ModelSelection | undefined;
+  let summaryGeneration = 0;
 
   // 原因：Local Host 对 terminal-client attachment 强制要求 helloConversationV4 -> initializeConversationV4，
   // 并将所有后续命令的 envelope.clientId 与握手绑定的 clientId 严格比对。
@@ -152,25 +147,8 @@ export function createDesktopAssistantHostBridge(params: {
     );
   }
 
-  async function readVoiceSummary(scope?: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-  }): Promise<{
-    locale: "zh-CN" | "en-US";
-    voiceSummary: DesktopAssistantVoiceConfigSummary;
-    computerUseCapabilities: CuaAssistantCapabilities;
-    assistantPlacement: "top" | "bottom" | "floating";
-    alwaysOnTop: boolean;
-    progressDetail: "compact" | "detailed";
-    assistantEnabled: boolean;
-    assistantPrefs: DesktopAssistantPrefsSummary;
-    modelSelection?: ModelSelection;
-    modelDisplayName?: string;
-    defaultModelDisplayName?: string;
-    selectedModel?: DesktopAssistantSelectedModel;
-    modelOptions?: DesktopAssistantModelOption[];
-    bounds?: DesktopAssistantWindowBounds;
-  }> {
+  async function readVoiceSummary(scope?: { workspacePath: string; workspaceIdentity?: string }) {
+    const generation = ++summaryGeneration;
     const [settings, voiceSnapshot, computerUseCapabilities] = await Promise.all([
       settingService.get(),
       voiceService.getSnapshot().catch(() => ({
@@ -192,14 +170,19 @@ export function createDesktopAssistantHostBridge(params: {
       localModels: voiceSnapshot.localModels,
     });
     const pref = resolveDesktopAssistantSettings(settings.desktopAssistant);
-    lastLocale = settings.locale === "en-US" ? "en-US" : "zh-CN";
-    activeModelSelection = pref.modelSelection ?? undefined;
+    const locale = settings.locale === "en-US" ? "en-US" : "zh-CN";
+    const modelSelection = pref.modelSelection ?? undefined;
     const modelCatalog = await readAssistantModelCatalogSummary(
       modelSelectionService,
-      activeModelSelection,
+      modelSelection,
     );
+    // 设置和能力探测可乱序结束。旧摘要不能撤销小窗已确认的选择，或在下一轮沿用旧模型。
+    if (!disposed && generation === summaryGeneration) {
+      lastLocale = locale;
+      activeModelSelection = modelSelection;
+    }
     return {
-      locale: lastLocale,
+      locale,
       voiceSummary,
       computerUseCapabilities,
       assistantPlacement: pref.placement,
@@ -212,10 +195,10 @@ export function createDesktopAssistantHostBridge(params: {
         vadSilenceAutoStop: pref.vadSilenceAutoStop,
         overlayEnabled: pref.overlayEnabled,
       },
-      ...(activeModelSelection ? { modelSelection: activeModelSelection } : {}),
+      ...(modelSelection ? { modelSelection } : {}),
       ...modelCatalog,
       ...(pref.bounds ? { bounds: pref.bounds } : {}),
-    };
+    } as const;
   }
 
   async function persistAssistantBounds(bounds: DesktopAssistantWindowBounds): Promise<void> {
@@ -314,6 +297,7 @@ export function createDesktopAssistantHostBridge(params: {
         selection: input.selection,
       });
       if (res.status === "accepted") {
+        ++summaryGeneration;
         activeModelSelection = res.modelSelection;
         params.callbacks.onModelSelectionChanged?.();
       }

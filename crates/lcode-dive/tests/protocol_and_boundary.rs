@@ -1306,12 +1306,14 @@ fn inline_model_picker_hit_targets_and_select_model_protocol_roundtrip() {
                     model_id: "gpt-5".into(),
                     label: "GPT-5".into(),
                     provider_name: "OpenAI".into(),
+                    supports_vision_input: true,
                 },
                 lcode_dive::protocol::ModelOption {
                     provider_id: "anthropic".into(),
                     model_id: "claude-sonnet-4".into(),
                     label: "Claude Sonnet 4".into(),
                     provider_name: "Anthropic".into(),
+                    supports_vision_input: false,
                 },
             ]),
             voice_summary: VoiceSummary {

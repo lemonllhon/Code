@@ -139,6 +139,7 @@ impl IslandMotion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotchHit {
     None,
+    IslandBody,
     DragBar,
     ToggleExpand,
     ModeAuto,
@@ -162,6 +163,9 @@ pub enum NotchHit {
     ToggleModelPicker,
     SelectModelDefault,
     SelectModelItem(usize),
+    ModelProviderPrev,
+    ModelProviderNext,
+    ModelVisionToggle,
     ModelPickerScrollUp,
     ModelPickerScrollDown,
     ReplyScrollUp,
@@ -536,9 +540,9 @@ fn status_label(state: &MinimalShellState) -> String {
         }
         ProgressPhase::Idle => {
             if zh {
-                "点击小球说话".into()
+                "点击麦克风说话".into()
             } else {
-                "Tap the orb to speak".into()
+                "Tap the mic to speak".into()
             }
         }
     }

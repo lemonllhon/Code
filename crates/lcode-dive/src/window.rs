@@ -36,6 +36,7 @@ pub fn run_native_window_bridge(
 
 #[cfg(windows)]
 mod win_impl {
+    mod drag;
     mod voice;
     use std::io::{self, BufRead, Write};
     use std::process::ExitCode;
@@ -64,10 +65,10 @@ mod win_impl {
         SystemParametersInfoW, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
         HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, MA_NOACTIVATE, MSG,
         SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
-        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CHAR,
-        WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-        WM_MOUSEWHEEL, WM_SETCURSOR, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WM_APP,
+        WM_CANCELMODE, WM_CAPTURECHANGED, WM_CHAR, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN,
+        WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_SETCURSOR, WM_TIMER,
+        WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
 
     use super::WindowLaunchConfig;
@@ -136,8 +137,7 @@ mod win_impl {
         pending_approval_by_sentence: std::collections::VecDeque<Option<String>>,
         active_attempt_id: Option<String>,
         req_counter: u64,
-        dragging: bool,
-        drag_offset: (i32, i32),
+        press: Option<drag::Press>,
         pos: (i32, i32),
         bridge_rx: mpsc::Receiver<BridgeInput>,
         stdout_tx: mpsc::Sender<AssistantToHostMessage>,
@@ -388,6 +388,21 @@ mod win_impl {
         overlay.sync_bounds(0, 0, 0, 0, false, rt.always_on_top, false);
     }
 
+    fn floating_origin(
+        rt: &WindowRuntime,
+        area: RECT,
+        frame: &NotchFrame,
+        pos: (i32, i32),
+    ) -> (i32, i32) {
+        // 拖动和重绘使用相同的悬停预留宽度，防止松手后窗口在屏幕边缘跳位。
+        let (w, h, pad) = (frame.width, frame.height, frame.shadow_pad_px);
+        let hover_w = target_logical_size(&rt.state, IslandMode::Idle, rt.detail, true).0;
+        let reserved = w.max((hover_w * rt.scale).round() as i32 + 2 * pad);
+        let delta = reserved / 2 - w / 2;
+        let (left, top) = clamp_origin(area, pos.0 - delta, pos.1, reserved, h, pad);
+        (left + delta, top)
+    }
+
     fn present_window(hwnd: HWND, rt: &mut WindowRuntime, activate_input: bool) {
         let has_native_input = rt.input_overlay.is_some();
         let frame = render_island(
@@ -403,14 +418,13 @@ mod win_impl {
         let w = frame.width;
         let h = frame.height;
         let pad = frame.shadow_pad_px;
-        let (x, y) = if rt.placement == NotchPlacement::Floating {
+        let (x, y) = if rt.press.is_some() {
+            rt.pos
+        } else if rt.placement == NotchPlacement::Floating {
             // 浮动小球向两侧展开。按相邻帧的整数半宽重算，防止取整累积漂移或鼠标落到另一个按钮上。
             let center = rt.pos.0 + rt.last_frame.as_ref().map_or(w, |f| f.width) / 2;
             let area = work_area_for_point(center, rt.pos.1 + h / 2);
-            let hover_w = target_logical_size(&rt.state, IslandMode::Idle, rt.detail, true).0;
-            let reserved = w.max((hover_w * rt.scale).round() as i32 + 2 * pad);
-            let (left, top) = clamp_origin(area, center - reserved / 2, rt.pos.1, reserved, h, pad);
-            (left + reserved / 2 - w / 2, top)
+            floating_origin(rt, area, &frame, (center - w / 2, rt.pos.1))
         } else {
             let area = work_area();
             anchored_origin(area, w, h, pad, rt.placement, rt.scale)
@@ -602,11 +616,7 @@ mod win_impl {
         }
     }
 
-    fn handle_click(hwnd: HWND, rt: &mut WindowRuntime, px: f32, py: f32) {
-        let hit = rt
-            .last_frame
-            .as_ref()
-            .map_or(NotchHit::None, |f| f.hit_test(px, py));
+    fn handle_click(hwnd: HWND, rt: &mut WindowRuntime, hit: NotchHit) {
         let mut activate_input = false;
         match hit {
             NotchHit::ToggleExpand => {
@@ -689,17 +699,7 @@ mod win_impl {
                 let _ = rt.state.queue_navigate(req, NavDestination::Approval);
                 flush_to_stdout(rt);
             }
-            NotchHit::DragBar => {
-                let mut cursor = POINT::default();
-                let mut wr = RECT::default();
-                unsafe {
-                    let _ = GetCursorPos(&mut cursor);
-                    let _ = GetWindowRect(hwnd, &mut wr);
-                }
-                rt.placement = NotchPlacement::Floating;
-                rt.dragging = true;
-                rt.drag_offset = (cursor.x - wr.left, cursor.y - wr.top);
-            }
+            NotchHit::IslandBody | NotchHit::DragBar => return,
             NotchHit::OpenSession => {
                 let req = next_req_id(rt, "nav-session");
                 let _ = rt.state.queue_navigate(req, NavDestination::Session);
@@ -733,6 +733,9 @@ mod win_impl {
                     flush_to_stdout(rt);
                 }
             }
+            NotchHit::ModelProviderPrev => rt.state.cycle_model_provider(-1),
+            NotchHit::ModelProviderNext => rt.state.cycle_model_provider(1),
+            NotchHit::ModelVisionToggle => rt.state.toggle_model_vision(),
             NotchHit::ModelPickerScrollUp => {
                 rt.state.scroll_model_picker(-3);
             }
@@ -825,6 +828,11 @@ mod win_impl {
                             let dt = (now.saturating_duration_since(rt.last_tick).as_secs_f32())
                                 .clamp(0.004, 0.05);
                             rt.last_tick = now;
+                            // 按住时固定几何；悬停动画若改变宽度，手指下的球体会自行移走。
+                            if rt.press.is_some() {
+                                drain_and_render_overlay(rt, dt);
+                                return LRESULT(0);
+                            }
                             let (tw, th) = target_logical_size(
                                 &rt.state,
                                 rt.mode,
@@ -852,7 +860,7 @@ mod win_impl {
                             }
                         } else if timer_id == TIMER_HOVER_CHECK_ID
                             && rt.hovered_window
-                            && !rt.dragging
+                            && rt.press.is_none()
                         {
                             let mut cursor = POINT::default();
                             let mut wr = RECT::default();
@@ -877,8 +885,10 @@ mod win_impl {
             WM_BRIDGE_EVENT => {
                 let mut should_close = false;
                 let mut activate_input = false;
+                let mut cancel_press = false;
                 if let Ok(mut guard) = runtime_slot().lock() {
                     if let Some(rt) = guard.as_mut() {
+                        let binding = rt.press.as_ref().map(|_| rt.state.binding.clone());
                         while let Ok(item) = rt.bridge_rx.try_recv() {
                             match item {
                                 BridgeInput::Frame(host_msg) => {
@@ -927,6 +937,7 @@ mod win_impl {
                                             if let Some((bx, by)) =
                                                 rt.state.pending_bounds_update.take()
                                             {
+                                                cancel_press |= rt.press.is_some();
                                                 rt.placement = NotchPlacement::Floating;
                                                 rt.pos = (bx, by);
                                             }
@@ -961,12 +972,18 @@ mod win_impl {
                                 }
                             }
                         }
+                        // 显示器变化或重新绑定后不能再把旧拖动的位置写入新绑定。
+                        cancel_press |= binding
+                            .is_some_and(|old| !rt.state.binding_active || old != rt.state.binding);
                         if !should_close {
                             let _ = drain_and_render_overlay(rt, 1.0 / 60.0);
                             ensure_anim_timer(hwnd, rt);
                             present_window(hwnd, rt, activate_input);
                         }
                     }
+                }
+                if cancel_press {
+                    drag::end(hwnd, None);
                 }
                 if should_close {
                     let _ = DestroyWindow(hwnd);
@@ -1043,53 +1060,39 @@ mod win_impl {
                 LRESULT(1)
             }
             WM_LBUTTONDOWN => {
-                let x = (lparam.0 & 0xFFFF) as i16 as f32;
-                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
-                if let Ok(mut guard) = runtime_slot().lock() {
-                    if let Some(rt) = guard.as_mut() {
-                        handle_click(hwnd, rt, x, y);
-                    }
+                let (x, y) = drag::client_point(lparam);
+                let Ok(mut guard) = runtime_slot().lock() else {
+                    return LRESULT(0);
+                };
+                let Some(rt) = guard.as_mut() else {
+                    return LRESULT(0);
+                };
+                let hit = rt
+                    .last_frame
+                    .as_ref()
+                    .map_or(NotchHit::None, |f| f.hit_test(x as f32, y as f32));
+                let start = (rt.pos.0 + x, rt.pos.1 + y);
+                rt.press = drag::Press::start(hit, start, rt.pos, rt.scale);
+                if rt.press.is_some() {
+                    drop(guard);
+                    drag::capture(hwnd);
+                } else {
+                    handle_click(hwnd, rt, hit);
                 }
                 LRESULT(0)
             }
             WM_MOUSEMOVE => {
-                let lx = (lparam.0 & 0xFFFF) as i16 as f32;
-                let ly = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+                let (lx, ly) = drag::client_point(lparam);
                 if let Ok(mut guard) = runtime_slot().lock() {
                     if let Some(rt) = guard.as_mut() {
-                        if rt.dragging {
-                            let mut cursor = POINT::default();
-                            let _ = GetCursorPos(&mut cursor);
-                            let w = rt.last_frame.as_ref().map_or(444, |f| f.width);
-                            let h = rt.last_frame.as_ref().map_or(186, |f| f.height);
-                            let pad = rt.last_frame.as_ref().map_or(18, |f| f.shadow_pad_px);
-                            let area = work_area_for_point(cursor.x, cursor.y);
-                            let (nx, ny) = clamp_origin(
-                                area,
-                                cursor.x - rt.drag_offset.0,
-                                cursor.y - rt.drag_offset.1,
-                                w,
-                                h,
-                                pad,
-                            );
-                            rt.pos = (nx, ny);
-                            let z_order = if rt.always_on_top {
-                                HWND_TOPMOST
-                            } else {
-                                HWND_NOTOPMOST
-                            };
-                            let _ = SetWindowPos(
-                                hwnd,
-                                Some(z_order),
-                                nx,
-                                ny,
-                                0,
-                                0,
-                                SWP_NOACTIVATE | SWP_NOSIZE,
-                            );
-                            if let Some(frame) = rt.last_frame.clone() {
-                                sync_native_input(rt, &frame, nx, ny, false);
+                        if rt.press.is_some() {
+                            const MK_LBUTTON: usize = 1;
+                            if wparam.0 & MK_LBUTTON == 0 {
+                                drop(guard);
+                                drag::end(hwnd, None);
+                                return LRESULT(0);
                             }
+                            drag::follow(hwnd, rt, (rt.pos.0 + lx, rt.pos.1 + ly));
                         } else {
                             let prev_win = rt.hovered_window;
                             let prev_hit = rt.hovered_hit;
@@ -1097,7 +1100,7 @@ mod win_impl {
                             rt.hovered_hit = rt
                                 .last_frame
                                 .as_ref()
-                                .map_or(NotchHit::None, |f| f.hit_test(lx, ly));
+                                .map_or(NotchHit::None, |f| f.hit_test(lx as f32, ly as f32));
                             if !prev_win {
                                 let _ = SetTimer(Some(hwnd), TIMER_HOVER_CHECK_ID, 120, None);
                             }
@@ -1135,22 +1138,11 @@ mod win_impl {
                 LRESULT(0)
             }
             WM_LBUTTONUP => {
-                if let Ok(mut guard) = runtime_slot().lock() {
-                    if let Some(rt) = guard.as_mut() {
-                        if rt.dragging {
-                            rt.dragging = false;
-                            let w = rt.last_frame.as_ref().map_or(444, |f| f.width).max(160) as u32;
-                            let h = rt.last_frame.as_ref().map_or(186, |f| f.height).max(32) as u32;
-                            if rt
-                                .state
-                                .queue_bounds_committed(rt.pos.0, rt.pos.1, w, h)
-                                .is_ok()
-                            {
-                                flush_to_stdout(rt);
-                            }
-                        }
-                    }
-                }
+                drag::end(hwnd, Some(drag::client_point(lparam)));
+                LRESULT(0)
+            }
+            WM_CANCELMODE | WM_CAPTURECHANGED => {
+                drag::end(hwnd, None);
                 LRESULT(0)
             }
             WM_CHAR => {
@@ -1201,6 +1193,7 @@ mod win_impl {
                 LRESULT(0)
             }
             WM_DESTROY => {
+                drag::end(hwnd, None);
                 let _ = KillTimer(Some(hwnd), TIMER_ANIM_ID);
                 let _ = KillTimer(Some(hwnd), TIMER_KEEPALIVE_ID);
                 let _ = KillTimer(Some(hwnd), TIMER_HOVER_CHECK_ID);
@@ -1357,8 +1350,7 @@ mod win_impl {
                 pending_approval_by_sentence: Default::default(),
                 active_attempt_id: None,
                 req_counter: 0,
-                dragging: false,
-                drag_offset: (0, 0),
+                press: None,
                 pos: initial_pos,
                 bridge_rx,
                 stdout_tx,

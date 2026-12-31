@@ -227,6 +227,8 @@ pub struct ModelOption {
     pub model_id: String,
     pub label: String,
     pub provider_name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub supports_vision_input: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -648,6 +650,15 @@ pub enum HostToAssistantMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         assistant_prefs: Option<AssistantPrefsSummary>,
     },
+    #[serde(rename = "host.modelCatalogPage", rename_all = "camelCase")]
+    ModelCatalogPage {
+        binding_id: String,
+        binding_generation: u64,
+        config_revision: u64,
+        offset: usize,
+        last: bool,
+        model_options: Vec<ModelOption>,
+    },
     #[serde(rename = "host.progress", rename_all = "camelCase")]
     Progress {
         binding_id: String,
@@ -957,9 +968,7 @@ fn validate_assistant_message(msg: &AssistantToHostMessage) -> Result<(), ParseE
                 return invalid("Invalid selectModel header");
             }
             if let Some(sel) = selection {
-                if !non_empty_bounded(&sel.provider_id, 256)
-                    || !non_empty_bounded(&sel.model_id, 256)
-                {
+                if !valid_model_field(&sel.provider_id) || !valid_model_field(&sel.model_id) {
                     return invalid("Invalid selectModel selection");
                 }
             }
@@ -1141,6 +1150,21 @@ fn validate_assistant_message(msg: &AssistantToHostMessage) -> Result<(), ParseE
     Ok(())
 }
 
+// Host 的模型字段按 UTF-16 计长。用 UTF-8 字节数会把合法的长中文供应商名误判为整帧无效。
+fn valid_model_field(value: &str) -> bool {
+    !value.trim().is_empty() && value.encode_utf16().count() <= 256
+}
+
+fn valid_model_options(options: &[ModelOption]) -> bool {
+    options.len() <= 48
+        && options.iter().all(|opt| {
+            valid_model_field(&opt.provider_id)
+                && valid_model_field(&opt.model_id)
+                && valid_model_field(&opt.label)
+                && valid_model_field(&opt.provider_name)
+        })
+}
+
 fn validate_host_message(msg: &HostToAssistantMessage) -> Result<(), ParseError> {
     let invalid = |m: &str| Err(ParseError::new(BridgeErrorCode::InvalidFrame, m));
     match msg {
@@ -1181,25 +1205,29 @@ fn validate_host_message(msg: &HostToAssistantMessage) -> Result<(), ParseError>
                 return invalid("Invalid bindingId");
             }
             if let Some(sel) = selected_model {
-                if !non_empty_bounded(&sel.provider_id, 256)
-                    || !non_empty_bounded(&sel.model_id, 256)
-                {
+                if !valid_model_field(&sel.provider_id) || !valid_model_field(&sel.model_id) {
                     return invalid("Invalid selectedModel");
                 }
             }
-            if let Some(options) = model_options {
-                if options.len() > 48 {
-                    return invalid("Too many modelOptions");
-                }
-                for opt in options {
-                    if !non_empty_bounded(&opt.provider_id, 256)
-                        || !non_empty_bounded(&opt.model_id, 256)
-                        || !non_empty_bounded(&opt.label, 256)
-                        || !non_empty_bounded(&opt.provider_name, 256)
-                    {
-                        return invalid("Invalid modelOption entry");
-                    }
-                }
+            if model_options
+                .as_deref()
+                .is_some_and(|options| !valid_model_options(options))
+            {
+                return invalid("Invalid modelOptions");
+            }
+        }
+        HostToAssistantMessage::ModelCatalogPage {
+            binding_id,
+            offset,
+            model_options,
+            ..
+        } => {
+            if !non_empty_bounded(binding_id, 256)
+                || model_options.is_empty()
+                || offset.saturating_add(model_options.len()) > 65536
+                || !valid_model_options(model_options)
+            {
+                return invalid("Invalid modelCatalogPage");
             }
         }
         HostToAssistantMessage::Progress {

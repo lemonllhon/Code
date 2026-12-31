@@ -54,7 +54,7 @@ fn speaking() -> MinimalShellState {
 }
 
 #[test]
-fn hover_reveals_editor_without_moving_the_mic_hit_target_off_center() {
+fn idle_orb_opens_the_editor_and_hover_exposes_an_explicit_voice_button() {
     let state = MinimalShellState::new();
     for scale in [1.0, 1.25, 1.5, 2.5] {
         for hovered in [true, false] {
@@ -64,9 +64,18 @@ fn hover_reveals_editor_without_moving_the_mic_hit_target_off_center() {
             }
             assert_eq!(
                 idle.hit_test(idle.width as f32 / 2.0, idle.height as f32 / 2.0),
-                NotchHit::Mic
+                NotchHit::IslandBody
             );
-            assert_eq!(has(&idle, NotchHit::ToggleExpand), hovered);
+            assert_eq!(has(&idle, NotchHit::Mic), hovered);
+            if hovered {
+                let left = idle.shadow_pad_px as f32 + 24. * scale;
+                let y = idle.height as f32 / 2.;
+                assert_eq!(idle.hit_test(left, y), NotchHit::Mic);
+                assert_eq!(
+                    idle.hit_test(idle.width as f32 - left, y),
+                    NotchHit::ToggleExpand
+                );
+            }
             assert_eq!(idle.hit_test(0., 0.), NotchHit::None);
             assert_eq!(idle.input_rect, None);
         }
@@ -88,10 +97,30 @@ fn floating_hover_keeps_the_initial_orb_position_clickable_during_animation() {
             false,
         );
         assert_eq!(
-            idle.hit_test(idle.shadow_pad_px as f32 + 24., idle.height as f32 / 2.),
-            NotchHit::Mic,
+            idle.hit_test(idle.width as f32 / 2., idle.height as f32 / 2.),
+            NotchHit::IslandBody,
             "width={width}"
         );
+    }
+}
+
+#[test]
+fn compact_body_and_title_drag_regions_do_not_cover_action_buttons() {
+    let mut state = speaking();
+    state.phase = ProgressPhase::Running;
+    state.active_foreground_execution_id = Some("execution".into());
+    for scale in [1., 1.5, 2.5] {
+        let capsule = frame(&state, IslandMode::Compact, scale, true);
+        assert_eq!(
+            capsule.hit_test(capsule.width as f32 / 2., capsule.height as f32 / 2.),
+            NotchHit::IslandBody
+        );
+        assert!(has(&capsule, NotchHit::Stop));
+        assert!(has(&capsule, NotchHit::Mic));
+        let panel = frame(&state, IslandMode::Expanded, scale, true);
+        assert!(has(&panel, NotchHit::DragBar));
+        assert!(has(&panel, NotchHit::ToggleExpand));
+        assert!(has(&panel, NotchHit::OpenSession));
     }
 }
 

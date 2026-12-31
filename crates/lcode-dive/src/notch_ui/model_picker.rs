@@ -1,6 +1,6 @@
 //! Inline model picker card & trigger label helpers for the expanded LCode Dive panel.
 //!
-//! Renders pure display metadata pushed by LCode Host (`host.configSummary.modelOptions`)
+//! Renders the complete display catalog published by LCode Host
 //! and emits hit targets that trigger `assistant.selectModel` / `assistant.navigate`.
 
 use tiny_skia::Pixmap;
@@ -9,7 +9,9 @@ use super::{fill_rounded, stroke_rounded, HitRegion, NotchHit, Palette, Rect, Te
 use crate::state::MinimalShellState;
 
 pub(super) const VISIBLE_MODEL_ROWS: usize = 6;
-const ROW_H: f32 = 28.0;
+// 保留原有六行与最大面板高度，给供应商和视觉筛选单独留一行。
+const ROW_H: f32 = 25.0;
+const FILTER_H: f32 = 24.0;
 const SEP_H: f32 = 5.0;
 const SCROLL_BAR_H: f32 = 22.0;
 const CARD_PAD_Y: f32 = 6.0;
@@ -49,14 +51,25 @@ pub(super) fn picker_height(state: &MinimalShellState) -> f32 {
     if !state.model_picker_open {
         return 0.0;
     }
-    let rows = state.model_options.len().clamp(1, VISIBLE_MODEL_ROWS) as f32;
-    let scroll_h = if state.model_options.len() > VISIBLE_MODEL_ROWS {
+    // 动画每帧都会测量，只需知道是否还有下一行，避免反复构建完整候选列表。
+    let count = state
+        .filtered_model_indices()
+        .take(VISIBLE_MODEL_ROWS + 1)
+        .count();
+    let rows = count.clamp(1, VISIBLE_MODEL_ROWS) as f32;
+    let scroll_h = if count > VISIBLE_MODEL_ROWS {
         SCROLL_BAR_H
     } else {
         0.0
     };
     let card_h = CARD_PAD_Y * 2.0 + ROW_H + SEP_H + rows * ROW_H + scroll_h + SEP_H + ROW_H;
-    CARD_GAP_TOP + card_h
+    CARD_GAP_TOP
+        + card_h
+        + if state.model_options.is_empty() {
+            0.0
+        } else {
+            FILTER_H
+        }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -190,8 +203,81 @@ pub(super) fn render_picker(
     draw_sep(pixmap, y);
     y += SEP_H;
 
-    // 2. 已配置模型列表（最多可视 6 行，支持滚轮或翻页按钮）
-    let total = state.model_options.len();
+    if !state.model_options.is_empty() {
+        let provider = state
+            .model_provider_filter
+            .as_deref()
+            .and_then(|id| state.model_options.iter().find(|opt| opt.provider_id == id));
+        let label = provider
+            .map(|opt| opt.provider_name.as_str())
+            .unwrap_or(if zh {
+                "全部供应商"
+            } else {
+                "All providers"
+            });
+        let vision = Rect {
+            x: row_x + row_w - 100.0,
+            y,
+            w: 100.0,
+            h: FILTER_H,
+        };
+        let arrows = [
+            (NotchHit::ModelProviderPrev, row_x, "‹"),
+            (NotchHit::ModelProviderNext, vision.x - 38.0, "›"),
+        ];
+        for (hit, x, arrow) in arrows {
+            let button = Rect {
+                x,
+                y,
+                w: 32.0,
+                h: FILTER_H,
+            };
+            if hovered_hit == hit {
+                fill_rounded(pixmap, button.scaled(scale), 6.0 * scale, pal.surface_hover);
+            }
+            push_hit(hit, button);
+            push_text(button, arrow.into(), pal.fg, 16.0, true, true);
+        }
+        push_text(
+            Rect {
+                x: row_x + 34.0,
+                y,
+                w: vision.x - row_x - 74.0,
+                h: FILTER_H,
+            },
+            label.into(),
+            pal.fg,
+            11.5,
+            true,
+            true,
+        );
+        let active = state.model_vision_only;
+        let vision_label = match (zh, active) {
+            (true, true) => "✓ 仅视觉",
+            (true, false) => "仅视觉",
+            (false, true) => "✓ Vision only",
+            (false, false) => "Vision only",
+        };
+        fill_rounded(
+            pixmap,
+            vision.scaled(scale),
+            6.0 * scale,
+            if hovered_hit == NotchHit::ModelVisionToggle {
+                pal.surface_hover
+            } else {
+                pal.surface
+            },
+        );
+        if active {
+            stroke_rounded(pixmap, vision.scaled(scale), 6.0 * scale, pal.accent, scale);
+        }
+        push_hit(NotchHit::ModelVisionToggle, vision);
+        push_text(vision, vision_label.into(), pal.fg, 11.0, active, true);
+        y += FILTER_H;
+    }
+
+    // 2. 页码按筛选后的行计算，命中仍引用完整目录，否则同名模型会点到另一家供应商。
+    let total = state.filtered_model_indices().count();
     if total == 0 {
         push_text(
             Rect {
@@ -200,10 +286,16 @@ pub(super) fn render_picker(
                 w: row_w - 20.0,
                 h: ROW_H,
             },
-            if zh {
-                "暂无已配置模型，请先添加模型供应商"
+            if !state.model_options.is_empty() && state.model_vision_only {
+                if zh {
+                    "没有视觉模型，关闭“仅视觉”或切换供应商"
+                } else {
+                    "No vision models. Turn off Vision only or switch providers."
+                }
+            } else if zh {
+                "暂无可用模型，请检查供应商设置"
             } else {
-                "No configured models yet; add a provider"
+                "No available models. Check provider settings."
             }
             .into(),
             pal.muted,
@@ -216,8 +308,12 @@ pub(super) fn render_picker(
         let max_scroll = total.saturating_sub(VISIBLE_MODEL_ROWS);
         let start = state.model_picker_scroll.min(max_scroll);
         let end = (start + VISIBLE_MODEL_ROWS).min(total);
-        for (offset, opt) in state.model_options[start..end].iter().enumerate() {
-            let idx = start + offset;
+        for idx in state
+            .filtered_model_indices()
+            .skip(start)
+            .take(VISIBLE_MODEL_ROWS)
+        {
+            let opt = &state.model_options[idx];
             let hit = NotchHit::SelectModelItem(idx);
             let is_selected = state.selected_model.as_ref().is_some_and(|sel| {
                 sel.provider_id == opt.provider_id && sel.model_id == opt.model_id
@@ -249,12 +345,17 @@ pub(super) fn render_picker(
                     true,
                 );
             }
-            let prov_w = 112.0;
+            let prov_w = if state.model_provider_filter.is_none() {
+                112.0
+            } else {
+                0.0
+            };
+            let badge_w = if opt.supports_vision_input { 52.0 } else { 0.0 };
             push_text(
                 Rect {
                     x: row_x + 24.0,
                     y,
-                    w: row_w - prov_w - 30.0,
+                    w: row_w - prov_w - badge_w - 30.0,
                     h: ROW_H,
                 },
                 opt.label.clone(),
@@ -263,19 +364,39 @@ pub(super) fn render_picker(
                 is_selected,
                 false,
             );
-            push_text(
-                Rect {
-                    x: row_x + row_w - prov_w - 6.0,
-                    y,
-                    w: prov_w,
-                    h: ROW_H,
-                },
-                clip_chars(&opt.provider_name, 14),
-                pal.muted,
-                10.5,
-                false,
-                false,
-            );
+            let provider_x = row_x + row_w - prov_w - 6.0;
+            if opt.supports_vision_input {
+                let badge = Rect {
+                    x: provider_x - badge_w + 2.0,
+                    y: y + 3.0,
+                    w: badge_w - 6.0,
+                    h: ROW_H - 6.0,
+                };
+                stroke_rounded(pixmap, badge.scaled(scale), 5.0 * scale, pal.border, scale);
+                push_text(
+                    badge,
+                    if zh { "视觉" } else { "Vision" }.into(),
+                    pal.subtle,
+                    10.0,
+                    true,
+                    true,
+                );
+            }
+            if prov_w > 0.0 {
+                push_text(
+                    Rect {
+                        x: provider_x,
+                        y,
+                        w: prov_w,
+                        h: ROW_H,
+                    },
+                    opt.provider_name.clone(),
+                    pal.muted,
+                    10.5,
+                    false,
+                    false,
+                );
+            }
             y += ROW_H;
         }
         if total > VISIBLE_MODEL_ROWS {

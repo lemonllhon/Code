@@ -29,6 +29,7 @@ export interface ActiveBindingState {
   activeCuaTurn?: { turnId: string; toolCallId: string };
   latestProgress?: Extract<HostToAssistantMessage, { type: "host.progress" }>;
   progressSeq: number;
+  lastConfigRevision?: number;
   latestSubmitRequestId?: string;
   pendingControls?: Map<string, Promise<void>>;
   seenRequests: Map<string, HostToAssistantMessage>;

@@ -51,6 +51,188 @@ function makeModelView() {
   } as unknown as Awaited<ReturnType<IModelSelectionService["getView"]>>;
 }
 
+test("catalog keeps every eligible provider and native vision beyond the first 48 models", async () => {
+  const view = makeModelView();
+  const first = view.providers[0]!;
+  const second = view.providers[1]!;
+  const model = first.models[0]!;
+  const longName = "模".repeat(255) + "🎈尾";
+  const camera = {
+    ...model,
+    config: {
+      ...model.config,
+      properties: {
+        ...model.config.properties,
+        inputFormat: {
+          supportsImage: true,
+          supportsText: true,
+          supportsPdf: false,
+          supportsVideo: false,
+          supportsAudio: false,
+        },
+      },
+    },
+    catalog: { ...model.catalog, name: longName },
+  };
+  const selected = { providerId: second.providerId, modelId: model.modelId };
+  const modelSelectionService: Pick<IModelSelectionService, "getView"> = {
+    getView: async () => ({
+      ...view,
+      preferredSelection: selected,
+      providers: [
+        {
+          ...first,
+          models: [
+            model,
+            ...Array.from({ length: 50 }, (_, n) => ({ ...model, modelId: "m" + n })),
+          ],
+        },
+        { ...second, providerId: "x".repeat(257) },
+        {
+          ...second,
+          providerName: longName,
+          models: [{ ...model, modelId: "y".repeat(257) }, camera],
+        },
+      ],
+    }),
+  };
+  const summary = await readAssistantModelCatalogSummary(modelSelectionService, selected);
+  assert.equal(summary.modelOptions?.length, 52);
+  assert.equal(summary.modelOptions?.[0]?.supportsVisionInput, undefined);
+  const last = summary.modelOptions?.at(-1);
+  assert.ok(last);
+  assert.equal(last.supportsVisionInput, true);
+  assert.equal(last.providerId, second.providerId);
+  assert.equal(last.modelId, model.modelId);
+  for (const label of [
+    last.providerName,
+    last.label,
+    summary.modelDisplayName,
+    summary.defaultModelDisplayName,
+  ]) {
+    assert.ok(
+      label &&
+        label.length <= 256 &&
+        label.startsWith("模") &&
+        label.isWellFormed() &&
+        !label.includes("\uFFFD"),
+    );
+  }
+  assert.deepEqual(summary.selectedModel, selected);
+  let saved: AppSettings | undefined;
+  const result = await selectAssistantModelOnHost({
+    settingService: {
+      get: async () => ({}) as AppSettings,
+      update: async (patch) => {
+        saved = patch as AppSettings;
+      },
+    },
+    modelSelectionService,
+    selection: selected,
+  });
+  assert.equal(result.status, "accepted");
+  assert.equal(saved?.desktopAssistant?.modelSelection?.providerId, second.providerId);
+});
+
+test("selection validates the same eligible list and never persists an unverified provider", async () => {
+  const view = makeModelView();
+  const first = view.providers[0]!;
+  const modelId = first.models[0]!.modelId;
+  const overlongId = "x".repeat(257);
+  const modelSelectionService: Pick<IModelSelectionService, "getView"> = {
+    getView: async () => ({
+      ...view,
+      providers: [
+        {
+          ...first,
+          providerId: "account",
+          config: { ...first.config, access: { type: "zhipu-account" } },
+        },
+        { ...first, providerId: "malformed", config: { ...first.config, api: undefined } },
+        { ...first, providerId: overlongId },
+      ],
+    }),
+  };
+  const writes: unknown[] = [];
+  const settingService: Pick<ISettingService, "get" | "update"> = {
+    get: async () => ({}) as AppSettings,
+    update: async (patch) => {
+      writes.push(patch);
+    },
+  };
+  const summary = await readAssistantModelCatalogSummary(modelSelectionService, {
+    providerId: overlongId,
+    modelId,
+  });
+  assert.deepEqual(summary.modelOptions, []);
+  assert.equal(summary.selectedModel, undefined);
+  for (const providerId of ["account", "malformed", overlongId]) {
+    const result = await selectAssistantModelOnHost({
+      settingService,
+      modelSelectionService,
+      selection: { providerId, modelId },
+    });
+    assert.equal(result.status, "rejected");
+  }
+  const unavailable = {
+    getView: async () => {
+      throw new Error("offline");
+    },
+  };
+  assert.equal(
+    (await readAssistantModelCatalogSummary(unavailable, undefined)).modelOptions,
+    undefined,
+  );
+  const selection = { providerId: first.providerId, modelId };
+  for (const service of [unavailable, undefined]) {
+    const result = await selectAssistantModelOnHost({
+      settingService,
+      modelSelectionService: service,
+      selection,
+    });
+    assert.equal(result.status, "rejected");
+  }
+  assert.equal(writes.length, 0);
+  const cleared = await selectAssistantModelOnHost({
+    settingService,
+    modelSelectionService: unavailable,
+    selection: null,
+  });
+  assert.equal(cleared.status, "accepted");
+  assert.equal(writes.length, 1);
+});
+
+test("only visible providers sharing a display name get an ordinal and model IDs stay unchanged", async () => {
+  const view = makeModelView();
+  const base = view.providers[0]!;
+  const service: Pick<IModelSelectionService, "getView"> = {
+    getView: async () => ({
+      ...view,
+      providers: [
+        { ...base, providerName: "WorkBuddy", providerId: "empty", models: [] },
+        { ...base, providerName: "WorkBuddy", providerId: "first" },
+        view.providers[1]!,
+        { ...base, providerName: " WorkBuddy ", providerId: "second" },
+      ],
+    }),
+  };
+  const { modelOptions } = await readAssistantModelCatalogSummary(service, undefined);
+  assert.deepEqual(
+    modelOptions?.map(({ providerName, providerId, modelId }) => [
+      providerName,
+      providerId,
+      modelId,
+    ]),
+    [
+      ["1 · WorkBuddy", "first", "gpt-5"],
+      ["1 · WorkBuddy", "first", "gpt-5-mini"],
+      ["Anthropic", "anthropic", "claude-sonnet-4"],
+      ["2 · WorkBuddy", "second", "gpt-5"],
+      ["2 · WorkBuddy", "second", "gpt-5-mini"],
+    ],
+  );
+});
+
 test("readAssistantModelCatalogSummary & selectAssistantModelOnHost persist and validate selections", async () => {
   let settings: AppSettings = {} as AppSettings;
   const settingService: Pick<ISettingService, "get" | "update"> = {
@@ -66,7 +248,7 @@ test("readAssistantModelCatalogSummary & selectAssistantModelOnHost persist and 
   const initial = await readAssistantModelCatalogSummary(modelSelectionService, undefined);
   assert.equal(initial.defaultModelDisplayName, "GPT-5");
   assert.equal(initial.modelDisplayName, undefined);
-  assert.equal(initial.modelOptions.length, 3);
+  assert.equal(initial.modelOptions?.length, 3);
 
   const rejected = await selectAssistantModelOnHost({
     settingService,
@@ -161,7 +343,11 @@ test("router handles assistant.selectModel idempotently and returns selectModel 
     stopExecution: async () => ({ status: "accepted" as const }),
     takeOverComputerUse: async () => ({ status: "accepted" as const }),
     navigate: async () => ({ accepted: true }),
-    selectModel: async ({ selection }: { selection: { providerId: string; modelId: string } | null }) => {
+    selectModel: async ({
+      selection,
+    }: {
+      selection: { providerId: string; modelId: string } | null;
+    }) => {
       selectedCalls.push(selection);
       return { status: "accepted" as const };
     },
