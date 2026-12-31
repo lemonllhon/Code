@@ -344,7 +344,12 @@ impl Surface<'_> {
         .collect()
     }
 
-    pub(super) fn expanded(&mut self, s: &MinimalShellState, shell: Rect, levels: &[f32; 12]) -> f32 {
+    pub(super) fn expanded(
+        &mut self,
+        s: &MinimalShellState,
+        shell: Rect,
+        levels: &[f32; 12],
+    ) -> f32 {
         let zh = s.is_zh();
         let p = self.palette;
         let x = shell.x + 14.;
@@ -369,7 +374,12 @@ impl Surface<'_> {
         if !rows.is_empty() {
             let card_h = 16. + rows.len() as f32 * 21.;
             let card = area(x, cursor_y, shell.w - 28., card_h);
-            fill_rounded(self.pixels, card.scaled(self.scale), 14. * self.scale, p.surface);
+            fill_rounded(
+                self.pixels,
+                card.scaled(self.scale),
+                14. * self.scale,
+                p.surface,
+            );
             for (i, (title, summary)) in rows.into_iter().enumerate() {
                 let row_y = card.y + 8. + i as f32 * 21.;
                 let badge = area(card.x + 10., row_y + 1., 34., 17.);

@@ -268,7 +268,12 @@ fn palette_from_tokens(tokens: &ThemeTokens) -> Option<Palette> {
         bg: (bg.0, bg.1, bg.2, if is_light { 250 } else { 248 }),
         surface: (surface.0, surface.1, surface.2, 255),
         surface_hover: (surface_hover.0, surface_hover.1, surface_hover.2, 255),
-        border: (border.0, border.1, border.2, if is_light { 255 } else { 235 }),
+        border: (
+            border.0,
+            border.1,
+            border.2,
+            if is_light { 255 } else { 235 },
+        ),
         sheen: if is_light {
             (255, 255, 255, 200)
         } else {
