@@ -32,6 +32,7 @@ import {
   collectServiceMemoryDiagnostics,
   createLCodeAgentConnectionScope,
   type LCodeAgentV4ClientMode,
+  type LCodeAgentV4ConnectionContext,
   type WindowHostControllerMutation,
 } from "@lcode/services";
 import {
@@ -157,7 +158,10 @@ import { getRemoteProviderProvisioningExecutor } from "./workspace-runtime/remot
 import { createRemoteWorkspaceServiceCollection } from "./workspace-runtime/remoteWorkspaceServiceCollection.js";
 import { resolveRpcLogLevel, shouldIgnoreClosedFlowStateError } from "./telemetry/rpcLogLevel.js";
 import { createTaskRealtimeBridgeForHostInit } from "./workspace-runtime/taskRealtimeBridge.js";
-import { createWindowHostAttachmentRegistry } from "./workspace-runtime/windowHostAttachmentRegistry.js";
+import {
+  createWindowHostAgentConnection,
+  createWindowHostAttachmentRegistry,
+} from "./workspace-runtime/windowHostAttachmentRegistry.js";
 import { createWindowHostControllerRuntime } from "./workspace-runtime/windowHostControllerService.js";
 import {
   createWindowRemoteConnectionRegistry,
@@ -1709,17 +1713,16 @@ function createControllerRoutedTaskService(
 
 function createAttachmentServiceChannels(
   services: ServiceCollection,
-  clientMode: LCodeAgentV4ClientMode,
+  connection: LCodeAgentV4ConnectionContext,
   attachmentScope: WindowHostAttachmentScope,
   capabilities?: HostRemoteConnectionCapabilities,
 ) {
+  const { clientMode } = connection;
   const agentService = services.getOptional(ILCodeAgentService);
   const connectionScope = agentService
-    ? createLCodeAgentConnectionScope(
-        agentService,
-        { connectionId: `host-rpc-${randomUUID()}`, clientMode },
-        { allowIdleWorkspaceReclaim: attachmentScope.kind === "local" },
-      )
+    ? createLCodeAgentConnectionScope(agentService, connection, {
+        allowIdleWorkspaceReclaim: attachmentScope.kind === "local",
+      })
     : undefined;
   services.register(IWindowControllerService, windowHostControllerRuntime.service);
   const controllerAttachment = windowHostControllerRuntime.createAttachmentService();
@@ -1882,7 +1885,7 @@ function exposeServicesOnMessagePort(
   const server = new NetworkTelemetryChannelServer(new LoggingChannelServer(rawServer, logRpc));
   const attachmentChannels = createAttachmentServiceChannels(
     services,
-    clientMode,
+    createWindowHostAgentConnection(clientMode, attachmentScope),
     attachmentScope,
     capabilities,
   );
@@ -1897,7 +1900,7 @@ function exposeServicesOnMessagePort(
     createChannels: (scope, source) =>
       createAttachmentServiceChannels(
         source,
-        clientMode,
+        createWindowHostAgentConnection(clientMode),
         scope,
         scope.kind === "remote"
           ? windowRemoteConnectionRegistry.resolveScopedCapabilities(scope)
@@ -2581,13 +2584,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
         // 持有已转移 port 等待 Host 内 generation barrier，避免新 attachment 踩过旧 runtime 清理。
         await windowRemoteConnectionRegistry.waitForScopedServices(msg.scope);
       }
-      windowHostAttachmentRegistry.attach({
-        requestId: msg.requestId,
-        attachmentId: msg.attachmentId,
-        clientMode: msg.clientMode,
-        scope: msg.scope,
-        port,
-      });
+      windowHostAttachmentRegistry.attach({ ...msg, port });
       logger.info(
         `attached scoped service port, attachmentId=${msg.attachmentId}, scope=${msg.scope.kind}, clientMode=${msg.clientMode}`,
       );

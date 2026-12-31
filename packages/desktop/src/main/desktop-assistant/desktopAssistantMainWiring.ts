@@ -31,7 +31,8 @@ export function createAppDesktopAssistantController(deps: {
   };
   attachLocalWorkspaceSessionHost: (params: {
     windowId: number;
-    clientMode?: "web-remote-replayable" | "desktop-continuous";
+    clientMode: "desktop-continuous";
+    source: "desktop-assistant";
   }) => {
     process: { postMessage(message: Record<string, unknown>): void };
     port: Electron.MessagePortMain;
@@ -66,6 +67,7 @@ export function createAppDesktopAssistantController(deps: {
       const attached = deps.attachLocalWorkspaceSessionHost({
         windowId,
         clientMode: "desktop-continuous",
+        source: "desktop-assistant",
       });
       return {
         ownerHostId: `window-host-${windowId}`,

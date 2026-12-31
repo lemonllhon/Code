@@ -1,3 +1,5 @@
+import type { NativePointerActionResult } from "./native-helper-v2.js";
+
 export interface RuntimeV2Bridge {
   handleVisualOnlyTool(
     toolName: string,
@@ -10,7 +12,7 @@ export interface RuntimeV2Bridge {
     context: unknown,
     runAction: (yieldSignal?: AbortSignal) => Promise<T>,
     signal?: AbortSignal,
-  ): Promise<{ yieldedToHuman: boolean; result: T | undefined }>;
+  ): Promise<NativePointerActionResult<T>>;
   recordObservation(context: unknown, result: unknown): void;
   clearSession(context: unknown): void;
   dispose(): Promise<void>;

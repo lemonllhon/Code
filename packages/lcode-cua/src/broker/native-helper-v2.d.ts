@@ -21,6 +21,13 @@ export interface NativePointerLeaseEndResult {
   userDelta: { x: number; y: number };
 }
 
+export interface NativePointerActionResult<T> {
+  yieldedToHuman: boolean;
+  result: T | undefined;
+  dispatched?: boolean;
+  reason?: "pointer_lease_busy";
+}
+
 export interface NativeCuaHelperV2Client {
   readonly available: boolean;
   shouldGuardTool(toolName: string, args?: Record<string, unknown>): boolean;
@@ -37,7 +44,7 @@ export interface NativeCuaHelperV2Client {
     expectedPoint: [number, number] | null,
     runAction: (signal?: AbortSignal) => Promise<T>,
     options?: { signal?: AbortSignal },
-  ): Promise<{ yieldedToHuman: boolean; result: T | undefined; dispatched?: boolean }>;
+  ): Promise<NativePointerActionResult<T>>;
   dispose(): Promise<void>;
 }
 

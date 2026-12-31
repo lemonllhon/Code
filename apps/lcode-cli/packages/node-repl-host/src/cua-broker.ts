@@ -157,6 +157,8 @@ function parseContext(value: unknown): ComputerUseRuntimeContext {
   return {
     sessionId: context.sessionId,
     runtimeScope: context.runtimeScope === "subagent" ? "subagent" : "main",
+    // 旧白名单遗漏前台复核，导致 Helper 可能重新激活已切走的窗口。只转发本次请求的布尔真值。
+    ...(context.requireForeground === true ? { requireForeground: true } : {}),
     workspaceKey,
     ...(workspacePath ? { workspacePath } : {}),
     ...(workspaceIdentity ? { workspaceIdentity } : {}),

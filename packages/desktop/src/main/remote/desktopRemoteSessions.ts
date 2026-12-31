@@ -949,12 +949,8 @@ export function createRemoteWorkspaceSessionManager(options: {
   function attachLocalWorkspaceSessionHost(params: {
     windowId: number;
     clientMode?: "web-remote-replayable" | "desktop-continuous";
-  }): {
-    process: ElectronUtilityProcess;
-    port: MessagePortMain;
-    remoteKind: "local";
-    attachmentId: string;
-  } {
+    source?: "desktop-assistant";
+  }) {
     const win = BrowserWindow.fromId(params.windowId);
     if (!win) {
       throw Object.assign(new Error("发起配对的窗口不存在"), {
@@ -970,11 +966,14 @@ export function createRemoteWorkspaceSessionManager(options: {
         requestId: randomUUID(),
         attachmentId,
         clientMode: params.clientMode ?? ("web-remote-replayable" as const),
-        scope: { kind: "local" } as const,
+        scope:
+          params.source === "desktop-assistant" && params.clientMode === "desktop-continuous"
+            ? ({ kind: "local", source: params.source } as const)
+            : ({ kind: "local" } as const),
       },
       [port2],
     );
-    return { process, port: port1, remoteKind: "local", attachmentId };
+    return { process, port: port1, remoteKind: "local" as const, attachmentId };
   }
 
   return {

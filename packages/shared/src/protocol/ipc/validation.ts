@@ -197,7 +197,10 @@ export type WindowHostRemoteWorkspaceDescriptor = z.infer<
 >;
 
 export const windowHostAttachmentScopeSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("local") }).strict(),
+  // 仅 Main 创建的本地端口可标明独立助手，不接受会话命令自报来源。
+  z
+    .object({ kind: z.literal("local"), source: z.literal("desktop-assistant").optional() })
+    .strict(),
   z
     .object({
       kind: z.literal("remote"),

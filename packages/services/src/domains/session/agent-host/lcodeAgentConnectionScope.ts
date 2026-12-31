@@ -21,20 +21,21 @@ import type {
   LCodeAgentWorkspaceTarget,
 } from "./lcodeAgent.js";
 
-export type LCodeAgentV4ClientMode = "desktop-continuous" | "web-remote-replayable";
+import {
+  connectionIdentity,
+  readTrustedLCodeAgentV4Connection,
+  withTrustedConnection,
+  type LCodeAgentV4ClientMode,
+  type LCodeAgentV4ConnectionContext,
+} from "./lcodeAgentConnectionContext.js";
 
-export interface LCodeAgentV4ConnectionContext {
-  connectionId: string;
-  clientMode: LCodeAgentV4ClientMode;
-  role?: "terminal-client" | "trusted-host-relay";
-}
-
-const TRUSTED_CONNECTION_FIELD = "__lcodeTrustedV4Connection";
-const TRUSTED_UNSUBSCRIBE_ROUTE_FIELD = "__lcodeTrustedV4UnsubscribeRoute";
-
-type TrustedConnectionCarrier = {
-  [TRUSTED_CONNECTION_FIELD]?: LCodeAgentV4ConnectionContext;
+export {
+  readTrustedLCodeAgentV4Connection,
+  type LCodeAgentV4ClientMode,
+  type LCodeAgentV4ConnectionContext,
 };
+
+const TRUSTED_UNSUBSCRIBE_ROUTE_FIELD = "__lcodeTrustedV4UnsubscribeRoute";
 
 interface TrustedLCodeAgentV4UnsubscribeRoute {
   topic: string;
@@ -54,46 +55,6 @@ export function readTrustedLCodeAgentV4UnsubscribeRoute(
     return null;
   }
   return route;
-}
-
-/**
- * 该字段只在 host facade → base/remote service proxy 之间传递；facade 会覆盖所有
- * UI 入参中的同名字段，因此 renderer/mobile 不能伪造可信连接模式。
- */
-export function readTrustedLCodeAgentV4Connection(
-  value: unknown,
-): LCodeAgentV4ConnectionContext | null {
-  if (typeof value !== "object" || value === null) return null;
-  const context = (value as TrustedConnectionCarrier)[TRUSTED_CONNECTION_FIELD];
-  if (!context || typeof context.connectionId !== "string") return null;
-  if (
-    context.clientMode !== "desktop-continuous" &&
-    context.clientMode !== "web-remote-replayable"
-  ) {
-    return null;
-  }
-  return {
-    connectionId: context.connectionId,
-    clientMode: context.clientMode,
-  };
-}
-
-function withTrustedConnection<T extends object>(
-  value: T,
-  context: LCodeAgentV4ConnectionContext,
-): T {
-  const forwarded: Record<string, unknown> = {
-    ...(value as unknown as Record<string, unknown>),
-  };
-  // 共享 service 暴露在多个 RPC port 上时，调用方曾能传 profile，且所有
-  // port 共用 workspace fan-out。facade 必须先清掉所有可伪造字段，再写 host 真值。
-  delete forwarded[TRUSTED_CONNECTION_FIELD];
-  delete forwarded["connectionId"];
-  delete forwarded["clientMode"];
-  delete forwarded["deliveryProfile"];
-  delete forwarded["subscriberScope"];
-  forwarded[TRUSTED_CONNECTION_FIELD] = context;
-  return forwarded as T;
 }
 
 function withTrustedUnsubscribeRoute<T extends object>(
@@ -259,10 +220,7 @@ export function createLCodeAgentConnectionScope(
         clientMode: downstream.clientMode,
       };
     }
-    return {
-      connectionId: context.connectionId,
-      clientMode: context.clientMode,
-    };
+    return connectionIdentity(context);
   };
 
   const assertOpen = () => {

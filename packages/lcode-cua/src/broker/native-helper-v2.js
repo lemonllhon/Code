@@ -9,6 +9,16 @@ const EXPECTED_PROTOCOL = "lcode-cua-native/v2";
 const DEFAULT_RPC_TIMEOUT_MS = 1_500;
 const POINTER_LEASE_TOOLS = new Set(["left_click", "click", "left_click_drag", "drag", "scroll"]);
 
+// 本地互斥和原生拒绝都只表示租约占用。误报让权会清除持有者的覆盖层和观察快照。
+function pointerLeaseBusy() {
+  return {
+    reason: "pointer_lease_busy",
+    yieldedToHuman: false,
+    dispatched: false,
+    result: undefined,
+  };
+}
+
 function confirmed(result) {
   const status = result?.structuredContent ?? result;
   return (
@@ -273,7 +283,7 @@ export function createNativeCuaHelperV2Client(options = {}) {
       }
       // 从申请开始就互斥，避免两个并发命令互相覆盖归位快照。缺少二进制可走旧路径，
       // 但明确暂停、握手失败或租约超时后不得再绕过守卫补发。
-      if (activeLease) return { yieldedToHuman: true, dispatched: false, result: undefined };
+      if (activeLease) return pointerLeaseBusy();
       const lease = { id: nextLeaseId++, controller: new AbortController(), yielded: false };
       activeLease = lease;
       const actionSignal = signal
@@ -289,7 +299,8 @@ export function createNativeCuaHelperV2Client(options = {}) {
           start = await beginPointerLease(lease.id);
         } catch (error) {
           signal?.throwIfAborted();
-          if (["paused_by_user", "pointer_lease_busy"].includes(error.message)) {
+          if (error.message === "pointer_lease_busy") return pointerLeaseBusy();
+          if (error.message === "paused_by_user") {
             return { yieldedToHuman: true, dispatched, result: undefined };
           }
           terminate(error);

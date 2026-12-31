@@ -294,6 +294,15 @@ export function createBrokerComputerUseRuntime(options = {}) {
           ),
         );
       }
+      if (guarded.reason === "pointer_lease_busy" && !dispatched) {
+        return brokerProductErrorResult(
+          new BrokerError("Computer Use pointer lease is busy. No input was sent. Do not retry.", {
+            code: "controller_busy",
+            details: { reason: guarded.reason },
+            retryable: false,
+          }),
+        );
+      }
       const result = guarded.result;
       if (toolName === "get_app_state" && args.pointer_only === true)
         return pointerResult(result, args.app_ref);

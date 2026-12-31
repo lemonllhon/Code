@@ -1,5 +1,22 @@
 import type { WindowHostAttachmentScope } from "@lcode/shared";
-import type { LCodeAgentV4ClientMode } from "@lcode/services";
+import type { LCodeAgentV4ClientMode, LCodeAgentV4ConnectionContext } from "@lcode/services";
+import { randomUUID } from "node:crypto";
+
+// 端口来源只取自 Main 附加消息。嵌套 workspace 路由由客户端选择，不能继承或自报助手身份。
+export function createWindowHostAgentConnection(
+  clientMode: LCodeAgentV4ClientMode,
+  portScope?: WindowHostAttachmentScope,
+): LCodeAgentV4ConnectionContext {
+  const connectionId = "host-rpc-" + randomUUID();
+  if (
+    clientMode === "desktop-continuous" &&
+    portScope?.kind === "local" &&
+    portScope.source === "desktop-assistant"
+  ) {
+    return { connectionId, clientMode, source: portScope.source };
+  }
+  return { connectionId, clientMode };
+}
 
 interface WindowHostAttachmentPort {
   once(event: "close", listener: () => void): unknown;

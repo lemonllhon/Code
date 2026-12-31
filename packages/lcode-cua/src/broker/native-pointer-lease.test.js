@@ -65,6 +65,40 @@ test("the native guard denies an already paused lease and does not silently disp
   assert.equal(outcome.dispatched, false);
 });
 
+test("a concurrent pointer request leaves the current lease and its restoration intact", async (t) => {
+  const { guard, requests } = harness(t);
+  const first = await guard(async (signal) => {
+    const overlap = await guard(() => assert.fail("concurrent dispatch"));
+    assert.equal(overlap.yieldedToHuman, false);
+    assert.equal(overlap.dispatched, false);
+    assert.equal(overlap.reason, "pointer_lease_busy");
+    assert.equal(signal.aborted, false);
+    return "first";
+  });
+  assert.equal(first.result, "first");
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["begin_pointer_lease", "end_pointer_lease"],
+  );
+  assert.equal(requests[1].params.restore, true);
+});
+
+test("a native busy reply neither yields to a user nor releases another lease", async (t) => {
+  const { guard, requests, child } = harness(t, ({ request, send }) => {
+    send({ id: request.id, ok: false, error: "pointer_lease_busy" });
+    return true;
+  });
+  const busy = await guard(() => assert.fail("unexpected dispatch"));
+  assert.equal(busy.yieldedToHuman, false);
+  assert.equal(busy.dispatched, false);
+  assert.equal(busy.reason, "pointer_lease_busy");
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["begin_pointer_lease"],
+  );
+  assert.equal(child.stdin.writableEnded, false);
+});
+
 test("a real input event before the begin response preempts dispatch", async (t) => {
   const { guard, requests } = harness(t, ({ request, intervene }) => {
     if (request.method === "begin_pointer_lease") intervene();
@@ -80,8 +114,6 @@ test("human intervention during a drag aborts the in-flight action and suppresse
   let count = 0;
   const outcome = await guard(async (signal) => {
     count++;
-    const overlap = await guard(() => assert.fail("concurrent pointer lease"));
-    assert.equal(overlap.dispatched, false);
     intervene(requests[0].params.leaseId + 1);
     assert.equal(signal.aborted, false);
     intervene();

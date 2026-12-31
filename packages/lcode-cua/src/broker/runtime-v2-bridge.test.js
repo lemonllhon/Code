@@ -109,6 +109,56 @@ test("an explicit negative or uncertain dispatch never emits visual success", as
   }
 });
 
+test("a busy pointer lease reports no dispatch without pretending the user took over", async (t) => {
+  const points = [];
+  let attempts = 0;
+  const { runtime, feedback } = fixture(
+    t,
+    async (_, args, point, send) => {
+      points.push(point);
+      if (points.length > 1) return { result: await send() };
+      return { reason: "pointer_lease_busy", yieldedToHuman: false, dispatched: false };
+    },
+    async ({ params }) => {
+      if (params.method === "get_app_state") {
+        return {
+          ...ok,
+          structuredContent: {
+            app: { pid: 42 },
+            window: { window_id: 13, bounds: [0, 0, 800, 600] },
+            elements: [{ index: 7, bounds: [50, 100, 40, 40] }],
+          },
+        };
+      }
+      attempts++;
+      return ok;
+    },
+  );
+  await runtime.execute({
+    context,
+    toolName: "get_app_state",
+    arguments: { app_ref: click().arguments.app_ref },
+  });
+  const result = await runtime.execute(click());
+  assert.equal(result.isError, true);
+  const error = JSON.parse(result.content[0].text);
+  assert.equal(error.code, "controller_busy");
+  assert.equal(error.details.reason, "pointer_lease_busy");
+  assert.match(error.message, /busy/i);
+  assert.doesNotMatch(error.message, /paused_by_user|manual input/i);
+  assert.equal(error.action_sent, false);
+  assert.equal(error.dispatch_status, "not_sent");
+  assert.equal(error.retryable, false);
+  assert.deepEqual(points, [[70, 120]]);
+  assert.equal(attempts, 0);
+  assert.deepEqual(feedback, []);
+  // 仅新的显式请求允许派发，且已有观察不能被忙状态误触发的让权清空。
+  await runtime.execute(click());
+  assert.deepEqual(points[1], [70, 120]);
+  assert.equal(attempts, 1);
+  assert.deepEqual(feedback, ["left_click"]);
+});
+
 test("manual takeover aborts the in-flight broker and never reports not_sent or repeats", async (t) => {
   const takeover = new AbortController();
   let calls = 0;

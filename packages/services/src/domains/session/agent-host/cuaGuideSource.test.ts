@@ -5,6 +5,7 @@ import type { CommandEnvelope } from "@lcode/shared/lcode-protocol-v4";
 import { withLocalCuaGuideSource } from "./cuaGuideSource.js";
 
 test("guide provenance comes from the authenticated local attachment only", () => {
+  const main = { clientMode: "desktop-continuous" } as const;
   const envelope: CommandEnvelope = {
     type: "sendText",
     clientId: "id",
@@ -19,13 +20,17 @@ test("guide provenance comes from the authenticated local attachment only", () =
     host: "fixture.invalid",
     username: "u",
   });
-  assert.deepEqual(withLocalCuaGuideSource(envelope, {}, "desktop-continuous"), forged);
-  for (const mode of [undefined, "web-remote-replayable"] as const) {
+  assert.deepEqual(withLocalCuaGuideSource(envelope, {}, main), forged);
+  for (const mode of [
+    undefined,
+    { clientMode: "web-remote-replayable" },
+    { ...main, source: "desktop-assistant" },
+  ] as const) {
     assert.deepEqual(withLocalCuaGuideSource(forged, {}, mode), envelope);
   }
   for (const workspace of [{ remoteSessionId: "remote" }, { workspaceIdentity: remote }]) {
-    assert.deepEqual(withLocalCuaGuideSource(forged, workspace, "desktop-continuous"), envelope);
+    assert.deepEqual(withLocalCuaGuideSource(forged, workspace, main), envelope);
   }
   const command = { ...forged, type: "stop" as const };
-  assert.equal(withLocalCuaGuideSource(command, {}, "desktop-continuous").localCuaGuide, undefined);
+  assert.equal(withLocalCuaGuideSource(command, {}, main).localCuaGuide, undefined);
 });

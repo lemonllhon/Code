@@ -5528,7 +5528,7 @@ export function createLCodeAgentService(
             }
             const connection = readTrustedLCodeAgentV4Connection(params);
             const { activationWorkspace: _untrustedActivation, ...wireEnvelope } =
-              withLocalCuaGuideSource(envelope, params, connection?.clientMode);
+              withLocalCuaGuideSource(envelope, params, connection);
             let activationWorkspace: LCodeWorkspaceRef | undefined;
             if (connection && envelope.type === "sendText" && envelope.sessionId) {
               const ownershipKey = v4SubscriptionOwnershipKey({
