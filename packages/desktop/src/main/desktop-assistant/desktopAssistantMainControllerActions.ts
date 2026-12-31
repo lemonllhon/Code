@@ -5,10 +5,7 @@ import {
   resolveModeCapabilitiesFromCua,
   type DesktopAssistantHostBridgeCallbacks,
 } from "./desktopAssistantHostBridge.js";
-import {
-  isLocalDesktopWorkspaceContext,
-  type DesktopAssistantHostBridgeLike,
-} from "./desktopAssistantMainControllerHelpers.js";
+import { type DesktopAssistantHostBridgeLike } from "./desktopAssistantMainControllerHelpers.js";
 import type { ProjectedSessionProgressUpdate } from "./desktopAssistantSessionProjection.js";
 
 export async function pushAssistantConfigSummary(params: {
@@ -17,13 +14,12 @@ export async function pushAssistantConfigSummary(params: {
   ctx?: DesktopAssistantWindowContext;
   nextRevision: number;
 }): Promise<boolean> {
+  const binding = params.coordinator.getActiveBinding();
+  const scopePath = binding?.workspacePath ?? params.ctx?.workspacePath;
   const summary = await params.bridge.readVoiceSummary(
-    params.ctx?.workspacePath
+    scopePath
       ? {
-          workspacePath: params.ctx.workspacePath,
-          ...(params.ctx.workspaceIdentity
-            ? { workspaceIdentity: params.ctx.workspaceIdentity }
-            : {}),
+          workspacePath: scopePath,
         }
       : undefined,
   );
@@ -31,12 +27,13 @@ export async function pushAssistantConfigSummary(params: {
   const modeCapabilities = resolveModeCapabilitiesFromCua(
     cua ? { ...cua, pointerContextAvailable: cua.pointerContextAvailable } : undefined,
   );
+  const modelDisplayName = summary.modelDisplayName ?? params.ctx?.modelDisplayName;
   return params.coordinator.sendConfigSummary({
     configRevision: params.nextRevision,
     theme: params.ctx?.theme ?? "dark",
     ...(params.ctx?.themeTokens ? { themeTokens: params.ctx.themeTokens } : {}),
     locale: params.ctx?.locale ?? summary.locale,
-    ...(params.ctx?.modelDisplayName ? { modelDisplayName: params.ctx.modelDisplayName } : {}),
+    ...(modelDisplayName ? { modelDisplayName } : {}),
     voiceSummary: summary.voiceSummary,
     computerUseSummary: {
       enabled: cua?.cuaEnabled ?? false,
@@ -202,20 +199,18 @@ export function createAssistantBridgeCallbacks(deps: {
   onTakeoverUpdated: (event: CuaTakeoverState) => void;
   onPendingApprovalChange: (id: string | null) => void;
   onSessionCreated: NonNullable<DesktopAssistantHostBridgeLike["watchSession"]>;
+  onResetSession?: (info: { bindingId: string; bindingGeneration: number }) => void;
   emitState: () => void;
 }): DesktopAssistantHostBridgeCallbacks {
   return {
     onNavigate: async ({ ownerWindowId, destination, interactionId }) => {
       const ctx = deps.getWindowContext(ownerWindowId);
-      const binding = deps.getCoordinator()?.getActiveBinding();
-      const sessionId =
-        binding?.ownerWindowId === ownerWindowId && binding.sessionId !== "draft-local-session"
-          ? binding.sessionId
-          : ctx?.sessionId;
+      // 独立桌面助手会话不挂载到主窗口工作区；点击「主窗口」仅唤起 LCode（或直达设置页）。
+      const isSettings = destination.startsWith("settings.");
       const accepted = deps.focusAndNavigateWindow(ownerWindowId, {
         destination,
-        ...(ctx?.workspacePath ? { workspacePath: ctx.workspacePath } : {}),
-        ...(sessionId ? { sessionId } : {}),
+        ...(!isSettings && ctx?.workspacePath ? { workspacePath: ctx.workspacePath } : {}),
+        ...(!isSettings && ctx?.sessionId ? { sessionId: ctx.sessionId } : {}),
         ...(interactionId ? { interactionId } : {}),
       });
       return accepted ? { accepted: true } : { accepted: false, reasonCode: "window_not_found" };
@@ -249,20 +244,13 @@ export function createAssistantBridgeCallbacks(deps: {
     },
     onSessionCreated: (info) => {
       const coordinator = deps.getCoordinator();
-      const binding = coordinator?.getActiveBinding();
-      if (!binding) return false;
-      const ctx = deps.getWindowContext(binding.ownerWindowId);
-      // 更换工作区到换绑完成之间有异步间隙，旧草稿不能在此时覆盖新窗口上下文。
-      if (
-        !ctx ||
-        !isLocalDesktopWorkspaceContext(ctx) ||
-        shouldRebindAssistantForContextChange({ merged: ctx, activeBinding: binding }) ||
-        !coordinator?.promoteDraftSession(info)
-      )
-        return false;
+      if (!coordinator?.promoteDraftSession(info)) return false;
       const { workspacePath, workspaceIdentity, sessionId } = info;
       deps.onSessionCreated({ workspacePath, workspaceIdentity, sessionId });
       return true;
+    },
+    onResetSession: (info) => {
+      deps.onResetSession?.(info);
     },
   };
 }
@@ -282,19 +270,15 @@ export async function dispatchGlobalAssistantShortcutAction(params: {
     const binding = coordinator?.getActiveBinding();
     if (!binding || !params.bridge || !params.activeCuaTurnId) return false;
     coordinator?.sendShortcutAction("takeover");
-    const ctx = params.getWindowContext(binding.ownerWindowId);
-    if (ctx?.workspacePath) {
-      await params.bridge.hostPort
-        .takeOverComputerUse({
-          ownerHostId: binding.ownerHostId,
-          workspacePath: ctx.workspacePath,
-          workspaceIdentity: ctx.workspaceIdentity,
-          sessionId: binding.sessionId,
-          expectedTurnId: params.activeCuaTurnId,
-          clientId: `desktop-assistant-shortcut-${binding.bindingId}`,
-        })
-        .catch(() => undefined);
-    }
+    await params.bridge.hostPort
+      .takeOverComputerUse({
+        ownerHostId: binding.ownerHostId,
+        workspacePath: binding.workspacePath,
+        sessionId: binding.sessionId,
+        expectedTurnId: params.activeCuaTurnId,
+        clientId: `desktop-assistant-shortcut-${binding.bindingId}`,
+      })
+      .catch(() => undefined);
     return true;
   }
   if (!coordinator?.getActiveAssistantPid()) {
@@ -333,19 +317,15 @@ export async function stopActiveAssistantWithTakeover(params: {
 }): Promise<void> {
   const binding = params.coordinator?.getActiveBinding();
   if (binding && params.bridge && params.activeCuaTurnId) {
-    const ctx = params.getWindowContext(binding.ownerWindowId);
-    if (ctx?.workspacePath) {
-      await params.bridge.hostPort
-        .takeOverComputerUse({
-          ownerHostId: binding.ownerHostId,
-          workspacePath: ctx.workspacePath,
-          workspaceIdentity: ctx.workspaceIdentity,
-          sessionId: binding.sessionId,
-          expectedTurnId: params.activeCuaTurnId,
-          clientId: `desktop-assistant-disable-${binding.bindingId}`,
-        })
-        .catch(() => undefined);
-    }
+    await params.bridge.hostPort
+      .takeOverComputerUse({
+        ownerHostId: binding.ownerHostId,
+        workspacePath: binding.workspacePath,
+        sessionId: binding.sessionId,
+        expectedTurnId: params.activeCuaTurnId,
+        clientId: `desktop-assistant-disable-${binding.bindingId}`,
+      })
+      .catch(() => undefined);
   }
   if (params.coordinator) {
     await params.coordinator.stopProcess("owner_closed");

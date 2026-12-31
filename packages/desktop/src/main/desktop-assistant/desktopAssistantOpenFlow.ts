@@ -11,8 +11,9 @@ import type { createDesktopAssistantCoordinator } from "./desktopAssistantCoordi
 import { resolveOpenBindingInputs } from "./desktopAssistantMainControllerActions.js";
 import {
   buildAssistantWindowExtraArgs,
-  isLocalDesktopWorkspaceContext,
+  ensureStandaloneAssistantWorkspaceDir,
   mergeDesktopAssistantWindowContext,
+  STANDALONE_ASSISTANT_WORKSPACE_NAME,
   type DesktopAssistantHostBridgeLike,
 } from "./desktopAssistantMainControllerHelpers.js";
 import type { createDesktopAssistantP3Support } from "./desktopAssistantMainControllerP3.js";
@@ -25,6 +26,7 @@ export async function executeDesktopAssistantOpenFlow(params: {
   request: DesktopAssistantOpenRequest;
   platform: NodeJS.Platform;
   now: () => number;
+  env?: NodeJS.ProcessEnv;
   logger: { warn: (...args: unknown[]) => void };
   windowContexts: Map<number, DesktopAssistantWindowContext>;
   getProbe: () => { status: DesktopAssistantComponentStatus; binaryPath: string | null };
@@ -64,20 +66,9 @@ export async function executeDesktopAssistantOpenFlow(params: {
   );
   params.windowContexts.set(params.windowId, merged);
 
-  if (!isLocalDesktopWorkspaceContext(merged)) {
-    return failOpen("local_only", "Desktop assistant only supports local desktop workspaces");
-  }
-  // 启动探测与握手都可能跨过切换工作区/会话的时刻。只允许最初的本地目标完成绑定。
-  const stillSelected = () => {
-    const selected = params.windowContexts.get(params.windowId);
-    return Boolean(
-      selected &&
-      isLocalDesktopWorkspaceContext(selected) &&
-      (selected.workspaceIdentity?.trim() || selected.workspacePath) ===
-        (merged.workspaceIdentity?.trim() || merged.workspacePath) &&
-      (selected.sessionId?.trim() || "") === (merged.sessionId?.trim() || ""),
-    );
-  };
+  // 独立桌面助手始终运行在专属本地目录 ~/.lcode/desktop-assistant，不绑定主窗口任何项目或会话，
+  // 即使主窗口位于远端 SSH 工作区或未打开项目也可随时唤起。
+  const standaloneWorkspacePath = await ensureStandaloneAssistantWorkspaceDir(params.env);
 
   let probe = params.getProbe();
   const probeStatus =
@@ -85,7 +76,6 @@ export async function executeDesktopAssistantOpenFlow(params: {
       ? probe.status
       : await params.checkComponent();
   probe = params.getProbe();
-  if (!stillSelected()) return failOpen("host_unavailable");
   if (probeStatus.state !== "ready" || !probe.binaryPath) {
     return failOpen(
       probeStatus.state === "incompatible" ? "component_incompatible" : "component_missing",
@@ -101,13 +91,9 @@ export async function executeDesktopAssistantOpenFlow(params: {
       params.windowId,
       probe.binaryPath,
     );
-    const workspacePath = merged.workspacePath!.trim();
-    const workspaceIdentity = merged.workspaceIdentity?.trim();
     const pref = await bridge.readVoiceSummary({
-      workspacePath,
-      ...(workspaceIdentity ? { workspaceIdentity } : {}),
+      workspacePath: standaloneWorkspacePath,
     });
-    if (!stillSelected()) return failOpen("host_unavailable");
     if (!pref.assistantEnabled) {
       params.setStatus("stopped");
       params.emitState();
@@ -115,10 +101,25 @@ export async function executeDesktopAssistantOpenFlow(params: {
     }
     params.p3.setCuaCapabilities(pref.computerUseCapabilities);
     const launchBounds = params.p3.resolveLaunchBounds(pref.assistantPlacement, pref.bounds);
+    const existingBinding = coordinator.getActiveBinding();
+    const standaloneSessionId =
+      existingBinding &&
+      existingBinding.workspaceKey === standaloneWorkspacePath &&
+      coordinator.getActiveAssistantPid()
+        ? existingBinding.sessionId
+        : "draft-local-session";
     const resolved = resolveOpenBindingInputs({
       windowId: params.windowId,
       ownerHostId: bridge.ownerHostId,
-      merged,
+      merged: {
+        ...merged,
+        workspacePath: standaloneWorkspacePath,
+        workspaceIdentity: undefined,
+        remoteSessionId: undefined,
+        workspaceDisplayName: STANDALONE_ASSISTANT_WORKSPACE_NAME,
+        sessionId: standaloneSessionId,
+        sessionDisplayName: pref.locale === "en-US" ? "Standalone session" : "独立会话",
+      },
       pref,
       basenameFn: basename,
     });
@@ -133,10 +134,6 @@ export async function executeDesktopAssistantOpenFlow(params: {
     const result = await coordinator.bindAndEnsureStarted(resolved.bindingTarget, { extraArgs });
     if (coordinator.getActiveBinding()?.bindingId !== result.bindingId)
       return failOpen("host_unavailable");
-    if (!stillSelected()) {
-      coordinator.onOwnerContextChanged(params.windowId);
-      return failOpen("host_unavailable");
-    }
     const launchMs = Math.max(0, params.now() - startedAt);
     params.p3.recordLaunchLatency(result.reusedProcess, launchMs);
     if (launchBounds.recovered && launchBounds.bounds) {
@@ -159,7 +156,7 @@ export async function executeDesktopAssistantOpenFlow(params: {
       sessionId: resolved.sessionId,
     });
     await params.pushConfigSummary();
-    if (!stillSelected() || coordinator.getActiveBinding()?.bindingId !== result.bindingId)
+    if (coordinator.getActiveBinding()?.bindingId !== result.bindingId)
       return failOpen("host_unavailable");
     params.recordDiagnostic({
       timestamp: params.now(),

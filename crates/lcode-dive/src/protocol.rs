@@ -335,6 +335,7 @@ pub enum ControlKind {
     Stop,
     TakeOverComputerUse,
     ResolveApproval,
+    ResetSession,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -475,6 +476,12 @@ pub enum AssistantToHostMessage {
         binding_id: String,
         binding_generation: u64,
         destination: NavDestination,
+    },
+    #[serde(rename = "assistant.resetSession", rename_all = "camelCase")]
+    ResetSession {
+        request_id: String,
+        binding_id: String,
+        binding_generation: u64,
     },
     #[serde(rename = "assistant.dictationStart", rename_all = "camelCase")]
     DictationStart {
@@ -890,9 +897,14 @@ fn validate_assistant_message(msg: &AssistantToHostMessage) -> Result<(), ParseE
             request_id,
             binding_id,
             ..
+        }
+        | AssistantToHostMessage::ResetSession {
+            request_id,
+            binding_id,
+            ..
         } => {
             if !non_empty_bounded(request_id, 256) || !non_empty_bounded(binding_id, 256) {
-                return invalid("Invalid navigate fields");
+                return invalid("Invalid navigate/reset fields");
             }
         }
         AssistantToHostMessage::DictationStart {

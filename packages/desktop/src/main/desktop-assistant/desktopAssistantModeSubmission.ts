@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ICuaPermissionService, ILCodeAgentService } from "@lcode/services";
+import type { ModelSelection } from "@lcode/shared";
 import type {
   DesktopAssistantMode,
   DesktopAssistantModeCapabilities,
@@ -155,6 +156,7 @@ export async function dispatchAssistantModeSubmission(params: {
   pointerRequested?: boolean;
   modeCapabilities?: DesktopAssistantModeCapabilities;
   sessionRunning?: boolean;
+  modelSelection?: ModelSelection;
 }): Promise<{
   status: "accepted" | "duplicate" | "rejected" | "unknown";
   commandId?: string;
@@ -295,6 +297,7 @@ export async function dispatchAssistantModeSubmission(params: {
         type: "createSession",
         payload: {
           workspaceId: params.workspaceIdentity?.trim() || params.workspacePath,
+          ...(params.modelSelection ? { config: { modelSelection: params.modelSelection } } : {}),
         },
         issuedAt: Date.now(),
       },
@@ -317,7 +320,8 @@ export async function dispatchAssistantModeSubmission(params: {
   const reflex = acting ? classifyLocalDesktopReflex(params.text) : null;
   const inputHint = acting ? managedInputHint(params.text) : undefined;
   if (inputHint) finalText = [finalText, "", inputHint].join("\n");
-  if (acting) {
+  // 所有非只读桌面助手轮次（包括「继续」等简短追问）统一保持轻量直达纪律，避免刷 TodoWrite 或写临时脚本。
+  if (!toolDisallowlist) {
     finalText = [
       finalText,
       "",

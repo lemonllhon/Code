@@ -388,6 +388,40 @@ impl MinimalShellState {
         })
     }
 
+    /// 独立桌面助手一键新对话：立即清空当前会话的进度摘要与提示，并通知 Host 切回干净独立会话。
+    pub fn queue_reset_session(
+        &mut self,
+        request_id: impl Into<String>,
+    ) -> Result<(), BridgeErrorCode> {
+        if !self.handshake_accepted {
+            return Err(BridgeErrorCode::HandshakeRequired);
+        }
+        let Some(binding) = self.binding.clone() else {
+            return Err(BridgeErrorCode::BindingMismatch);
+        };
+        if !self.binding_active {
+            return Err(BridgeErrorCode::StaleGeneration);
+        }
+        self.phase = ProgressPhase::Idle;
+        self.step_summary = None;
+        self.plan_summary = None;
+        self.tool_summary = None;
+        self.reply_summary = None;
+        self.last_status_notice = None;
+        self.last_dictation_error = None;
+        self.last_voice_text = None;
+        self.pending_approval = None;
+        self.active_foreground_execution_id = None;
+        self.cua_turn = None;
+        self.takeover_state = None;
+        self.pending_submit_request_id = None;
+        self.enqueue_outbound(AssistantToHostMessage::ResetSession {
+            request_id: request_id.into(),
+            binding_id: binding.binding_id,
+            binding_generation: binding.binding_generation,
+        })
+    }
+
     pub fn queue_dictation_start(
         &mut self,
         request_id: impl Into<String>,

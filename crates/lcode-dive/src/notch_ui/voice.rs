@@ -390,7 +390,13 @@ impl Surface<'_> {
         let x = shell.x + 14.;
         let y = shell.y;
         self.hit(NotchHit::DragBar, area(x, y + 4., shell.w - 28., 46.));
-        self.headline(s, area(x, y + 5., shell.w - 134., 44.), levels, true);
+        self.headline(s, area(x, y + 5., shell.w - 166., 44.), levels, true);
+        self.button(
+            area(x + shell.w - 153., y + 14., 26., 26.),
+            NotchHit::NewSession,
+            "+",
+            false,
+        );
         self.button(
             area(x + shell.w - 121., y + 14., 61., 26.),
             NotchHit::OpenSession,

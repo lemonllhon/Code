@@ -18,6 +18,7 @@ import {
   createDesktopAssistantMainController,
   type DesktopAssistantHostBridgeLike,
 } from "./desktopAssistantMainController.js";
+import { resolveStandaloneAssistantWorkspacePath } from "./desktopAssistantMainControllerHelpers.js";
 import type {
   AssistantBridgeTransport,
   SpawnAssistantBridgeOptions,
@@ -313,7 +314,7 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
     broadcastState: (_ch, snap) => broadcasts.push(snap),
   });
 
-  // 1. Remote workspace must be rejected with local_only.
+  // 1. Standalone assistant runs in ~/.lcode/desktop-assistant even when the main window is on a remote SSH workspace.
   const remoteRes = await controller.openForWindow(1, {
     workspacePath: "/remote/app",
     workspaceIdentity: buildRemoteWorkspaceIdentity("/remote/app", {
@@ -322,23 +323,24 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
       port: 22,
       username: "dev",
     }),
+    headless: true,
   });
-  assert.equal(remoteRes.ok, false);
-  assert.equal(remoteRes.errorCode, "local_only");
+  assert.equal(remoteRes.ok, true);
+  assert.equal(remoteRes.reused, false);
+  assert.ok(
+    hostMessages.some(
+      (m) => m.type === "host.configSummary" && m.modeCapabilities.ask && !m.modeCapabilities.act,
+    ),
+  );
 
-  // 2. Open on local workspace succeeds and pushes configSummary with P1 ask-only modes.
+  // 2. Switching main window to a local workspace reuses the standalone assistant without rebinding or dropping it.
   const openRes = await controller.openForWindow(1, {
     workspacePath: "/workspace/app",
     sessionId: "sess-local-1",
     headless: true,
   });
   assert.equal(openRes.ok, true);
-  assert.equal(openRes.reused, false);
-  assert.ok(
-    hostMessages.some(
-      (m) => m.type === "host.configSummary" && m.modeCapabilities.ask && !m.modeCapabilities.act,
-    ),
-  );
+  assert.equal(openRes.reused, true);
 
   const snap = controller.getSnapshot();
   const bindingId = snap.bindingId!;
@@ -454,20 +456,23 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
   assert.equal(navigations[0]?.windowId, 1);
   assert.equal(navigations[0]?.event.destination, "settings.voice");
 
+  const boundWorkspace = resolveStandaloneAssistantWorkspacePath();
+  const boundSessionId = "draft-local-session";
+
   // 6. CUA operation state projects to assistant and takeover dispatches through originating Host.
   controller.onCuaOperationStateChanged({
     type: "cua-operation-state",
     active: true,
-    sessionId: "sess-local-1",
+    sessionId: boundSessionId,
     turnId: "turn-cua-7",
-    workspacePath: "/workspace/app",
+    workspacePath: boundWorkspace,
   });
   // 真实小窗已绑定时复用同一进程。其他来源与旧回合的结束通知均不能影响当前显示。
   const overlay = { kind: "clickRipple", x: -22, y: 75, label: "点击" } as const;
   controller.onCuaOverlayEvent(
     {
       type: "cua-overlay-event",
-      sessionId: "sess-local-1",
+      sessionId: boundSessionId,
       workspacePath: "/workspace/other",
       event: overlay,
     },
@@ -476,8 +481,8 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
   controller.onCuaOverlayEvent(
     {
       type: "cua-overlay-event",
-      sessionId: "sess-local-1",
-      workspacePath: "/workspace/app",
+      sessionId: boundSessionId,
+      workspacePath: boundWorkspace,
       event: overlay,
     },
     2,
@@ -485,11 +490,11 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
   controller.onCuaOperationStateChanged({
     type: "cua-operation-state",
     active: false,
-    sessionId: "sess-local-1",
+    sessionId: boundSessionId,
     turnId: "stale-turn",
-    workspacePath: "/workspace/app",
+    workspacePath: boundWorkspace,
   });
-  assert.equal(controller.emitOverlayEvent(overlay, "sess-local-1"), true);
+  assert.equal(controller.emitOverlayEvent(overlay, boundSessionId), true);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(
     hostMessages.filter((m) => m.type === "host.overlayEvent"),
@@ -507,8 +512,8 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
   const takeover = {
     schemaVersion: 1,
     source: "desktop-assistant",
-    workspaceKey: "/workspace/app",
-    sessionId: "sess-local-1",
+    workspaceKey: boundWorkspace,
+    sessionId: boundSessionId,
     turnId: "turn-cua-7",
     seq: 1,
     state: "stopping",
@@ -536,7 +541,7 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
   assert.deepEqual(shown(), [overlay, { kind: "clear" }, overlay]);
   assert.equal(controller.getSnapshot().takeoverState, null);
 
-  // 7. Re-opening reuses the single running instance instead of spawning a second process.
+  // 7. Switching main window session and re-opening reuses the single standalone instance without interrupting active CUA.
   const reused = await controller.openForWindow(1, {
     workspacePath: "/workspace/app",
     sessionId: "sess-local-2",
@@ -544,7 +549,7 @@ test("P1 controller enforces local-only, grab-mic exclusion, offline dictation -
   });
   assert.equal(reused.ok, true);
   assert.equal(reused.reused, true);
-  assert.equal(controller.getSnapshot().activeCuaTurnId, null);
+  assert.equal(controller.getSnapshot().activeCuaTurnId, "turn-cua-8");
   assert.equal(controller.emitOverlayEvent(overlay, "sess-local-1"), false);
   assert.ok(broadcasts.length > 0);
 

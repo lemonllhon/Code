@@ -1,3 +1,6 @@
+import { mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   isRemoteWorkspaceIdentity,
   type DesktopAssistantComponentLifecycle,
@@ -11,7 +14,25 @@ import {
   type LocalAudioCaptureLeaseAcquireRequest,
   type LocalAudioCaptureLeaseAcquireResult,
   type LocalAudioCaptureLeaseReleaseRequest,
+  type ModelSelection,
 } from "@lcode/shared";
+
+export const STANDALONE_ASSISTANT_WORKSPACE_NAME = "LCode Dive";
+
+/** 解析桌面助手专属独立本地工作目录（与主窗口业务项目彻底解耦）。 */
+export function resolveStandaloneAssistantWorkspacePath(env?: NodeJS.ProcessEnv): string {
+  const override = env?.LCODE_DESKTOP_ASSISTANT_WORKSPACE?.trim();
+  if (override) return override;
+  return join(homedir(), ".lcode", "desktop-assistant");
+}
+
+export async function ensureStandaloneAssistantWorkspaceDir(
+  env?: NodeJS.ProcessEnv,
+): Promise<string> {
+  const dir = resolveStandaloneAssistantWorkspacePath(env);
+  await mkdir(dir, { recursive: true }).catch(() => undefined);
+  return dir;
+}
 import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
 import type {
   ComponentProbeOptions,
@@ -57,6 +78,8 @@ export interface DesktopAssistantHostBridgeLike {
       vadSilenceAutoStop: boolean;
       overlayEnabled: boolean;
     };
+    modelSelection?: ModelSelection;
+    modelDisplayName?: string;
     bounds?: DesktopAssistantWindowBounds;
   }>;
   persistAssistantBounds?(bounds: DesktopAssistantWindowBounds): Promise<void>;

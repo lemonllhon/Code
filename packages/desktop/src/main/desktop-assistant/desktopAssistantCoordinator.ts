@@ -334,25 +334,20 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
     onOwnerHostExited(hostId: string): void {
       if (binding?.ownerHostId === hostId) invalidateBinding("owner_host_exited", false);
     },
-    promoteDraftSession(info: {
-      workspacePath: string;
-      workspaceIdentity?: string;
-      sessionId: string;
-      bindingId: string;
-      bindingGeneration: number;
-    }): boolean {
+    promoteDraftSession(info: { workspacePath: string; workspaceIdentity?: string; sessionId: string; bindingId: string; bindingGeneration: number }): boolean {
       const sessionId = info.sessionId.trim();
-      if (
-        !binding ||
-        !matchesActiveBinding(info.bindingId, info.bindingGeneration) ||
-        binding.workspaceKey !== (info.workspaceIdentity?.trim() || info.workspacePath) ||
-        binding.sessionId !== "draft-local-session" ||
-        !sessionId ||
-        sessionId === "draft-local-session"
-      )
-        return false;
-      // 首句创建真实会话后仍是同一绑定，重新绑定会中止正在采集的下一句话。
+      if (!binding || !matchesActiveBinding(info.bindingId, info.bindingGeneration) || binding.workspaceKey !== (info.workspaceIdentity?.trim() || info.workspacePath) || binding.sessionId !== "draft-local-session" || !sessionId || sessionId === "draft-local-session") return false;
       binding.sessionId = sessionId;
+      return true;
+    },
+    resetToDraftSession(info: { bindingId: string; bindingGeneration: number }): boolean {
+      if (!binding || !matchesActiveBinding(info.bindingId, info.bindingGeneration)) return false;
+      binding.sessionId = "draft-local-session";
+      binding.activeCuaTurn = undefined;
+      binding.progressSeq += 1;
+      const cleared = buildAssistantProgressFrame(binding, { phase: "idle" }, supportsDetails);
+      binding.latestProgress = cleared;
+      transport?.send(cleared);
       return true;
     },
     projectProgress(
@@ -384,6 +379,7 @@ export function createDesktopAssistantCoordinator(options: DesktopAssistantCoord
             bindingGeneration: binding.bindingGeneration,
             ownerWindowId: binding.ownerWindowId,
             ownerHostId: binding.ownerHostId,
+            workspacePath: binding.workspacePath,
             workspaceKey: binding.workspaceKey,
             sessionId: binding.sessionId,
           }

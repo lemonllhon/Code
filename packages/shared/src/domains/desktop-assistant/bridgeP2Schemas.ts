@@ -5,6 +5,22 @@ const displayNameSchema = z.string().trim().min(1).max(256);
 const summaryTextSchema = z.string().trim().min(1).max(1_024);
 const nonNegIntSchema = z.number().int().nonnegative();
 const posIntSchema = z.number().int().positive();
+const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+export const desktopAssistantThemeTokensSchema = z
+  .object({
+    bg: hexColorSchema,
+    surface: hexColorSchema,
+    surfaceHover: hexColorSchema,
+    border: hexColorSchema,
+    fg: hexColorSchema,
+    subtle: hexColorSchema,
+    muted: hexColorSchema,
+    accent: hexColorSchema,
+    btnFg: hexColorSchema,
+  })
+  .strict();
+export type DesktopAssistantThemeTokens = z.infer<typeof desktopAssistantThemeTokensSchema>;
 
 const bindingHeaderShape = {
   bindingId: nonEmptyIdSchema,

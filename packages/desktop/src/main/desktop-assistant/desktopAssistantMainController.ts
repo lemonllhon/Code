@@ -19,7 +19,6 @@ import {
   createAssistantBridgeCallbacks,
   dispatchGlobalAssistantShortcutAction,
   pushAssistantConfigSummarySafely,
-  shouldRebindAssistantForContextChange,
   stopActiveAssistantWithTakeover,
 } from "./desktopAssistantMainControllerActions.js";
 import { createDesktopAssistantP3Support } from "./desktopAssistantMainControllerP3.js";
@@ -28,7 +27,6 @@ import {
   createDiagnosticRingBuffer,
   createInitialComponentProbe,
   createWindowAudioLeaseTracker,
-  isLocalDesktopWorkspaceContext,
   mergeDesktopAssistantWindowContext,
   type DesktopAssistantHostBridgeLike,
   type DesktopAssistantMainControllerOptions as ControllerOptions,
@@ -202,6 +200,14 @@ export function createDesktopAssistantMainController(
           activeBridge?.watchSession?.(target);
           emitState();
         },
+        onResetSession: (info) => {
+          activeBridge?.stopWatchingSession?.();
+          pendingApprovalInteractionId = null;
+          activeCuaTurnId = null;
+          activeTakeoverState = null;
+          activeCoordinator?.resetToDraftSession(info);
+          emitState();
+        },
         emitState,
       }),
     });
@@ -234,6 +240,7 @@ export function createDesktopAssistantMainController(
       request,
       platform,
       now,
+      env: options.env,
       logger: options.logger,
       windowContexts,
       getProbe: () => cachedProbe,
@@ -337,24 +344,10 @@ export function createDesktopAssistantMainController(
       const merged = mergeDesktopAssistantWindowContext(previous, context);
       windowContexts.set(windowId, merged);
       overlay.syncContext(windowId, context);
-      const local = isLocalDesktopWorkspaceContext(merged);
-      if (local) lastLocalWindowId = windowId;
+      lastLocalWindowId = windowId;
       if (activeOwnerWindowId !== windowId || !activeCoordinator?.getActiveAssistantPid()) return;
-      const activeBinding = activeCoordinator.getActiveBinding();
-      if (
-        !local ||
-        !activeBinding ||
-        shouldRebindAssistantForContextChange({ previous, merged, activeBinding })
-      ) {
-        // 先同步停麦再异步重绑，远程工作区不能继续使用上一份本地会话授权。
-        activeBridge?.stopWatchingSession?.();
-        pendingApprovalInteractionId = null;
-        activeCuaTurnId = null;
-        activeTakeoverState = null;
-        activeCoordinator.onOwnerContextChanged(windowId);
-        if (local && (activeBinding || context.workspacePath)) void openForWindow(windowId, merged);
-        return;
-      }
+      // 独立桌面助手已与主窗口项目/会话解耦：主窗口切换标签页、代码会话或切到远端 SSH 时
+      // 绝不中断或重绑助手，仅同步最新主题配色、语言与助手设置摘要。
       void pushConfigSummaryToAssistant();
     },
     setShortcutsStatus(next: NonNullable<typeof shortcutsStatus>): void {

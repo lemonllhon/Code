@@ -1,7 +1,12 @@
 export const desktopAssistantZhCN = {
   "settings.desktopAssistant.title": "桌面助手",
   "settings.desktopAssistant.subtitle":
-    "在任意应用上方唤起独立 Rust 悬浮小窗，复用当前 LCode 的模型、语音输入与电脑控制接管链路。",
+    "独立运行的 Rust 悬浮小窗，不绑定主窗口任何项目或会话，完整复用 LCode 的模型、技能、语音与电脑控制能力。",
+  "settings.desktopAssistant.model.title": "专属模型（供应商 / 模型）",
+  "settings.desktopAssistant.model.description":
+    "为独立桌面助手单独指定供应商和模型；不选时默认跟随 LCode 全局模型。",
+  "settings.desktopAssistant.model.inherit": "跟随 LCode 默认模型",
+  "settings.desktopAssistant.model.manageProviders": "管理供应商",
   "settings.desktopAssistant.group.display.title": "启用与显示",
   "settings.desktopAssistant.group.display.description":
     "仅保存助手特有的展示与窗口行为；长期模型、语音和权限配置继续由原设置页面负责。",
@@ -41,7 +46,7 @@ export const desktopAssistantZhCN = {
   "settings.desktopAssistant.instance.starting": "正在启动…",
   "settings.desktopAssistant.instance.error": "最近启动失败",
   "settings.desktopAssistant.action.open": "唤起小窗",
-  "settings.desktopAssistant.action.focus": "重新绑定当前会话",
+  "settings.desktopAssistant.action.focus": "聚焦小窗",
   "settings.desktopAssistant.action.close": "关闭小窗",
   "settings.desktopAssistant.action.manage": "管理",
   "settings.desktopAssistant.group.capabilities.title": "已连接的能力",
@@ -146,7 +151,12 @@ export const desktopAssistantZhCN = {
 export const desktopAssistantEnUS: Record<keyof typeof desktopAssistantZhCN, string> = {
   "settings.desktopAssistant.title": "Desktop assistant",
   "settings.desktopAssistant.subtitle":
-    "Summon a lightweight Rust floating window above any app while reusing LCode models, voice input, and Computer Use takeover.",
+    "Standalone Rust floating companion decoupled from workspace sessions while reusing LCode models, skills, voice input, and Computer Use.",
+  "settings.desktopAssistant.model.title": "Assistant model (provider / model)",
+  "settings.desktopAssistant.model.description":
+    "Choose a dedicated provider and model for the desktop assistant, or follow LCode's default model.",
+  "settings.desktopAssistant.model.inherit": "Follow LCode default model",
+  "settings.desktopAssistant.model.manageProviders": "Providers",
   "settings.desktopAssistant.group.display.title": "Enable & display",
   "settings.desktopAssistant.group.display.description":
     "Stores assistant-specific window preferences only. Models, voice, and permissions remain owned by LCode settings.",
@@ -188,7 +198,7 @@ export const desktopAssistantEnUS: Record<keyof typeof desktopAssistantZhCN, str
   "settings.desktopAssistant.instance.starting": "Starting...",
   "settings.desktopAssistant.instance.error": "Last launch failed",
   "settings.desktopAssistant.action.open": "Open assistant",
-  "settings.desktopAssistant.action.focus": "Rebind current session",
+  "settings.desktopAssistant.action.focus": "Focus assistant",
   "settings.desktopAssistant.action.close": "Close assistant",
   "settings.desktopAssistant.action.manage": "Manage",
   "settings.desktopAssistant.group.capabilities.title": "Connected capabilities",

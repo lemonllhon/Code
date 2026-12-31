@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { cuaTakeoverPhaseSchema } from "../../lcode-protocol-v4/cuaTakeover.js";
+import { modelSelectionSchema } from "../providers/model-selection.js";
 import {
   desktopAssistantNavDestinationSchema,
   desktopAssistantThemeTokensSchema,
@@ -33,6 +34,8 @@ export const desktopAssistantSettingsSchema = z
     smoothActionMode: z.boolean().default(true),
     vadSilenceAutoStop: z.boolean().default(true),
     overlayEnabled: z.boolean().default(true),
+    /** 独立桌面助手专属模型覆盖；为 null 或未设置时跟随 LCode 全局默认模型。 */
+    modelSelection: modelSelectionSchema.nullable().optional(),
     bounds: desktopAssistantWindowBoundsSchema.optional(),
   })
   .strict();
@@ -71,6 +74,7 @@ export function resolveDesktopAssistantSettings(
     vadSilenceAutoStop:
       settings?.vadSilenceAutoStop ?? DEFAULT_DESKTOP_ASSISTANT_SETTINGS.vadSilenceAutoStop,
     overlayEnabled: settings?.overlayEnabled ?? DEFAULT_DESKTOP_ASSISTANT_SETTINGS.overlayEnabled,
+    ...(settings?.modelSelection ? { modelSelection: settings.modelSelection } : {}),
     ...(settings?.bounds ? { bounds: settings.bounds } : {}),
   };
 }

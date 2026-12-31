@@ -156,6 +156,8 @@ pub enum NotchHit {
     Stop,
     Takeover,
     OpenSession,
+    NewSession,
+    OpenModelSettings,
     OpenVoiceSettings,
     DraftBox,
 }
@@ -1334,7 +1336,52 @@ fn render_island_inner(
         h: send_size,
     };
     if !has_mid_action {
-        let hint_w = if zh { 66.0 } else { 78.0 };
+        // 模型引导芯片：展示当前独立助手生效的模型（未指定则提示「选模型 ▾」），点击一键直达「设置 → 桌面助手」。
+        let raw_model = state
+            .model_display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty());
+        let model_chip_label: String = match raw_model {
+            Some(name) => {
+                let mut chars = name.chars();
+                let clipped: String = chars.by_ref().take(15).collect();
+                if chars.next().is_some() {
+                    format!("{clipped}…")
+                } else {
+                    clipped
+                }
+            }
+            None => if zh { "选模型 ▾" } else { "Model ▾" }.to_string(),
+        };
+        let hint_w = if zh { 62.0 } else { 72.0 };
+        let model_x = mic_btn.x + mic_btn.w + 6.0;
+        let max_model_w = (submit_btn.x - hint_w - 10.0 - model_x).max(0.0);
+        if max_model_w >= 58.0 {
+            let desired_w = (model_chip_label.chars().count() as f32 * 8.2 + 22.0).clamp(68.0, 148.0);
+            let model_btn = Rect {
+                x: model_x,
+                y: bar_y + 2.0,
+                w: desired_w.min(max_model_w),
+                h: bar_h - 4.0,
+            };
+            let model_bg = if hovered_hit == NotchHit::OpenModelSettings {
+                pal.surface_hover
+            } else {
+                pal.surface
+            };
+            fill_rounded(&mut pixmap, model_btn.scaled(scale), 13.0 * scale, model_bg);
+            push_hit(&mut hits, NotchHit::OpenModelSettings, model_btn);
+            push_text(
+                &mut texts,
+                model_btn,
+                model_chip_label,
+                pal.subtle,
+                11.0,
+                false,
+                true,
+            );
+        }
         push_text(
             &mut texts,
             Rect {

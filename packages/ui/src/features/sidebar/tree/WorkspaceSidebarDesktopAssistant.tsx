@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { isRemoteWorkspaceIdentity, TID_FOOTER_DESKTOP_ASSISTANT_BUTTON } from "@lcode/shared";
+import { TID_FOOTER_DESKTOP_ASSISTANT_BUTTON } from "@lcode/shared";
 import { AlertCircle, RefreshCw, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
@@ -19,10 +19,6 @@ export interface WorkspaceSidebarDesktopAssistantProps {
 }
 
 export function WorkspaceSidebarDesktopAssistant({
-  workspacePath,
-  workspaceIdentity,
-  workspaceRemoteSessionId,
-  activeTaskId,
   onOpenSettings,
 }: WorkspaceSidebarDesktopAssistantProps) {
   const { intl } = useLCodeIntl();
@@ -35,35 +31,23 @@ export function WorkspaceSidebarDesktopAssistant({
     return null;
   }
 
-  const isRemote =
-    Boolean(workspaceRemoteSessionId) ||
-    Boolean(workspaceIdentity?.trim() && isRemoteWorkspaceIdentity(workspaceIdentity.trim()));
+  // 独立桌面助手已脱离主窗口项目/会话运行，在远端工作区同样可直接唤起。
   const componentState = assistant.snapshot?.component.state ?? "missing";
   const isRunning = assistant.snapshot?.status === "running";
   const isDisabled = !assistant.preferences.enabled;
 
-  const tooltip = isRemote
-    ? intl.formatMessage({ id: "desktopAssistant.sidebar.tooltip.remoteOnlyLocal" })
-    : isRunning
-      ? intl.formatMessage({ id: "desktopAssistant.sidebar.tooltip.running" })
-      : componentState === "missing" || componentState === "incompatible"
-        ? intl.formatMessage({ id: "desktopAssistant.sidebar.tooltip.missing" })
-        : intl.formatMessage({ id: "desktopAssistant.sidebar.tooltip.ready" });
+  const tooltip = isRunning
+    ? intl.formatMessage({ id: "desktopAssistant.sidebar.tooltip.running" })
+    : componentState === "missing" || componentState === "incompatible"
+      ? intl.formatMessage({ id: "desktopAssistant.sidebar.tooltip.missing" })
+      : intl.formatMessage({ id: "desktopAssistant.sidebar.tooltip.ready" });
 
   const handleClick = async () => {
-    if (isRemote || isDisabled) {
+    if (isDisabled || !assistant.supported) {
       setPopoverOpen(true);
       return;
     }
-    if (!assistant.supported) {
-      setPopoverOpen(true);
-      return;
-    }
-    const result = await assistant.openAssistant({
-      ...(workspacePath ? { workspacePath } : {}),
-      ...(workspaceIdentity ? { workspaceIdentity } : {}),
-      ...(activeTaskId ? { sessionId: activeTaskId } : {}),
-    });
+    const result = await assistant.openAssistant({});
     if (result.ok) {
       setPopoverOpen(false);
       toast(
@@ -76,8 +60,7 @@ export function WorkspaceSidebarDesktopAssistant({
     if (
       result.errorCode === "component_missing" ||
       result.errorCode === "component_incompatible" ||
-      result.errorCode === "disabled" ||
-      result.errorCode === "local_only"
+      result.errorCode === "disabled"
     ) {
       setPopoverOpen(true);
       return;
@@ -91,13 +74,11 @@ export function WorkspaceSidebarDesktopAssistant({
     );
   };
 
-  const statusDescriptionId = isRemote
-    ? "desktopAssistant.sidebar.popover.remoteDesc"
-    : isDisabled
-      ? "desktopAssistant.sidebar.popover.disabledDesc"
-      : componentState === "incompatible"
-        ? "desktopAssistant.sidebar.popover.incompatibleDesc"
-        : "desktopAssistant.sidebar.popover.missingDesc";
+  const statusDescriptionId = isDisabled
+    ? "desktopAssistant.sidebar.popover.disabledDesc"
+    : componentState === "incompatible"
+      ? "desktopAssistant.sidebar.popover.incompatibleDesc"
+      : "desktopAssistant.sidebar.popover.missingDesc";
 
   return (
     <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
@@ -128,7 +109,7 @@ export function WorkspaceSidebarDesktopAssistant({
                 "size-4",
                 isRunning
                   ? "text-success"
-                  : isDisabled || isRemote
+                  : isDisabled
                     ? "text-foreground-subtle"
                     : "text-foreground",
               )}
@@ -160,7 +141,7 @@ export function WorkspaceSidebarDesktopAssistant({
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {!isRemote && !isDisabled ? (
+          {!isDisabled ? (
             <Button
               type="button"
               variant="outline"

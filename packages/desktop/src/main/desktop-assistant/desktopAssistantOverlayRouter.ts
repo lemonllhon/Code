@@ -235,7 +235,9 @@ export function createDesktopAssistantOverlayRouter(params: {
     syncContext(windowId: number, context: DesktopAssistantWindowContext) {
       // 偏好保存后 UI 用空补丁同步，撤销旧的在途帧并在下一次动作前重读开关。
       if (Object.keys(context).length === 0) clear();
-      const moved = (source: Source) => source.windowId === windowId && !isCurrentContext(source);
+      // 独立桌面助手的活跃视觉轮次与主窗口项目上下文解耦，主窗口切标签时不得误清助手视觉指引。
+      const moved = (source: Source) =>
+        source.windowId === windowId && !isCurrentContext(source) && !isIsland(source);
       // 切换可能发生在 Host 已报告开始但动作尚未派发时，此时画布还没有 owner。
       for (const [key, turn] of turns) {
         if (moved(turn)) turns.delete(key);

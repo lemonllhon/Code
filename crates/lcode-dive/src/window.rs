@@ -700,6 +700,17 @@ mod win_impl {
                 let _ = rt.state.queue_navigate(req, NavDestination::Session);
                 flush_to_stdout(rt);
             }
+            NotchHit::NewSession => {
+                stop_mic_if_any(rt, true);
+                let req = next_req_id(rt, "reset-session");
+                let _ = rt.state.queue_reset_session(req);
+                flush_to_stdout(rt);
+            }
+            NotchHit::OpenModelSettings => {
+                let req = next_req_id(rt, "nav-model");
+                let _ = rt.state.queue_navigate(req, NavDestination::SettingsAssistant);
+                flush_to_stdout(rt);
+            }
             NotchHit::OpenVoiceSettings => {
                 let req = next_req_id(rt, "nav-voice");
                 let _ = rt.state.queue_navigate(req, NavDestination::SettingsVoice);

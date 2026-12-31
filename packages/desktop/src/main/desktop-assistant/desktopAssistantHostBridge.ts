@@ -8,7 +8,11 @@ import {
   IVoiceInputService,
   type CuaAssistantCapabilities,
 } from "@lcode/services";
-import { resolveDesktopAssistantSettings, type DesktopAssistantWindowBounds } from "@lcode/shared";
+import {
+  resolveDesktopAssistantSettings,
+  type DesktopAssistantWindowBounds,
+  type ModelSelection,
+} from "@lcode/shared";
 import type {
   DesktopAssistantNavDestination,
   DesktopAssistantPrefsSummary,
@@ -72,6 +76,7 @@ export interface DesktopAssistantHostBridgeCallbacks {
     workspaceIdentity?: string;
     sessionId: string;
   }) => boolean;
+  onResetSession?: (info: { bindingId: string; bindingGeneration: number }) => void;
 }
 
 const DEFAULT_UNAVAILABLE_CUA: CuaAssistantCapabilities = {
@@ -111,6 +116,7 @@ export function createDesktopAssistantHostBridge(params: {
   const assistantClientId = `desktop-assistant-${randomUUID()}`;
   let v4HandshakePromise: Promise<void> | null = null;
   let lastLocale: "zh-CN" | "en-US" = "zh-CN";
+  let activeModelSelection: ModelSelection | undefined;
 
   // 原因：Local Host 对 terminal-client attachment 强制要求 helloConversationV4 -> initializeConversationV4，
   // 并将所有后续命令的 envelope.clientId 与握手绑定的 clientId 严格比对。
@@ -168,6 +174,8 @@ export function createDesktopAssistantHostBridge(params: {
     progressDetail: "compact" | "detailed";
     assistantEnabled: boolean;
     assistantPrefs: DesktopAssistantPrefsSummary;
+    modelSelection?: ModelSelection;
+    modelDisplayName?: string;
     bounds?: DesktopAssistantWindowBounds;
   }> {
     const [settings, voiceSnapshot, computerUseCapabilities] = await Promise.all([
@@ -192,6 +200,8 @@ export function createDesktopAssistantHostBridge(params: {
     });
     const pref = resolveDesktopAssistantSettings(settings.desktopAssistant);
     lastLocale = settings.locale === "en-US" ? "en-US" : "zh-CN";
+    activeModelSelection = pref.modelSelection ?? undefined;
+    const modelDisplayName = pref.modelSelection?.modelId?.trim() || undefined;
     return {
       locale: lastLocale,
       voiceSummary,
@@ -206,6 +216,8 @@ export function createDesktopAssistantHostBridge(params: {
         vadSilenceAutoStop: pref.vadSilenceAutoStop,
         overlayEnabled: pref.overlayEnabled,
       },
+      ...(activeModelSelection ? { modelSelection: activeModelSelection } : {}),
+      ...(modelDisplayName ? { modelDisplayName } : {}),
       ...(pref.bounds ? { bounds: pref.bounds } : {}),
     };
   }
@@ -240,39 +252,31 @@ export function createDesktopAssistantHostBridge(params: {
     async submitText(input) {
       const generation = submissionGeneration;
       return dispatchAssistantModeSubmission({
-        agentService,
-        cuaPermissionService,
-        targetStore,
-        workspacePath: input.workspacePath,
-        workspaceIdentity: input.workspaceIdentity,
-        sessionId: input.sessionId,
-        bindingId: input.bindingId,
-        bindingGeneration: input.bindingGeneration,
-        requestId: input.requestId,
-        clientId: assistantClientId,
-        ensureReady: ensureAgentV4Handshake,
+        agentService, cuaPermissionService, targetStore,
+        workspacePath: input.workspacePath, workspaceIdentity: input.workspaceIdentity,
+        sessionId: input.sessionId, bindingId: input.bindingId, bindingGeneration: input.bindingGeneration,
+        requestId: input.requestId, clientId: assistantClientId, ensureReady: ensureAgentV4Handshake,
         isCurrent: () => !disposed && generation === submissionGeneration,
-        onSessionCreated: (sessionId) => {
-          if (disposed) return false;
-          // 异步创建返回时可能已经换绑，等待 Main 核验原绑定之后再切换监听。
-          return (
-            params.callbacks.onSessionCreated?.({
-              bindingId: input.bindingId,
-              bindingGeneration: input.bindingGeneration,
-              workspacePath: input.workspacePath,
-              ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
-              sessionId,
-            }) ?? false
-          );
-        },
-        text: input.text,
-        mode: input.mode,
-        targetRefId: input.targetRefId,
-        autoResolveTarget: input.autoResolveTarget,
-        pointerRequested: input.pointerRequested,
-        modeCapabilities: input.modeCapabilities,
-        sessionRunning: sessionProjection.isRunning(),
+        onSessionCreated: (sessionId) =>
+          !disposed &&
+          (params.callbacks.onSessionCreated?.({
+            bindingId: input.bindingId, bindingGeneration: input.bindingGeneration,
+            workspacePath: input.workspacePath,
+            ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
+            sessionId,
+          }) ?? false),
+        text: input.text, mode: input.mode, targetRefId: input.targetRefId,
+        autoResolveTarget: input.autoResolveTarget, pointerRequested: input.pointerRequested,
+        modeCapabilities: input.modeCapabilities, sessionRunning: sessionProjection.isRunning(),
+        ...(activeModelSelection ? { modelSelection: activeModelSelection } : {}),
       });
+    },
+    async resetSession(input) {
+      submissionGeneration++;
+      targetStore.invalidateBinding();
+      sessionProjection.stop();
+      params.callbacks.onResetSession?.({ bindingId: input.bindingId, bindingGeneration: input.bindingGeneration });
+      return { status: "accepted" };
     },
     async resolveApproval(input) {
       return resolveBridgeApprovalViaV4({

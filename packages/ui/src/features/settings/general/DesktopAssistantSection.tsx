@@ -1,5 +1,4 @@
 import {
-  isRemoteWorkspaceIdentity,
   type DesktopAssistantComponentManageRequest,
   type DesktopAssistantPlacement,
   type DesktopAssistantProgressDetail,
@@ -13,6 +12,7 @@ import { useDesktopAssistant } from "@/features/desktop-assistant/useDesktopAssi
 import type { SettingsSectionId } from "@/features/settings/shell/model/settingsNavigation.js";
 import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
 import { DesktopAssistantCapabilitiesAndDiagnostics } from "./DesktopAssistantCapabilitiesAndDiagnostics.js";
+import { DesktopAssistantModelRow } from "./DesktopAssistantModelRow.js";
 
 export interface DesktopAssistantSectionProps {
   workspacePath?: string | null;
@@ -29,17 +29,11 @@ export function DesktopAssistantSection({
   workspacePath,
   workspaceIdentity,
   remoteSessionId,
-  activeTaskId,
   onSelectSection,
 }: DesktopAssistantSectionProps) {
   const { intl } = useLCodeIntl();
   const platform = usePlatform();
   const assistant = useDesktopAssistant(platform);
-
-  const isLocalWorkspace =
-    Boolean(workspacePath?.trim()) &&
-    !remoteSessionId &&
-    !(workspaceIdentity?.trim() && isRemoteWorkspaceIdentity(workspaceIdentity.trim()));
 
   const instanceStatus = assistant.snapshot?.status ?? "stopped";
   const instanceLabel =
@@ -51,15 +45,8 @@ export function DesktopAssistantSection({
       : intl.formatMessage({ id: `settings.desktopAssistant.instance.${instanceStatus}` });
 
   const handleLaunchFromSettings = async () => {
-    if (!isLocalWorkspace) {
-      toast(intl.formatMessage({ id: "desktopAssistant.toast.localOnly" }), { variant: "warning" });
-      return;
-    }
-    const result = await assistant.openAssistant({
-      ...(workspacePath ? { workspacePath } : {}),
-      ...(workspaceIdentity ? { workspaceIdentity } : {}),
-      ...(activeTaskId ? { sessionId: activeTaskId } : {}),
-    });
+    // 独立桌面助手不再绑定主窗口工作区或会话，在任意（含远端）标签页下均可直接唤起。
+    const result = await assistant.openAssistant({});
     if (result.ok) {
       toast(
         intl.formatMessage({
@@ -151,6 +138,15 @@ export function DesktopAssistantSection({
               }
             />
           }
+        />
+        <DesktopAssistantModelRow
+          workspacePath={workspacePath}
+          workspaceIdentity={workspaceIdentity}
+          remoteSessionId={remoteSessionId}
+          modelSelection={assistant.preferences.modelSelection}
+          disabled={assistant.savingPreferences}
+          onChange={(modelSelection) => void assistant.updatePreferences({ modelSelection })}
+          onSelectSection={onSelectSection}
         />
         <SettingsRow
           label={intl.formatMessage({ id: "settings.desktopAssistant.placement.title" })}
