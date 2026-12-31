@@ -15,6 +15,7 @@ import type {
 } from "@lcode/shared/desktop-assistant";
 import type { CuaTakeoverState } from "@lcode/shared/lcode-protocol-v4";
 import {
+  ensureBridgeAgentV4Handshake,
   mapVoiceDictationEvent,
   summarizeVoiceAvailability,
   wrapMainElectronPort,
@@ -62,6 +63,11 @@ export interface DesktopAssistantHostBridgeCallbacks {
   onVoiceConfigChanged?: () => void;
   onTakeoverState?: (state: CuaTakeoverState) => void;
   onSessionProgress?: (update: ProjectedSessionProgressUpdate) => void;
+  onSessionCreated?: (info: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    sessionId: string;
+  }) => void;
 }
 
 const DEFAULT_UNAVAILABLE_CUA: CuaAssistantCapabilities = {
@@ -98,9 +104,25 @@ export function createDesktopAssistantHostBridge(params: {
   );
 
   const targetStore = createDesktopAssistantTargetPreviewStore();
+  const assistantClientId = `desktop-assistant-${randomUUID()}`;
+  let v4HandshakePromise: Promise<void> | null = null;
   let lastLocale: "zh-CN" | "en-US" = "zh-CN";
+
+  // 原因：Local Host 对 terminal-client attachment 强制要求 helloConversationV4 -> initializeConversationV4，
+  // 并将所有后续命令的 envelope.clientId 与握手绑定的 clientId 严格比对。
+  function ensureAgentV4Handshake(): Promise<void> {
+    if (v4HandshakePromise) return v4HandshakePromise;
+    const pending = ensureBridgeAgentV4Handshake({ agentService, clientId: assistantClientId });
+    v4HandshakePromise = pending;
+    void pending.catch(() => {
+      if (v4HandshakePromise === pending) v4HandshakePromise = null;
+    });
+    return pending;
+  }
+
   const sessionProjection = createDesktopAssistantSessionProjection({
     agentService,
+    ensureReady: ensureAgentV4Handshake,
     onUpdate: (update) => {
       if (!disposed) params.callbacks.onSessionProgress?.(update);
     },
@@ -217,6 +239,21 @@ export function createDesktopAssistantHostBridge(params: {
         bindingId: input.bindingId,
         bindingGeneration: input.bindingGeneration,
         requestId: input.requestId,
+        clientId: assistantClientId,
+        ensureReady: ensureAgentV4Handshake,
+        onSessionCreated: (sessionId) => {
+          if (disposed) return;
+          void sessionProjection.watch({
+            workspacePath: input.workspacePath,
+            ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
+            sessionId,
+          });
+          params.callbacks.onSessionCreated?.({
+            workspacePath: input.workspacePath,
+            ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
+            sessionId,
+          });
+        },
         text: input.text,
         mode: input.mode,
         targetRefId: input.targetRefId,
@@ -234,13 +271,14 @@ export function createDesktopAssistantHostBridge(params: {
       await params.callbacks.onBoundsCommitted?.(input);
     },
     async stopExecution(input) {
+      await ensureAgentV4Handshake();
       const ack = await agentService.sendConversationCommandV4({
         workspacePath: input.workspacePath,
         ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
         clientMode: "desktop-continuous",
         envelope: {
           commandId: randomUUID(),
-          clientId: "desktop-assistant-stop",
+          clientId: assistantClientId,
           sessionId: input.sessionId,
           type: "stop",
           payload: { expectedForegroundExecutionId: input.expectedForegroundExecutionId },
@@ -251,13 +289,14 @@ export function createDesktopAssistantHostBridge(params: {
       return { status: "rejected", reasonCode: ack.reasonCode };
     },
     async takeOverComputerUse(input) {
+      await ensureAgentV4Handshake();
       const ack = await agentService.sendConversationCommandV4({
         workspacePath: input.workspacePath,
         ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
         clientMode: "desktop-continuous",
         envelope: {
           commandId: randomUUID(),
-          clientId: input.clientId,
+          clientId: assistantClientId,
           sessionId: input.sessionId,
           type: "takeOverComputerUse",
           payload: { expectedTurnId: input.expectedTurnId },

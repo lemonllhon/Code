@@ -194,6 +194,11 @@ export function createAssistantBridgeCallbacks(deps: {
   onVoiceConfigChanged: () => void;
   onTakeoverUpdated: (state: CuaTakeoverState["state"]) => void;
   onPendingApprovalChange: (id: string | null) => void;
+  onSessionCreated?: (info: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    sessionId: string;
+  }) => void;
   emitState: () => void;
 }): Parameters<
   typeof import("./desktopAssistantHostBridge.js").createDesktopAssistantHostBridge
@@ -240,6 +245,7 @@ export function createAssistantBridgeCallbacks(deps: {
       )
         deps.emitState();
     },
+    onSessionCreated: deps.onSessionCreated,
   };
 }
 
@@ -317,4 +323,47 @@ export async function stopActiveAssistantWithTakeover(params: {
   if (params.coordinator) {
     await params.coordinator.stopProcess("owner_closed");
   }
+}
+
+export async function pushAssistantConfigSummarySafely(params: {
+  bridge: DesktopAssistantHostBridgeLike | null;
+  coordinator: ReturnType<typeof createDesktopAssistantCoordinator> | null;
+  ctx?: DesktopAssistantWindowContext;
+  nextRevision: number;
+  now: () => number;
+  recordDiagnostic: (entry: {
+    timestamp: number;
+    category: "bridge";
+    code: "config_summary_refresh_failed";
+  }) => void;
+}): Promise<void> {
+  if (!params.bridge || !params.coordinator) return;
+  try {
+    await pushAssistantConfigSummary({
+      bridge: params.bridge,
+      coordinator: params.coordinator,
+      ctx: params.ctx,
+      nextRevision: params.nextRevision,
+    });
+  } catch (_summaryError) {
+    // 刷新摘要失败不中断正在进行的绑定，记为结构化诊断即可。
+    void _summaryError;
+    params.recordDiagnostic({
+      timestamp: params.now(),
+      category: "bridge",
+      code: "config_summary_refresh_failed",
+    });
+  }
+}
+
+export function shouldRebindAssistantForContextChange(params: {
+  merged: DesktopAssistantWindowContext;
+  activeBinding: { workspaceKey: string; sessionId: string } | null | undefined;
+}): boolean {
+  if (!params.activeBinding || !params.merged.workspacePath?.trim()) return false;
+  const workspaceKey =
+    params.merged.workspaceIdentity?.trim() || params.merged.workspacePath.trim();
+  const incomingSession = params.merged.sessionId?.trim();
+  if (workspaceKey !== params.activeBinding.workspaceKey) return true;
+  return Boolean(incomingSession && incomingSession !== params.activeBinding.sessionId);
 }

@@ -63,6 +63,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export function createDesktopAssistantSessionProjection(params: {
   agentService: ILCodeAgentService;
+  ensureReady?: () => Promise<void>;
   onUpdate: (update: ProjectedSessionProgressUpdate) => void;
 }) {
   let activeSub: {
@@ -213,6 +214,10 @@ export function createDesktopAssistantSessionProjection(params: {
     };
 
     try {
+      if (params.ensureReady) {
+        await params.ensureReady();
+      }
+      if (generation !== myGen) return;
       const result = await params.agentService.subscribeConversationV4({
         workspacePath: target.workspacePath,
         ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),

@@ -74,7 +74,7 @@ sequenceDiagram
 
 ## 3. `crates/lcode-dive` P1 能力与 BUADive 提取边界
 
-从只读基线 `BUADive` (`ab3cfb13`, MIT) 提取并重构两类纯展示/采音能力到 `crates/lcode-dive`：
+从只读基线 `BUADive` (`ab3cfb13`, The Unlicense) 提取并重构两类纯展示/采音能力到 `crates/lcode-dive`：
 
 1. **16 kHz PCM 重采样与分帧采音（`src/audio.rs`）**：
    - 提取 `BUADive/crates/buadive-voice/src/resampler.rs` 的 17-tap Hann 窗 sinc 重采样器与 80 Hz DC 阻断高通滤波器（零外部依赖），配合 `Pcm16kPacketizer` 输出严格符合桥接契约的 `1..=3,200` 字节偶对齐 s16le 帧（100 ms/帧，最多 1,200 帧）与实时音量波形电平。

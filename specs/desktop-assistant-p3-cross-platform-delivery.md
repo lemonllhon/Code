@@ -7,14 +7,14 @@
 
 P3 在 P0 安全边界、P1 悬浮小窗与 P2 受控操作基础上，完成跨平台能力矩阵、受校验组件安装/修复/忙碌延迟替换与失败自动回退、多屏与显示器拔出位置恢复、脱敏本地诊断与性能基线，以及共用 Computer Use 的视觉稳定性门禁与旧版 Helper 能力降级验证。
 
-| 能力 / 状态 | 唯一所有者 | 职责与不变式 |
-| --- | --- | --- |
-| 组件版本清单与安装/修复/回退 | Desktop Main `desktopAssistantComponentManager.ts` + [lcode-dive-release.json](../packages/desktop/resources/lcode-dive-release.json) | 校验平台架构、SHA-256 摘要、离线 `--self-check`（协议版本与零执行器边界）；录音或 CUA 活动期间延迟替换（`deferred_busy`）；升级后握手失败自动回退上一个可信兼容版本；任何失败均不影响原会话与已下载语音模型 |
-| 禁用与卸载收口 | Desktop Main `desktopAssistantMainController.ts` + `desktopAssistantShortcuts.ts` | 关闭/禁用助手前取消活跃录音、若存在活跃 CUA 轮次按原身份请求接管、注销助手系统全局快捷键并失效旧绑定，保留原会话、模型与语音资产 |
-| 多屏与显示器拔出位置恢复 | Desktop Main `desktopAssistantDisplayBounds.ts` + Rust `crates/lcode-dive/src/window.rs` | 仅在拖动结束经 `assistant.boundsCommitted` 提交经校验位置并写入 `ISettingService`；显示器移除、DPI/分辨率变化或坐标越界时自动钳位回可见主工作区，并通过 `host.boundsUpdated` 同步回悬浮小窗 |
-| 跨平台能力矩阵与显式降级 | Desktop Main `desktopAssistantPlatformCapabilities.ts` | 按 Windows / macOS / Linux（X11 vs Wayland）实测特征生成能力与降级原因码；缺失能力禁用对应入口并清晰说明原因，绝不静默伪造支持或回退整屏截图 |
-| 脱敏本地诊断与性能基线 | Desktop Main `desktopAssistantMainController.ts` + `desktop-assistant-p3-benchmark.mjs` | 仅记录分类、版本、耗时、RSS/体积及 `unknown`/`timeout` 计数；严禁写入对话正文、转写文本、窗口内容或凭据；超时与未知结果单独统计，绝不计入成功 |
-| 共用 CUA 视觉门禁与旧版 Helper 兼容 | `packages/lcode-cua/src/broker/runtime.js` + `apps/lcode-cli/plugins/lcode-cua-plugin/scripts/context-guard.mjs` | 自动视觉等待与未验证实验默认保持关闭；视觉摘要对比仅在显式 `compareWithPrevious: true` 时比较两次已授权同窗同尺寸截图且零额外截图、不改变派发条件；旧版 Helper 缺失 `pointerContext`/`safeInput`/`interrupt`/`pasteTarget`/`richPaste` 时按能力精确 fail-closed |
+| 能力 / 状态                         | 唯一所有者                                                                                                                            | 职责与不变式                                                                                                                                                                                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 组件版本清单与安装/修复/回退        | Desktop Main `desktopAssistantComponentManager.ts` + [lcode-dive-release.json](../packages/desktop/resources/lcode-dive-release.json) | 校验平台架构、SHA-256 摘要、离线 `--self-check`（协议版本与零执行器边界）；录音或 CUA 活动期间延迟替换（`deferred_busy`）；升级后握手失败自动回退上一个可信兼容版本；任何失败均不影响原会话与已下载语音模型                                                     |
+| 禁用与卸载收口                      | Desktop Main `desktopAssistantMainController.ts` + `desktopAssistantShortcuts.ts`                                                     | 关闭/禁用助手前取消活跃录音、若存在活跃 CUA 轮次按原身份请求接管、注销助手系统全局快捷键并失效旧绑定，保留原会话、模型与语音资产                                                                                                                                |
+| 多屏与显示器拔出位置恢复            | Desktop Main `desktopAssistantDisplayBounds.ts` + Rust `crates/lcode-dive/src/window.rs`                                              | 仅在拖动结束经 `assistant.boundsCommitted` 提交经校验位置并写入 `ISettingService`；显示器移除、DPI/分辨率变化或坐标越界时自动钳位回可见主工作区，并通过 `host.boundsUpdated` 同步回悬浮小窗                                                                     |
+| 跨平台能力矩阵与显式降级            | Desktop Main `desktopAssistantPlatformCapabilities.ts`                                                                                | 按 Windows / macOS / Linux（X11 vs Wayland）实测特征生成能力与降级原因码；缺失能力禁用对应入口并清晰说明原因，绝不静默伪造支持或回退整屏截图                                                                                                                    |
+| 脱敏本地诊断与性能基线              | Desktop Main `desktopAssistantMainController.ts` + `desktop-assistant-p3-benchmark.mjs`                                               | 仅记录分类、版本、耗时、RSS/体积及 `unknown`/`timeout` 计数；严禁写入对话正文、转写文本、窗口内容或凭据；超时与未知结果单独统计，绝不计入成功                                                                                                                   |
+| 共用 CUA 视觉门禁与旧版 Helper 兼容 | `packages/lcode-cua/src/broker/runtime.js` + `apps/lcode-cli/plugins/lcode-cua-plugin/scripts/context-guard.mjs`                      | 自动视觉等待与未验证实验默认保持关闭；视觉摘要对比仅在显式 `compareWithPrevious: true` 时比较两次已授权同窗同尺寸截图且零额外截图、不改变派发条件；旧版 Helper 缺失 `pointerContext`/`safeInput`/`interrupt`/`pasteTarget`/`richPaste` 时按能力精确 fail-closed |
 
 ## 2. 组件安装、忙碌延迟替换与失败自动回退
 
@@ -60,13 +60,13 @@ sequenceDiagram
 
 ## 4. 跨平台能力矩阵与降级规则
 
-| 平台与会话环境 | 原生悬浮窗 | 置顶与多屏定位 | 指针只读（`pointerReadOnly`） | 语音触发模式 | 典型降级原因码 |
-| --- | --- | --- | --- | --- | --- |
-| Windows（x64 / arm64） | 支持（Win32 分层窗口） | 支持（按显示器工作区钳位） | Helper 1.0.10 就绪时支持 | 点击/全局键切换（无全局钩子松键） | `helper_legacy_incompatible` / `shortcut_conflict` |
-| macOS（arm64 / x64） | P3 仅 `--bridge-stdio`（原生 AppKit 浮窗未打包前显式标注） | 按平台受限 | 须辅助功能 + 录屏双授权 + Helper 1.0.10 | 点击/全局键切换 | `native_window_unavailable` / `screen_recording_denied` / `accessibility_denied` |
-| Linux · X11 | P3 仅 `--bridge-stdio` | X11 可用 | Helper 1.0.10 就绪时支持 | 点击/全局键切换 | `native_window_unavailable` / `helper_legacy_incompatible` |
-| Linux · Wayland | P3 仅 `--bridge-stdio` | 窗口绝对定位与置顶受限 | 受限禁用（零整屏回退） | 点击/全局键切换 | `wayland_pointer_restricted` / `wayland_positioning_restricted` / `native_window_unavailable` |
-| Web / 手机远控（`web-remote-replayable`） | 不显示本机入口 | 不适用 | 禁止通过小窗或远控触发本机键鼠/麦 | 沿用现有 Web 语音规则 | `local_only` |
+| 平台与会话环境                            | 原生悬浮窗                                                 | 置顶与多屏定位             | 指针只读（`pointerReadOnly`）           | 语音触发模式                      | 典型降级原因码                                                                                |
+| ----------------------------------------- | ---------------------------------------------------------- | -------------------------- | --------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------- |
+| Windows（x64 / arm64）                    | 支持（Win32 分层窗口）                                     | 支持（按显示器工作区钳位） | Helper 1.0.10 就绪时支持                | 点击/全局键切换（无全局钩子松键） | `helper_legacy_incompatible` / `shortcut_conflict`                                            |
+| macOS（arm64 / x64）                      | P3 仅 `--bridge-stdio`（原生 AppKit 浮窗未打包前显式标注） | 按平台受限                 | 须辅助功能 + 录屏双授权 + Helper 1.0.10 | 点击/全局键切换                   | `native_window_unavailable` / `screen_recording_denied` / `accessibility_denied`              |
+| Linux · X11                               | P3 仅 `--bridge-stdio`                                     | X11 可用                   | Helper 1.0.10 就绪时支持                | 点击/全局键切换                   | `native_window_unavailable` / `helper_legacy_incompatible`                                    |
+| Linux · Wayland                           | P3 仅 `--bridge-stdio`                                     | 窗口绝对定位与置顶受限     | 受限禁用（零整屏回退）                  | 点击/全局键切换                   | `wayland_pointer_restricted` / `wayland_positioning_restricted` / `native_window_unavailable` |
+| Web / 手机远控（`web-remote-replayable`） | 不显示本机入口                                             | 不适用                     | 禁止通过小窗或远控触发本机键鼠/麦       | 沿用现有 Web 语音规则             | `local_only`                                                                                  |
 
 ## 5. `lcode-dive-bridge` v1 P3 增量消息
 
@@ -90,17 +90,32 @@ sequenceDiagram
 
 在 Windows x64 宿主机上对离线编译的 `crates/lcode-dive/target/release/lcode-dive.exe` 运行 `pnpm exec tsx packages/desktop/scripts/desktop-assistant-p3-benchmark.mjs` 的实测结果如下：
 
-| 指标 | 实测结果（Windows x64 · `--release`） | 说明 |
-| --- | --- | --- |
-| 组件体积（`lcode-dive.exe`） | `1,056,256 B`（约 `1.01 MB`） | 离线独立构建，零语音模型、零第二执行器依赖 |
-| 空闲常驻内存（WorkingSet64） | `6,385,664 B`（约 `6.09 MB`） | 真实运行态子进程采样 |
-| 空闲累计 CPU 时间 | `15.62 ms` | 冷启动握手并待机采样 |
-| 冷启动 + stdio 握手（8 次） | P50 `16.78 ms` / P95 `27.76 ms` | 含子进程拉起与 `assistant.hello` / `host.helloAck` |
-| 热唤起 / 单实例重绑（20 次） | P50 `0.00 ms` / P95 `0.02 ms` | 复用既有子进程仅下发 `host.bindingUpdated` |
-| 听写桥接分发（20 次） | P50 `0.00 ms` / P95 `0.01 ms` | 桥接层分发耗时（不含外部/离线 ASR 推理耗时） |
-| 接管回执投影（20 次） | P50 `0.01 ms` / P95 `0.02 ms` | Host 释放回执投影至小窗耗时 |
-| 截图字节与模型请求数对比 | `ask`: `0 B` / `1` 次；`look`（指针只读）: `0 B` / `1` 次 | 与原会话同条件持平，零整屏截图外发 |
-| 安全与异常计数 | 误点 `0`、重复写入 `0`、接管后输入 `0`、未授权外发 `0`、`unknown` `0`、`timeout` `0` | 超时与未知结果单独计数 |
+| 指标                         | 实测结果（Windows x64 · `--release`）                                                | 说明                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| 组件体积（`lcode-dive.exe`） | `1,056,256 B`（约 `1.01 MB`）                                                        | 离线独立构建，零语音模型、零第二执行器依赖         |
+| 空闲常驻内存（WorkingSet64） | `6,385,664 B`（约 `6.09 MB`）                                                        | 真实运行态子进程采样                               |
+| 空闲累计 CPU 时间            | `15.62 ms`                                                                           | 冷启动握手并待机采样                               |
+| 冷启动 + stdio 握手（8 次）  | P50 `16.78 ms` / P95 `27.76 ms`                                                      | 含子进程拉起与 `assistant.hello` / `host.helloAck` |
+| 热唤起 / 单实例重绑（20 次） | P50 `0.00 ms` / P95 `0.02 ms`                                                        | 复用既有子进程仅下发 `host.bindingUpdated`         |
+| 听写桥接分发（20 次）        | P50 `0.00 ms` / P95 `0.01 ms`                                                        | 桥接层分发耗时（不含外部/离线 ASR 推理耗时）       |
+| 接管回执投影（20 次）        | P50 `0.01 ms` / P95 `0.02 ms`                                                        | Host 释放回执投影至小窗耗时                        |
+| 截图字节与模型请求数对比     | `ask`: `0 B` / `1` 次；`look`（指针只读）: `0 B` / `1` 次                            | 与原会话同条件持平，零整屏截图外发                 |
+| 安全与异常计数               | 误点 `0`、重复写入 `0`、接管后输入 `0`、未授权外发 `0`、`unknown` `0`、`timeout` `0` | 超时与未知结果单独计数                             |
 
 > [!NOTE]
 > **跨平台真机验证范围说明**：本轮在 Windows x64 宿主机完成了真实 Rust release/debug 二进制、Win32 多屏工作区钳位与真实 Chromium 设置页 E2E 验证；macOS（arm64/x64）与 Linux（X11/Wayland）的能力矩阵、权限拒绝对照、显示后端降级原因码与旧版 Helper 能力拒收已由自动化回归测试覆盖，真机原生窗口与平台权限弹窗仍须在对应 macOS/Linux 真机环境中按 §4 矩阵逐项验收。
+
+## 9. 实机联调闭环与灵动岛交互升级
+
+针对实机打包后发现的链路断链与浮窗体验差距，明确以下不变式并纳入回归验证：
+
+1. **Local Host V4 握手与统一 `clientId`**：`desktopAssistantHostBridge` 连接本地窗口 Local Host attachment 后，必须先执行一次幂等 V4 握手（`helloConversationV4` → `initializeConversationV4({ clientId: assistantClientId })`），且所有 `sendText` / `createSession` / `stop` / `takeOverComputerUse` 命令统一携带同一 `assistantClientId`，避免触发 `fault.connection.handshakeRequired` 或 `fault.command.clientMismatch`。
+2. **空白草稿自动创建真实会话与活跃 `sessionId` 实时同步**：
+   - Renderer `useDesktopAssistantRootBridge` 实时同步当前本地工作区的活跃 `activeTaskId`（`sessionId`）到 Main，并在已绑定状态下自动重绑并切换会话进度投影；
+   - 若用户尚未创建会话（`sessionId` 为空或草稿占位），提交文本前先发 V4 `createSession({ workspaceId })` 取得真实 `sessionId`，再发送 `sendText` 并将新会话 ID 同步回小窗与主窗口。
+3. **Host `cua-permission` 本地白名单完整性**：`cuaDiagnosticsAttachment.ts` 仅对本地 `desktop-continuous` attachment 透传 `probeAssistantCapabilities`、`listTargetWindows`、`readConfirmedTargetScope`；手机与远端连接仍返回空对象隔离。
+4. **三态弹性灵动岛与原生中文 IME 输入（`crates/lcode-dive`）**：
+   - **静息态（Idle 极简岛）**：默认启动为顶部居中极简胶囊（约 `88×30` 逻辑像素，带柔和投影、状态光点与悬停微弹反馈），不遮挡桌面工作区；点击或快捷键丝滑展开。
+   - **紧凑态（Compact 胶囊，约 `336×44`）**：听写时展示动态声纹与实时转写字幕 + 圆形停录键；AI 执行或电脑控制进行中自动收拢为紧凑胶囊，实时滚动当前步骤并保留醒目「停止 / 接管」圆钮，避免遮挡目标操作窗口。
+   - **展开输入态（Expanded 弹性卡片）**：60fps 临界阻尼弹簧平滑变形 + DPI 感知物理像素缩放 + 多层柔光阴影；在 Windows 下通过独立无边框拥有子窗托管原生 Win32 多行 `EDIT` 控件，原生支持全部中文输入法（IME）、光标选区与粘贴，并随行数自动伸缩；发送仅在收到 `SubmitAck::Accepted` 后清空草稿，拒绝/失败时保留草稿并在岛内明示原因；点击不可用的「看一看 / 帮我做」提示具体原因并支持一键前往 Computer Use 设置。
+   - **安全红线不变**：保持零 `Win32_UI_Input_KeyboardAndMouse`、零 `Win32_UI_Accessibility`、零第二执行器与 100% 离线构建。

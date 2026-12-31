@@ -5,7 +5,10 @@ use std::process::{Command, Stdio};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use lcode_dive::notch_ui::{render_notch, NotchDetail, NotchHit};
+use lcode_dive::notch_ui::{
+    render_island, render_notch, target_logical_size, IslandMode, IslandMotion, NotchDetail,
+    NotchHit,
+};
 use lcode_dive::protocol::{
     parse_assistant_to_host_line, parse_host_to_assistant_line, AssistantCapability, AssistantMode,
     AssistantToHostMessage, BindingStateKind, BindingSummary, BoundsUpdateReason, BridgeErrorCode,
@@ -804,4 +807,113 @@ fn p3_bounds_commit_and_display_removed_recovery_roundtrip() {
         })
         .unwrap();
     assert_eq!(state.pending_bounds_update, Some((420, 12)));
+}
+
+#[test]
+fn dynamic_island_three_states_preserve_draft_on_reject_and_explain_disabled_modes() {
+    let mut state = MinimalShellState::new();
+    state
+        .handle_host_message(HostToAssistantMessage::HelloAck {
+            protocol: BRIDGE_PROTOCOL.into(),
+            protocol_version: BRIDGE_VERSION,
+            accepted: true,
+            error_code: None,
+            capabilities: vec![AssistantCapability::Draft, AssistantCapability::Progress],
+            binding: Some(BindingSummary {
+                binding_id: "bind-island".into(),
+                binding_generation: 1,
+                mode_capabilities: ModeCapabilities {
+                    ask: true,
+                    look: false,
+                    act: false,
+                },
+            }),
+        })
+        .unwrap();
+
+    // Idle pill has compact dimensions, soft shadow padding, and no native input overlay.
+    let (iw, ih) = target_logical_size(&state, IslandMode::Idle, NotchDetail::Compact, false);
+    let mut motion = IslandMotion::new(iw, ih);
+    let idle_frame = render_island(
+        &state,
+        IslandMode::Idle,
+        &motion,
+        NotchDetail::Compact,
+        &[0.0; 12],
+        NotchHit::None,
+        1.5,
+        true,
+    );
+    assert!(idle_frame.shadow_pad_px > 0);
+    assert!(idle_frame.input_rect.is_none());
+
+    // Spring transitions smoothly toward Expanded dimensions and exposes native IME input rect.
+    let (ew, eh) = target_logical_size(&state, IslandMode::Expanded, NotchDetail::Compact, false);
+    for _ in 0..120 {
+        if motion.advance(ew, eh, false, false, 1.0 / 60.0) {
+            break;
+        }
+    }
+    assert!((motion.width.value - ew).abs() < 1.0);
+    let exp_frame = render_island(
+        &state,
+        IslandMode::Expanded,
+        &motion,
+        NotchDetail::Compact,
+        &[0.0; 12],
+        NotchHit::None,
+        1.5,
+        true,
+    );
+    assert!(exp_frame.input_rect.is_some());
+    assert!(exp_frame.hits.iter().any(|h| h.hit == NotchHit::ModeActDisabled));
+
+    // Clicking disabled Act mode explains the exact reason and surfaces 1-click CUA settings link.
+    state.explain_mode_unavailable(AssistantMode::Act);
+    assert!(state.last_status_notice.is_some());
+    let notice_frame = render_island(
+        &state,
+        IslandMode::Expanded,
+        &motion,
+        NotchDetail::Compact,
+        &[0.0; 12],
+        NotchHit::None,
+        1.0,
+        true,
+    );
+    assert!(notice_frame
+        .hits
+        .iter()
+        .any(|h| h.hit == NotchHit::OpenComputerUseSettings));
+
+    // Rejected submit preserves draft text and displays reason; Accepted submit clears & requests collapse.
+    state.set_draft("帮我打开日历");
+    state.queue_submit("req-rej-1").unwrap();
+    state
+        .handle_host_message(HostToAssistantMessage::SubmitAck {
+            request_id: "req-rej-1".into(),
+            binding_id: "bind-island".into(),
+            binding_generation: 1,
+            status: SubmitAckStatus::Rejected,
+            reason_code: Some("session_busy".into()),
+            command_id: None,
+        })
+        .unwrap();
+    assert_eq!(state.draft_text, "帮我打开日历");
+    assert!(!state.should_collapse_after_submit);
+    assert!(state.last_status_notice.as_deref().unwrap_or("").contains("session_busy"));
+
+    state.queue_submit("req-ok-2").unwrap();
+    state
+        .handle_host_message(HostToAssistantMessage::SubmitAck {
+            request_id: "req-ok-2".into(),
+            binding_id: "bind-island".into(),
+            binding_generation: 1,
+            status: SubmitAckStatus::Accepted,
+            reason_code: None,
+            command_id: Some("cmd-2".into()),
+        })
+        .unwrap();
+    assert_eq!(state.draft_text, "");
+    assert!(state.should_collapse_after_submit);
 }

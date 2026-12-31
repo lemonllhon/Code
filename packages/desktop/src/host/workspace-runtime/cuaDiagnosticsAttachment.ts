@@ -23,6 +23,17 @@ export function attachCuaDiagnostics(
     getStatus: service.getStatus.bind(service),
     restartHelper: service.restartHelper.bind(service),
     testWindowRead: service.testWindowRead.bind(service),
+    // 原因：桌面助手挂接本地 desktop-continuous attachment 时通过该通道探测能力与只读预览目标窗口，
+    // 漏透传会导致 Method not found 并永久锁死「看一看 / 帮我做」。非本地/手机分支上方已返回空对象隔离。
+    ...(typeof service.probeAssistantCapabilities === "function"
+      ? { probeAssistantCapabilities: service.probeAssistantCapabilities.bind(service) }
+      : {}),
+    ...(typeof service.listTargetWindows === "function"
+      ? { listTargetWindows: service.listTargetWindows.bind(service) }
+      : {}),
+    ...(typeof service.readConfirmedTargetScope === "function"
+      ? { readConfirmedTargetScope: service.readConfirmedTargetScope.bind(service) }
+      : {}),
     async testInput(path, key, id, locale) {
       if (disposed || pending || (key != null && typeof key !== "string"))
         return { ok: false, reason: "unavailable" };

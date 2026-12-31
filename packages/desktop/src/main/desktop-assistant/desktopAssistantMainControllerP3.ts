@@ -159,16 +159,35 @@ export function createDesktopAssistantP3Support(options: {
       fallbackRepairSourcePath: string | null;
       recheck: () => Promise<void>;
       snapshot: () => DesktopAssistantRuntimeSnapshot;
+      recordDiagnostic?: (entry: {
+        timestamp: number;
+        category: "component";
+        code: string;
+        version?: string;
+      }) => void;
+      emitState?: () => void;
     },
   ): Promise<DesktopAssistantComponentManageResult> {
+    const finish = (
+      res: DesktopAssistantComponentManageResult,
+    ): DesktopAssistantComponentManageResult => {
+      runtime.recordDiagnostic?.({
+        timestamp: options.now(),
+        category: "component",
+        code: res.reasonCode ?? `component_${res.status}`,
+        version: res.snapshot?.component.version ?? undefined,
+      });
+      runtime.emitState?.();
+      return res;
+    };
     if (!manager) {
-      return {
+      return finish({
         ok: false,
         status: "failed",
         reasonCode: "component_manager_unconfigured",
         errorMessage: "Managed component installation directory is not configured",
         snapshot: runtime.snapshot(),
-      };
+      });
     }
     const outcome = await manager.manage(request, {
       isBusy: runtime.isBusy,
@@ -178,13 +197,13 @@ export function createDesktopAssistantP3Support(options: {
     if (outcome.status === "applied" || outcome.status === "rolled_back") {
       await runtime.recheck();
     }
-    return {
+    return finish({
       ok: outcome.ok,
       status: outcome.status,
       ...(outcome.reasonCode ? { reasonCode: outcome.reasonCode } : {}),
       ...(outcome.errorMessage ? { errorMessage: outcome.errorMessage } : {}),
       snapshot: runtime.snapshot(),
-    };
+    });
   }
 
   async function flushDeferredUpgradeIfIdle(

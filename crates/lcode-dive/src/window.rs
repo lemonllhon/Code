@@ -1,7 +1,7 @@
-//! Native floating Dynamic Notch window runtime for LCode Dive.
+//! Native floating Dynamic Island window runtime for LCode Dive.
 //!
-//! Win32 layered window presentation adapted from BUADive (commit ab3cfb13, MIT license):
-//! `crates/buadive-app/src/notch/windows.rs`.
+//! Win32 layered window presentation and spring lifecycle adapted from BUADive
+//! (commit ab3cfb13, The Unlicense): `crates/buadive-app/src/notch/windows.rs`.
 //!
 //! Contains zero global hotkey injection, zero OS input synthesis, zero UIA inspection,
 //! and zero network clients. Communicates exclusively over the private stdio bridge.
@@ -18,13 +18,16 @@ pub struct WindowLaunchConfig {
 }
 
 #[cfg(windows)]
-pub fn run_native_window_bridge(config: WindowLaunchConfig) -> std::io::Result<std::process::ExitCode> {
+pub fn run_native_window_bridge(
+    config: WindowLaunchConfig,
+) -> std::io::Result<std::process::ExitCode> {
     win_impl::run(config)
 }
 
 #[cfg(not(windows))]
-pub fn run_native_window_bridge(_config: WindowLaunchConfig) -> std::io::Result<std::process::ExitCode> {
-    // macOS/Linux native window backends arrive in P3; headless --bridge-stdio works cross-platform today.
+pub fn run_native_window_bridge(
+    _config: WindowLaunchConfig,
+) -> std::io::Result<std::process::ExitCode> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "native floating window backend is currently built for Windows; use --bridge-stdio on this platform",
@@ -36,6 +39,7 @@ mod win_impl {
     use std::io::{self, BufRead, Write};
     use std::process::ExitCode;
     use std::sync::{mpsc, Mutex, OnceLock};
+    use std::time::Instant;
 
     use base64::engine::general_purpose::STANDARD;
     use base64::Engine;
@@ -43,37 +47,47 @@ mod win_impl {
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
-        GetMonitorInfoW, MonitorFromPoint, SelectObject, SetBkMode, SetTextColor, AC_SRC_ALPHA,
-        AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, CLEARTYPE_QUALITY,
-        CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_CENTER,
-        DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_NORMAL, FW_SEMIBOLD,
-        MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, TRANSPARENT,
+        GetDC, GetDeviceCaps, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject,
+        SetBkMode, SetTextColor, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+        BLENDFUNCTION, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH,
+        DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, FF_SWISS,
+        FW_NORMAL, FW_SEMIBOLD, LOGPIXELSX, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        OUT_DEFAULT_PRECIS, TRANSPARENT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
-        GetMessageW, GetWindowRect, LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassW,
-        SetWindowDisplayAffinity, SetWindowPos, ShowWindow, SystemParametersInfoW,
-        TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW, HWND_NOTOPMOST,
-        HWND_TOPMOST, IDC_ARROW, MSG, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW,
-        SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA,
-        WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CHAR, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN,
-        WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-        WS_POPUP,
+        GetMessageW, GetWindowRect, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
+        RegisterClassW, SetCursor, SetTimer, SetWindowDisplayAffinity, SetWindowPos, ShowWindow,
+        SystemParametersInfoW, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
+        HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, MSG, SPI_GETWORKAREA,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
+        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CHAR,
+        WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_SETCURSOR,
+        WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
 
     use super::WindowLaunchConfig;
     use crate::audio::{start_default_mic_capture, CaptureEvent, MicCaptureHandle};
-    use crate::notch_ui::{render_notch, NotchDetail, NotchFrame, NotchHit, NotchPlacement};
+    use crate::native_input::{
+        NativeInputOverlay, WM_INPUT_CHANGED, WM_INPUT_ESCAPE, WM_INPUT_SUBMIT,
+    };
+    use crate::notch_ui::{
+        render_island, target_logical_size, IslandMode, IslandMotion, NotchDetail, NotchFrame,
+        NotchHit, NotchPlacement, IDLE_H, IDLE_W,
+    };
     use crate::protocol::{
         parse_host_to_assistant_line, AssistantMode, AssistantToHostMessage, BridgeErrorCode,
-        HostToAssistantMessage, NavDestination, ShortcutActionKind, TargetPreviewMode, TargetScope,
-        TargetWindowHandle, MAX_CONTROL_FRAME_BYTES,
+        HostToAssistantMessage, NavDestination, ProgressPhase, ShortcutActionKind,
+        TargetPreviewMode, TargetScope, TargetWindowHandle, MAX_CONTROL_FRAME_BYTES,
     };
     use crate::state::MinimalShellState;
 
     const WM_BRIDGE_EVENT: u32 = WM_APP + 1;
     const WM_AUDIO_EVENT: u32 = WM_APP + 2;
+    const TIMER_ANIM_ID: usize = 1;
+    const TIMER_KEEPALIVE_ID: usize = 2;
+    const TIMER_HOVER_CHECK_ID: usize = 3;
     const VK_BACK: usize = 0x08;
     const VK_RETURN: usize = 0x0D;
     const VK_ESCAPE: usize = 0x1B;
@@ -86,12 +100,20 @@ mod win_impl {
 
     struct WindowRuntime {
         state: MinimalShellState,
-        expanded: bool,
+        mode: IslandMode,
+        motion: IslandMotion,
+        last_tick: Instant,
+        anim_running: bool,
+        hovered_window: bool,
+        hovered_hit: NotchHit,
+        scale: f32,
         placement: NotchPlacement,
         always_on_top: bool,
         detail: NotchDetail,
         waveform_bars: [f32; 12],
         last_frame: Option<NotchFrame>,
+        input_overlay: Option<NativeInputOverlay>,
+        last_synced_draft_ver: u64,
         mic: Option<MicCaptureHandle>,
         active_attempt_id: Option<String>,
         req_counter: u64,
@@ -106,6 +128,22 @@ mod win_impl {
 
     fn runtime_slot() -> &'static Mutex<Option<WindowRuntime>> {
         RUNTIME.get_or_init(|| Mutex::new(None))
+    }
+
+    fn detect_dpi_scale() -> f32 {
+        unsafe {
+            let hdc = GetDC(None);
+            if hdc.is_invalid() {
+                return 1.0;
+            }
+            let dpi = GetDeviceCaps(Some(hdc), LOGPIXELSX);
+            let _ = ReleaseDC(None, hdc);
+            if dpi > 0 {
+                (dpi as f32 / 96.0).clamp(1.0, 2.5)
+            } else {
+                1.0
+            }
+        }
     }
 
     fn work_area() -> RECT {
@@ -142,19 +180,30 @@ mod win_impl {
         work_area()
     }
 
-    fn anchored_origin(area: RECT, w: i32, h: i32, placement: NotchPlacement) -> (i32, i32) {
+    fn anchored_origin(
+        area: RECT,
+        w: i32,
+        h: i32,
+        shadow_pad: i32,
+        placement: NotchPlacement,
+        scale: f32,
+    ) -> (i32, i32) {
         let cx = area.left + ((area.right - area.left) - w) / 2;
+        let top_gap = (8.0 * scale).round() as i32;
+        let bot_gap = (12.0 * scale).round() as i32;
         match placement {
-            NotchPlacement::Top => (cx, area.top + 12),
-            NotchPlacement::Bottom => (cx, area.bottom - h - 16),
-            NotchPlacement::Floating => (cx, area.top + 96),
+            NotchPlacement::Top => (cx, area.top + top_gap - shadow_pad),
+            NotchPlacement::Bottom => (cx, area.bottom - h - bot_gap + shadow_pad),
+            NotchPlacement::Floating => (cx, area.top + (64.0 * scale).round() as i32 - shadow_pad),
         }
     }
 
-    fn clamp_origin(area: RECT, x: i32, y: i32, w: i32, h: i32) -> (i32, i32) {
-        let max_x = (area.right - w).max(area.left);
-        let max_y = (area.bottom - h).max(area.top);
-        (x.clamp(area.left, max_x), y.clamp(area.top, max_y))
+    fn clamp_origin(area: RECT, x: i32, y: i32, w: i32, h: i32, shadow_pad: i32) -> (i32, i32) {
+        let min_x = area.left - shadow_pad;
+        let max_x = (area.right - w + shadow_pad).max(min_x);
+        let min_y = area.top - shadow_pad;
+        let max_y = (area.bottom - h + shadow_pad).max(min_y);
+        (x.clamp(min_x, max_x), y.clamp(min_y, max_y))
     }
 
     fn next_req_id(rt: &mut WindowRuntime, prefix: &str) -> String {
@@ -165,6 +214,41 @@ mod win_impl {
     fn flush_to_stdout(rt: &mut WindowRuntime) {
         while let Some(msg) = rt.state.drain_next_outbound() {
             let _ = rt.stdout_tx.send(msg);
+        }
+    }
+
+    fn has_active_activity(state: &MinimalShellState) -> bool {
+        state.active_dictation.is_some()
+            || state.cua_turn.is_some()
+            || state.pending_approval.is_some()
+            || state.phase == ProgressPhase::Running
+            || state.phase == ProgressPhase::WaitingApproval
+    }
+
+    fn collapse_target(state: &MinimalShellState) -> IslandMode {
+        if has_active_activity(state) {
+            IslandMode::Compact
+        } else {
+            IslandMode::Idle
+        }
+    }
+
+    fn ensure_anim_timer(hwnd: HWND, rt: &mut WindowRuntime) {
+        if !rt.anim_running {
+            rt.last_tick = Instant::now();
+            rt.anim_running = true;
+            unsafe {
+                let _ = SetTimer(Some(hwnd), TIMER_ANIM_ID, 16, None);
+            }
+        }
+    }
+
+    fn stop_anim_timer(hwnd: HWND, rt: &mut WindowRuntime) {
+        if rt.anim_running {
+            rt.anim_running = false;
+            unsafe {
+                let _ = KillTimer(Some(hwnd), TIMER_ANIM_ID);
+            }
         }
     }
 
@@ -182,16 +266,103 @@ mod win_impl {
         rt.waveform_bars = [0.0; 12];
     }
 
-    fn present_window(hwnd: HWND, rt: &mut WindowRuntime) {
-        let frame = render_notch(&rt.state, rt.expanded, rt.detail, &rt.waveform_bars);
+    fn submit_draft(hwnd: HWND, rt: &mut WindowRuntime) {
+        if let Some(overlay) = &rt.input_overlay {
+            let live = overlay.read_text();
+            rt.state.set_draft(live);
+            rt.last_synced_draft_ver = rt.state.draft_version;
+        }
+        let req = next_req_id(rt, "submit");
+        match rt.state.queue_submit(req) {
+            Ok(()) => {
+                rt.state.last_status_notice = None;
+                flush_to_stdout(rt);
+            }
+            Err(BridgeErrorCode::ModeNotAllowed) => {
+                rt.state.last_status_notice = Some(if rt.state.is_zh() {
+                    if rt.state.selected_mode != AssistantMode::Ask && !rt.state.target_confirmed {
+                        "请先点击上方「确认」锁定目标窗口再发送".into()
+                    } else {
+                        "当前模式不可用，请检查 LCode 电脑控制设置".into()
+                    }
+                } else if rt.state.selected_mode != AssistantMode::Ask && !rt.state.target_confirmed
+                {
+                    "Confirm target window above before sending".into()
+                } else {
+                    "Current mode unavailable; check Computer Use settings".into()
+                });
+            }
+            Err(BridgeErrorCode::InvalidFrame) => {
+                rt.state.last_status_notice = Some(if rt.state.is_zh() {
+                    "请先输入或听写内容后再发送".into()
+                } else {
+                    "Type or dictate a message first".into()
+                });
+            }
+            Err(_) => {
+                rt.state.last_status_notice = Some(if rt.state.is_zh() {
+                    "未连接到本地 LCode 会话，请从主窗口重新打开".into()
+                } else {
+                    "Not bound to a local LCode session".into()
+                });
+            }
+        }
+        ensure_anim_timer(hwnd, rt);
+    }
+
+    fn sync_native_input(rt: &mut WindowRuntime, frame: &NotchFrame, win_x: i32, win_y: i32, activate: bool) {
+        let Some(overlay) = rt.input_overlay.as_mut() else {
+            return;
+        };
+        if rt.last_synced_draft_ver != rt.state.draft_version {
+            overlay.set_text(&rt.state.draft_text);
+            rt.last_synced_draft_ver = rt.state.draft_version;
+        }
+        let (target_w, target_h) = target_logical_size(&rt.state, rt.mode, rt.detail, rt.hovered_window);
+        let settled_open = rt.mode == IslandMode::Expanded
+            && (rt.motion.width.value - target_w).abs() < 18.0
+            && (rt.motion.height.value - target_h).abs() < 16.0;
+
+        if settled_open {
+            if let Some(ir) = frame.input_rect {
+                let font_px = (14.0 * rt.scale).round() as i32;
+                overlay.apply_style(font_px, frame.input_bg_rgb, frame.input_fg_rgb);
+                overlay.sync_bounds(
+                    win_x + ir.x.round() as i32,
+                    win_y + ir.y.round() as i32,
+                    ir.w.round() as i32,
+                    ir.h.round() as i32,
+                    true,
+                    rt.always_on_top,
+                    activate,
+                );
+                return;
+            }
+        }
+        overlay.sync_bounds(0, 0, 0, 0, false, rt.always_on_top, false);
+    }
+
+    fn present_window(hwnd: HWND, rt: &mut WindowRuntime, activate_input: bool) {
+        let has_native_input = rt.input_overlay.is_some();
+        let frame = render_island(
+            &rt.state,
+            rt.mode,
+            &rt.motion,
+            rt.detail,
+            &rt.waveform_bars,
+            rt.hovered_hit,
+            rt.scale,
+            has_native_input,
+        );
         let w = frame.width;
         let h = frame.height;
+        let pad = frame.shadow_pad_px;
         let (x, y) = if rt.placement == NotchPlacement::Floating {
             let area = work_area_for_point(rt.pos.0 + w / 2, rt.pos.1 + h / 2);
-            clamp_origin(area, rt.pos.0, rt.pos.1, w, h)
+            clamp_origin(area, rt.pos.0, rt.pos.1, w, h, pad)
         } else {
             let area = work_area();
-            anchored_origin(area, w, h, rt.placement)
+            anchored_origin(area, w, h, pad, rt.placement, rt.scale)
         };
         rt.pos = (x, y);
 
@@ -226,7 +397,7 @@ mod win_impl {
                 let pixel_count = (w * h) as usize;
                 let dst = std::slice::from_raw_parts_mut(bits.cast::<u8>(), pixel_count * 4);
                 let src = frame.pixmap.data();
-                // tiny-skia is premultiplied RGBA; Win32 UpdateLayeredWindow expects premultiplied BGRA.
+                // tiny-skia premultiplied RGBA -> Win32 premultiplied BGRA
                 for i in 0..pixel_count {
                     dst[i * 4] = src[i * 4 + 2];
                     dst[i * 4 + 1] = src[i * 4 + 1];
@@ -235,10 +406,13 @@ mod win_impl {
                 }
             }
 
-            // Render crisp native CJK/Latin text via GDI over the anti-aliased tiny-skia background.
             let _ = SetBkMode(hdc_mem, TRANSPARENT);
             for run in &frame.texts {
-                let weight = if run.bold { FW_SEMIBOLD.0 as i32 } else { FW_NORMAL.0 as i32 };
+                let weight = if run.bold {
+                    FW_SEMIBOLD.0 as i32
+                } else {
+                    FW_NORMAL.0 as i32
+                };
                 let font = CreateFontW(
                     -(run.font_px.round() as i32),
                     0,
@@ -257,7 +431,10 @@ mod win_impl {
                 );
                 let old_font = SelectObject(hdc_mem, font.into());
                 let (r, g, b) = run.color_rgb;
-                let _ = SetTextColor(hdc_mem, COLORREF((r as u32) | ((g as u32) << 8) | ((b as u32) << 16)));
+                let _ = SetTextColor(
+                    hdc_mem,
+                    COLORREF((r as u32) | ((g as u32) << 8) | ((b as u32) << 16)),
+                );
                 let mut wide: Vec<u16> = run.text.encode_utf16().collect();
                 let mut rect = RECT {
                     left: run.rect.x.round() as i32,
@@ -275,7 +452,7 @@ mod win_impl {
                 let _ = DeleteObject(font.into());
             }
 
-            // Restore opaque alpha on painted text pixels where GDI cleared the alpha byte.
+            // 修复 GDI DrawTextW 在 32bpp DIB 上清零 alpha 通道的问题：恢复原背景 alpha 并保留清晰抗锯齿边缘。
             if !bits.is_null() {
                 let pixel_count = (w * h) as usize;
                 let dst = std::slice::from_raw_parts_mut(bits.cast::<u8>(), pixel_count * 4);
@@ -283,6 +460,11 @@ mod win_impl {
                 for i in 0..pixel_count {
                     let orig_a = src[i * 4 + 3];
                     if orig_a > 0 && dst[i * 4 + 3] == 0 {
+                        let a = orig_a as u16;
+                        // 对被 GDI 绘制的像素执行正确 premultiply（防止半透明背景上 RGB > Alpha 引起泛白）
+                        dst[i * 4] = ((dst[i * 4] as u16 * a) / 255) as u8;
+                        dst[i * 4 + 1] = ((dst[i * 4 + 1] as u16 * a) / 255) as u8;
+                        dst[i * 4 + 2] = ((dst[i * 4 + 2] as u16 * a) / 255) as u8;
                         dst[i * 4 + 3] = orig_a;
                     }
                 }
@@ -318,6 +500,8 @@ mod win_impl {
             let _ = DeleteObject(hbm.into());
             let _ = DeleteDC(hdc_mem);
         }
+
+        sync_native_input(rt, &frame, x, y, activate_input);
         rt.last_frame = Some(frame);
     }
 
@@ -372,6 +556,7 @@ mod win_impl {
                 flush_to_stdout(rt);
             }
         }
+        ensure_anim_timer(hwnd, rt);
     }
 
     fn request_target_preview(
@@ -421,28 +606,49 @@ mod win_impl {
             .last_frame
             .as_ref()
             .map_or(NotchHit::None, |f| f.hit_test(px, py));
+        let mut activate_input = false;
         match hit {
             NotchHit::ToggleExpand => {
-                if rt.expanded && rt.active_attempt_id.is_some() {
-                    // 收起小窗取消未定稿录音，但保留绑定与可达接管入口（开发方案 §5.1）。
-                    stop_mic_if_any(rt, true);
+                if rt.mode == IslandMode::Expanded {
+                    if rt.active_attempt_id.is_some() {
+                        stop_mic_if_any(rt, true);
+                    }
+                    rt.mode = collapse_target(&rt.state);
+                } else {
+                    rt.mode = IslandMode::Expanded;
+                    activate_input = true;
                 }
-                rt.expanded = !rt.expanded;
             }
             NotchHit::ModeAsk => {
                 rt.state.set_mode(AssistantMode::Ask);
+                rt.state.last_status_notice = None;
             }
             NotchHit::ModeLook => {
                 if rt.state.mode_allowed(AssistantMode::Look) {
                     rt.state.set_mode(AssistantMode::Look);
+                    rt.state.last_status_notice = None;
                     request_target_preview(rt, TargetPreviewMode::Look, false);
                 }
             }
             NotchHit::ModeAct => {
                 if rt.state.mode_allowed(AssistantMode::Act) {
                     rt.state.set_mode(AssistantMode::Act);
+                    rt.state.last_status_notice = None;
                     request_target_preview(rt, TargetPreviewMode::Act, false);
                 }
+            }
+            NotchHit::ModeLookDisabled => {
+                rt.state.explain_mode_unavailable(AssistantMode::Look);
+            }
+            NotchHit::ModeActDisabled => {
+                rt.state.explain_mode_unavailable(AssistantMode::Act);
+            }
+            NotchHit::OpenComputerUseSettings => {
+                let req = next_req_id(rt, "nav-cua");
+                let _ = rt
+                    .state
+                    .queue_navigate(req, NavDestination::SettingsComputerUse);
+                flush_to_stdout(rt);
             }
             NotchHit::PreviewTarget => match rt.state.selected_mode {
                 AssistantMode::Look => request_target_preview(rt, TargetPreviewMode::Look, true),
@@ -451,6 +657,7 @@ mod win_impl {
             },
             NotchHit::ConfirmTarget => {
                 let _ = rt.state.confirm_selected_target();
+                activate_input = true;
             }
             NotchHit::OpenApproval => {
                 let req = next_req_id(rt, "nav-approval");
@@ -482,11 +689,7 @@ mod win_impl {
                 toggle_mic_capture(hwnd, rt);
             }
             NotchHit::Submit => {
-                let req = next_req_id(rt, "submit");
-                if rt.state.queue_submit(req).is_ok() {
-                    rt.state.set_draft("");
-                    flush_to_stdout(rt);
-                }
+                submit_draft(hwnd, rt);
             }
             NotchHit::Stop => {
                 if let Some(exec_id) = rt.state.active_foreground_execution_id.clone() {
@@ -502,9 +705,13 @@ mod win_impl {
                     flush_to_stdout(rt);
                 }
             }
-            NotchHit::DraftBox | NotchHit::None => {}
+            NotchHit::DraftBox => {
+                activate_input = true;
+            }
+            NotchHit::None => {}
         }
-        present_window(hwnd, rt);
+        ensure_anim_timer(hwnd, rt);
+        present_window(hwnd, rt, activate_input);
     }
 
     unsafe extern "system" fn wnd_proc(
@@ -514,8 +721,65 @@ mod win_impl {
         lparam: LPARAM,
     ) -> LRESULT {
         match msg {
+            WM_TIMER => {
+                let timer_id = wparam.0;
+                if let Ok(mut guard) = runtime_slot().lock() {
+                    if let Some(rt) = guard.as_mut() {
+                        if timer_id == TIMER_ANIM_ID {
+                            let now = Instant::now();
+                            let dt = (now.saturating_duration_since(rt.last_tick).as_secs_f32())
+                                .clamp(0.004, 0.05);
+                            rt.last_tick = now;
+                            let (tw, th) = target_logical_size(
+                                &rt.state,
+                                rt.mode,
+                                rt.detail,
+                                rt.hovered_window,
+                            );
+                            let pulse = has_active_activity(&rt.state);
+                            let settled =
+                                rt.motion.advance(tw, th, rt.hovered_window, pulse, dt);
+                            present_window(hwnd, rt, false);
+                            if settled {
+                                stop_anim_timer(hwnd, rt);
+                            }
+                        } else if timer_id == TIMER_KEEPALIVE_ID {
+                            if rt.always_on_top {
+                                let _ = SetWindowPos(
+                                    hwnd,
+                                    Some(HWND_TOPMOST),
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                                );
+                            }
+                        } else if timer_id == TIMER_HOVER_CHECK_ID && rt.hovered_window && !rt.dragging
+                        {
+                            let mut cursor = POINT::default();
+                            let mut wr = RECT::default();
+                            let _ = GetCursorPos(&mut cursor);
+                            let _ = GetWindowRect(hwnd, &mut wr);
+                            let inside = cursor.x >= wr.left
+                                && cursor.x <= wr.right
+                                && cursor.y >= wr.top
+                                && cursor.y <= wr.bottom;
+                            if !inside {
+                                rt.hovered_window = false;
+                                rt.hovered_hit = NotchHit::None;
+                                let _ = KillTimer(Some(hwnd), TIMER_HOVER_CHECK_ID);
+                                ensure_anim_timer(hwnd, rt);
+                                present_window(hwnd, rt, false);
+                            }
+                        }
+                    }
+                }
+                LRESULT(0)
+            }
             WM_BRIDGE_EVENT => {
                 let mut should_close = false;
+                let mut activate_input = false;
                 if let Ok(mut guard) = runtime_slot().lock() {
                     if let Some(rt) = guard.as_mut() {
                         while let Ok(item) = rt.bridge_rx.try_recv() {
@@ -528,15 +792,31 @@ mod win_impl {
                                             {
                                                 stop_mic_if_any(rt, false);
                                             }
+                                            if rt.state.should_collapse_after_submit {
+                                                rt.state.should_collapse_after_submit = false;
+                                                rt.mode = IslandMode::Compact;
+                                            } else if rt.mode == IslandMode::Idle
+                                                && has_active_activity(&rt.state)
+                                            {
+                                                rt.mode = IslandMode::Compact;
+                                            } else if rt.mode == IslandMode::Compact
+                                                && !has_active_activity(&rt.state)
+                                                && rt.state.phase == ProgressPhase::Idle
+                                            {
+                                                rt.mode = IslandMode::Idle;
+                                            }
                                             if let Some((action, _mode)) =
                                                 rt.state.pending_shortcut_action.take()
                                             {
                                                 match action {
                                                     ShortcutActionKind::Summon => {
-                                                        rt.expanded = true;
+                                                        rt.mode = IslandMode::Expanded;
+                                                        activate_input = true;
                                                     }
                                                     ShortcutActionKind::ToggleDictation => {
-                                                        rt.expanded = true;
+                                                        if rt.mode == IslandMode::Idle {
+                                                            rt.mode = IslandMode::Compact;
+                                                        }
                                                         toggle_mic_capture(hwnd, rt);
                                                     }
                                                     ShortcutActionKind::Takeover => {
@@ -588,7 +868,8 @@ mod win_impl {
                             }
                         }
                         if !should_close {
-                            present_window(hwnd, rt);
+                            ensure_anim_timer(hwnd, rt);
+                            present_window(hwnd, rt, activate_input);
                         }
                     }
                 }
@@ -638,10 +919,60 @@ mod win_impl {
                             }
                         }
                         flush_to_stdout(rt);
-                        present_window(hwnd, rt);
+                        present_window(hwnd, rt, false);
                     }
                 }
                 LRESULT(0)
+            }
+            WM_INPUT_CHANGED => {
+                if let Ok(mut guard) = runtime_slot().lock() {
+                    if let Some(rt) = guard.as_mut() {
+                        if let Some(overlay) = &rt.input_overlay {
+                            let text = overlay.read_text();
+                            rt.state.set_draft(text);
+                            rt.last_synced_draft_ver = rt.state.draft_version;
+                        }
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_INPUT_SUBMIT => {
+                if let Ok(mut guard) = runtime_slot().lock() {
+                    if let Some(rt) = guard.as_mut() {
+                        submit_draft(hwnd, rt);
+                        present_window(hwnd, rt, false);
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_INPUT_ESCAPE => {
+                if let Ok(mut guard) = runtime_slot().lock() {
+                    if let Some(rt) = guard.as_mut() {
+                        if rt.active_attempt_id.is_some() {
+                            stop_mic_if_any(rt, true);
+                        } else {
+                            rt.mode = collapse_target(&rt.state);
+                        }
+                        ensure_anim_timer(hwnd, rt);
+                        present_window(hwnd, rt, false);
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_SETCURSOR => {
+                let cursor_id = if let Ok(guard) = runtime_slot().lock() {
+                    match guard.as_ref().map(|rt| rt.hovered_hit) {
+                        Some(NotchHit::DraftBox) => IDC_IBEAM,
+                        Some(NotchHit::None) | Some(NotchHit::DragBar) | None => IDC_ARROW,
+                        _ => IDC_HAND,
+                    }
+                } else {
+                    IDC_ARROW
+                };
+                if let Ok(cur) = LoadCursorW(None, cursor_id) {
+                    let _ = SetCursor(Some(cur));
+                }
+                LRESULT(1)
             }
             WM_LBUTTONDOWN => {
                 let x = (lparam.0 & 0xFFFF) as i16 as f32;
@@ -654,13 +985,16 @@ mod win_impl {
                 LRESULT(0)
             }
             WM_MOUSEMOVE => {
+                let lx = (lparam.0 & 0xFFFF) as i16 as f32;
+                let ly = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
                 if let Ok(mut guard) = runtime_slot().lock() {
                     if let Some(rt) = guard.as_mut() {
                         if rt.dragging {
                             let mut cursor = POINT::default();
                             let _ = GetCursorPos(&mut cursor);
-                            let w = rt.last_frame.as_ref().map_or(468, |f| f.width);
-                            let h = rt.last_frame.as_ref().map_or(168, |f| f.height);
+                            let w = rt.last_frame.as_ref().map_or(444, |f| f.width);
+                            let h = rt.last_frame.as_ref().map_or(186, |f| f.height);
+                            let pad = rt.last_frame.as_ref().map_or(18, |f| f.shadow_pad_px);
                             let area = work_area_for_point(cursor.x, cursor.y);
                             let (nx, ny) = clamp_origin(
                                 area,
@@ -668,6 +1002,7 @@ mod win_impl {
                                 cursor.y - rt.drag_offset.1,
                                 w,
                                 h,
+                                pad,
                             );
                             rt.pos = (nx, ny);
                             let z_order = if rt.always_on_top {
@@ -684,6 +1019,24 @@ mod win_impl {
                                 0,
                                 SWP_NOACTIVATE | SWP_NOSIZE,
                             );
+                            if let Some(frame) = rt.last_frame.clone() {
+                                sync_native_input(rt, &frame, nx, ny, false);
+                            }
+                        } else {
+                            let prev_win = rt.hovered_window;
+                            let prev_hit = rt.hovered_hit;
+                            rt.hovered_window = true;
+                            rt.hovered_hit = rt
+                                .last_frame
+                                .as_ref()
+                                .map_or(NotchHit::None, |f| f.hit_test(lx, ly));
+                            if !prev_win {
+                                let _ = SetTimer(Some(hwnd), TIMER_HOVER_CHECK_ID, 120, None);
+                            }
+                            if !prev_win || prev_hit != rt.hovered_hit {
+                                ensure_anim_timer(hwnd, rt);
+                                present_window(hwnd, rt, false);
+                            }
                         }
                     }
                 }
@@ -694,8 +1047,8 @@ mod win_impl {
                     if let Some(rt) = guard.as_mut() {
                         if rt.dragging {
                             rt.dragging = false;
-                            let w = rt.last_frame.as_ref().map_or(468, |f| f.width).max(160) as u32;
-                            let h = rt.last_frame.as_ref().map_or(168, |f| f.height).max(32) as u32;
+                            let w = rt.last_frame.as_ref().map_or(444, |f| f.width).max(160) as u32;
+                            let h = rt.last_frame.as_ref().map_or(186, |f| f.height).max(32) as u32;
                             if rt
                                 .state
                                 .queue_bounds_committed(rt.pos.0, rt.pos.1, w, h)
@@ -713,9 +1066,9 @@ mod win_impl {
                     if !ch.is_control() {
                         if let Ok(mut guard) = runtime_slot().lock() {
                             if let Some(rt) = guard.as_mut() {
-                                if rt.expanded {
+                                if rt.mode == IslandMode::Expanded && rt.input_overlay.is_none() {
                                     rt.state.append_draft_char(ch);
-                                    present_window(hwnd, rt);
+                                    present_window(hwnd, rt, false);
                                 }
                             }
                         }
@@ -727,25 +1080,24 @@ mod win_impl {
                 if let Ok(mut guard) = runtime_slot().lock() {
                     if let Some(rt) = guard.as_mut() {
                         match wparam.0 {
-                            VK_BACK if rt.expanded => {
+                            VK_BACK
+                                if rt.mode == IslandMode::Expanded && rt.input_overlay.is_none() =>
+                            {
                                 rt.state.pop_draft_char();
-                                present_window(hwnd, rt);
+                                present_window(hwnd, rt, false);
                             }
-                            VK_RETURN if rt.expanded => {
-                                let req = next_req_id(rt, "submit");
-                                if rt.state.queue_submit(req).is_ok() {
-                                    rt.state.set_draft("");
-                                    flush_to_stdout(rt);
-                                    present_window(hwnd, rt);
-                                }
+                            VK_RETURN if rt.mode == IslandMode::Expanded => {
+                                submit_draft(hwnd, rt);
+                                present_window(hwnd, rt, false);
                             }
                             VK_ESCAPE => {
                                 if rt.active_attempt_id.is_some() {
                                     stop_mic_if_any(rt, true);
-                                } else if rt.expanded {
-                                    rt.expanded = false;
+                                } else if rt.mode == IslandMode::Expanded {
+                                    rt.mode = collapse_target(&rt.state);
                                 }
-                                present_window(hwnd, rt);
+                                ensure_anim_timer(hwnd, rt);
+                                present_window(hwnd, rt, false);
                             }
                             _ => {}
                         }
@@ -754,9 +1106,15 @@ mod win_impl {
                 LRESULT(0)
             }
             WM_DESTROY => {
+                let _ = KillTimer(Some(hwnd), TIMER_ANIM_ID);
+                let _ = KillTimer(Some(hwnd), TIMER_KEEPALIVE_ID);
+                let _ = KillTimer(Some(hwnd), TIMER_HOVER_CHECK_ID);
                 if let Ok(mut guard) = runtime_slot().lock() {
                     if let Some(mut rt) = guard.take() {
                         stop_mic_if_any(&mut rt, false);
+                        if let Some(mut overlay) = rt.input_overlay.take() {
+                            overlay.destroy();
+                        }
                     }
                 }
                 PostQuitMessage(0);
@@ -791,40 +1149,29 @@ mod win_impl {
                 }
             })?;
 
+        let scale = detect_dpi_scale();
+        let initial_mode = IslandMode::Expanded;
+        // 从极简 Idle 胶囊尺寸起步，让首帧通过 60fps 临界阻尼弹簧丝滑展开成输入态！
+        let motion = IslandMotion::new(IDLE_W, IDLE_H);
         let initial_pos = if let Some((x, y)) = config.initial_pos {
-            let area = work_area_for_point(x + 234, y + 84);
-            clamp_origin(area, x, y, 468, 168)
+            let area = work_area_for_point(x + 220, y + 90);
+            clamp_origin(area, x, y, (444.0 * scale) as i32, (186.0 * scale) as i32, (18.0 * scale) as i32)
         } else {
             let area = work_area();
-            anchored_origin(area, 468, 168, config.placement)
+            anchored_origin(
+                area,
+                ((IDLE_W + 36.0) * scale) as i32,
+                ((IDLE_H + 36.0) * scale) as i32,
+                (18.0 * scale) as i32,
+                config.placement,
+                scale,
+            )
         };
         let initial_placement = if config.initial_pos.is_some() {
             NotchPlacement::Floating
         } else {
             config.placement
         };
-        {
-            let mut guard = runtime_slot()
-                .lock()
-                .map_err(|_| io::Error::other("runtime lock poisoned"))?;
-            *guard = Some(WindowRuntime {
-                state,
-                expanded: true,
-                placement: initial_placement,
-                always_on_top: config.always_on_top,
-                detail: config.detail,
-                waveform_bars: [0.0; 12],
-                last_frame: None,
-                mic: None,
-                active_attempt_id: None,
-                req_counter: 0,
-                dragging: false,
-                drag_offset: (0, 0),
-                pos: initial_pos,
-                bridge_rx,
-                stdout_tx,
-            });
-        }
 
         let hwnd = unsafe {
             let hinstance = GetModuleHandleW(None)
@@ -853,8 +1200,8 @@ mod win_impl {
                 WS_POPUP,
                 initial_pos.0,
                 initial_pos.1,
-                468,
-                168,
+                ((IDLE_W + 36.0) * scale) as i32,
+                ((IDLE_H + 36.0) * scale) as i32,
                 None,
                 None,
                 Some(hinstance.into()),
@@ -863,12 +1210,52 @@ mod win_impl {
             .map_err(|e| io::Error::other(format!("CreateWindowExW failed: {e}")))?;
             let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            let _ = SetTimer(Some(hwnd), TIMER_KEEPALIVE_ID, 1500, None);
             hwnd
         };
 
+        let input_overlay = NativeInputOverlay::create(
+            hwnd,
+            (14.0 * scale).round() as i32,
+            (28, 31, 39),
+            (244, 246, 250),
+        );
+
+        {
+            let mut guard = runtime_slot()
+                .lock()
+                .map_err(|_| io::Error::other("runtime lock poisoned"))?;
+            *guard = Some(WindowRuntime {
+                state,
+                mode: initial_mode,
+                motion,
+                last_tick: Instant::now(),
+                anim_running: false,
+                hovered_window: false,
+                hovered_hit: NotchHit::None,
+                scale,
+                placement: initial_placement,
+                always_on_top: config.always_on_top,
+                detail: config.detail,
+                waveform_bars: [0.0; 12],
+                last_frame: None,
+                input_overlay,
+                last_synced_draft_ver: 0,
+                mic: None,
+                active_attempt_id: None,
+                req_counter: 0,
+                dragging: false,
+                drag_offset: (0, 0),
+                pos: initial_pos,
+                bridge_rx,
+                stdout_tx,
+            });
+        }
+
         if let Ok(mut guard) = runtime_slot().lock() {
             if let Some(rt) = guard.as_mut() {
-                present_window(hwnd, rt);
+                ensure_anim_timer(hwnd, rt);
+                present_window(hwnd, rt, true);
             }
         }
 

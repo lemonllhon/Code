@@ -2,12 +2,12 @@ use std::collections::{HashSet, VecDeque};
 
 use crate::protocol::{
     is_priority_control, AssistantCapability, AssistantMode, AssistantToHostMessage,
-    BindingStateKind, BindingSummary, BridgeErrorCode, ControlAckStatus, CuaTurnSummary,
-    DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind, ModeCapabilities,
-    NavDestination, PendingApprovalSummary, ProgressPhase, SelectedTarget, ShortcutActionKind,
-    SubmitAckStatus, TakeoverPhase, TakeoverProjection, TargetCandidate, TargetPreviewMode,
-    TargetPreviewStatus, TargetRef, TargetScope, TargetWindowHandle, ThemeKind, VoiceSummary,
-    BRIDGE_PROTOCOL, BRIDGE_VERSION,
+    BindingStateKind, BindingSummary, BridgeErrorCode, ComputerUseSummary, ControlAckStatus,
+    CuaTurnSummary, DictationEventKind, DictationTriggerMode, HostToAssistantMessage, LocaleKind,
+    ModeCapabilities, NavDestination, PendingApprovalSummary, ProgressPhase, SelectedTarget,
+    ShortcutActionKind, SubmitAckStatus, TakeoverPhase, TakeoverProjection, TargetCandidate,
+    TargetPreviewMode, TargetPreviewStatus, TargetRef, TargetScope, TargetWindowHandle, ThemeKind,
+    VoiceSummary, BRIDGE_PROTOCOL, BRIDGE_VERSION,
 };
 
 const MAX_OUTBOUND_AUDIO_QUEUE: usize = 64;
@@ -31,9 +31,11 @@ pub struct MinimalShellState {
     pub model_display_name: Option<String>,
     pub step_summary: Option<String>,
     pub voice_summary: Option<VoiceSummary>,
+    pub computer_use_summary: Option<ComputerUseSummary>,
     pub theme: ThemeKind,
     pub locale: LocaleKind,
     pub last_dictation_error: Option<String>,
+    pub last_status_notice: Option<String>,
     pub last_progress_seq: u64,
     pub phase: ProgressPhase,
     pub active_foreground_execution_id: Option<String>,
@@ -52,6 +54,7 @@ pub struct MinimalShellState {
     pub pending_submit_request_id: Option<String>,
     pub last_submit_status: Option<SubmitAckStatus>,
     pub last_submit_reason_code: Option<String>,
+    pub should_collapse_after_submit: bool,
     pub active_dictation: Option<ActiveDictationState>,
     seen_request_ids: HashSet<String>,
     outbound_priority: VecDeque<AssistantToHostMessage>,
@@ -83,9 +86,11 @@ impl MinimalShellState {
             model_display_name: None,
             step_summary: None,
             voice_summary: None,
+            computer_use_summary: None,
             theme: ThemeKind::Dark,
             locale: LocaleKind::ZhCn,
             last_dictation_error: None,
+            last_status_notice: None,
             last_progress_seq: 0,
             phase: ProgressPhase::Idle,
             active_foreground_execution_id: None,
@@ -104,6 +109,7 @@ impl MinimalShellState {
             pending_submit_request_id: None,
             last_submit_status: None,
             last_submit_reason_code: None,
+            should_collapse_after_submit: false,
             active_dictation: None,
             seen_request_ids: HashSet::new(),
             outbound_priority: VecDeque::new(),
@@ -128,8 +134,54 @@ impl MinimalShellState {
     }
 
     pub fn set_draft(&mut self, text: impl Into<String>) {
-        self.draft_text = text.into();
-        self.draft_version += 1;
+        let next = text.into();
+        if self.draft_text != next {
+            self.draft_text = next;
+            self.draft_version += 1;
+        }
+    }
+
+    pub fn explain_mode_unavailable(&mut self, mode: AssistantMode) {
+        let zh = self.is_zh();
+        let mode_label = match (mode, zh) {
+            (AssistantMode::Look, true) => "「看一看」",
+            (AssistantMode::Act, true) => "「帮我做」",
+            (AssistantMode::Look, false) => "Look",
+            (AssistantMode::Act, false) => "Act",
+            (AssistantMode::Ask, true) => "「问一问」",
+            (AssistantMode::Ask, false) => "Ask",
+        };
+        let msg = match &self.computer_use_summary {
+            Some(cua) if !cua.enabled => {
+                if zh {
+                    format!("{mode_label} 需要先在 LCode 设置中开启电脑控制（点击前往）")
+                } else {
+                    format!("{mode_label} requires Computer Use enabled in Settings")
+                }
+            }
+            Some(cua) if !cua.helper_compatible => {
+                if zh {
+                    format!("{mode_label} 需要兼容的本地 Computer Use Helper")
+                } else {
+                    format!("{mode_label} requires a compatible local Computer Use Helper")
+                }
+            }
+            Some(cua) if !cua.permissions_ready => {
+                if zh {
+                    format!("{mode_label} 缺少系统辅助功能或屏幕录制权限")
+                } else {
+                    format!("{mode_label} is missing required OS permissions")
+                }
+            }
+            _ => {
+                if zh {
+                    format!("{mode_label} 当前不可用，请检查 LCode 电脑控制设置")
+                } else {
+                    format!("{mode_label} unavailable; check Computer Use settings")
+                }
+            }
+        };
+        self.last_status_notice = Some(msg);
     }
 
     pub fn append_draft_char(&mut self, ch: char) {
@@ -590,6 +642,7 @@ impl MinimalShellState {
                 locale,
                 model_display_name,
                 voice_summary,
+                computer_use_summary,
                 mode_capabilities,
                 ..
             } => {
@@ -600,6 +653,7 @@ impl MinimalShellState {
                 self.locale = locale;
                 self.model_display_name = model_display_name;
                 self.voice_summary = Some(voice_summary);
+                self.computer_use_summary = Some(computer_use_summary);
                 if let Some(binding) = self.binding.as_mut() {
                     binding.mode_capabilities = mode_capabilities;
                 }
@@ -677,19 +731,65 @@ impl MinimalShellState {
                     self.pending_submit_request_id = None;
                     self.last_submit_status = Some(status);
                     self.last_submit_reason_code = reason_code.clone();
-                    if status == SubmitAckStatus::Rejected {
-                        self.target_confirmed = false;
-                        if matches!(
-                            reason_code.as_deref(),
-                            Some("protected_field" | "target_changed" | "target_expired")
-                        ) {
-                            self.selected_target = None;
-                            self.target_preview_status = match reason_code.as_deref() {
+                    match status {
+                        SubmitAckStatus::Accepted | SubmitAckStatus::Duplicate => {
+                            // 仅在宿主确认接纳后清空草稿并收拢为紧凑胶囊展示实时进度，避免失败丢字。
+                            self.draft_text.clear();
+                            self.draft_version += 1;
+                            self.last_status_notice = None;
+                            self.should_collapse_after_submit = true;
+                        }
+                        SubmitAckStatus::Rejected => {
+                            self.target_confirmed = false;
+                            self.last_status_notice = Some(match reason_code.as_deref() {
                                 Some("protected_field") => {
-                                    Some(TargetPreviewStatus::ProtectedField)
+                                    if self.is_zh() {
+                                        "已拒绝读取密码或受保护输入框".into()
+                                    } else {
+                                        "Refused protected/password field".into()
+                                    }
                                 }
-                                _ => Some(TargetPreviewStatus::TargetChanged),
-                            };
+                                Some("target_changed" | "target_expired") => {
+                                    if self.is_zh() {
+                                        "目标窗口已变化或超时，请重新确认".into()
+                                    } else {
+                                        "Target changed or expired; please re-confirm".into()
+                                    }
+                                }
+                                Some(other) => {
+                                    if self.is_zh() {
+                                        format!("发送未通过（{other}），草稿已保留")
+                                    } else {
+                                        format!("Send rejected ({other}); draft kept")
+                                    }
+                                }
+                                None => {
+                                    if self.is_zh() {
+                                        "发送被拒绝，草稿已保留".into()
+                                    } else {
+                                        "Send rejected; draft kept".into()
+                                    }
+                                }
+                            });
+                            if matches!(
+                                reason_code.as_deref(),
+                                Some("protected_field" | "target_changed" | "target_expired")
+                            ) {
+                                self.selected_target = None;
+                                self.target_preview_status = match reason_code.as_deref() {
+                                    Some("protected_field") => {
+                                        Some(TargetPreviewStatus::ProtectedField)
+                                    }
+                                    _ => Some(TargetPreviewStatus::TargetChanged),
+                                };
+                            }
+                        }
+                        SubmitAckStatus::Unknown => {
+                            self.last_status_notice = Some(if self.is_zh() {
+                                "发送结果未知，请在 LCode 会话确认后再重试".into()
+                            } else {
+                                "Send outcome unknown; check LCode before retrying".into()
+                            });
                         }
                     }
                 }

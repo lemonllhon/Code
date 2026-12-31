@@ -126,6 +126,9 @@ export async function dispatchAssistantModeSubmission(params: {
   bindingId: string;
   bindingGeneration: number;
   requestId: string;
+  clientId?: string;
+  ensureReady?: () => Promise<void>;
+  onSessionCreated?: (sessionId: string) => void;
   text: string;
   mode: DesktopAssistantMode;
   targetRefId?: string;
@@ -198,14 +201,53 @@ export async function dispatchAssistantModeSubmission(params: {
     }
   }
 
+  // 原因：Local Host 对 terminal-client attachment 强校验 V4 握手与 boundClientId 一致性；
+  // 必须先完成握手并使用与 initializeConversationV4 绑定的同一 clientId，否则全部命令报 handshakeRequired/clientMismatch。
+  if (params.ensureReady) {
+    await params.ensureReady();
+  }
+  const envelopeClientId = params.clientId?.trim() || `desktop-assistant-${params.requestId}`;
+  let targetSessionId = params.sessionId.trim();
+
+  // 原因：主窗口尚处于未发过消息的新草稿态时没有真实 sessionId（占位 draft-local-session），
+  // 必须先发 V4 createSession 拿到真实 sessionId 再发送 sendText，否则 CLI 无法路由该会话。
+  if (!targetSessionId || targetSessionId === "draft-local-session") {
+    const createAck = await params.agentService.sendConversationCommandV4({
+      workspacePath: params.workspacePath,
+      ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
+      clientMode: "desktop-continuous",
+      envelope: {
+        commandId: randomUUID(),
+        clientId: envelopeClientId,
+        sessionId: null,
+        type: "createSession",
+        payload: {
+          workspaceId: params.workspaceIdentity?.trim() || params.workspacePath,
+        },
+        issuedAt: Date.now(),
+      },
+    });
+    const createdId =
+      createAck.result?.type === "createSession" ? createAck.result.sessionId : undefined;
+    if ((createAck.status !== "accepted" && createAck.status !== "duplicate") || !createdId) {
+      return {
+        status: "rejected",
+        reasonCode: createAck.reasonCode ?? "session_create_failed",
+        commandId: createAck.commandId,
+      };
+    }
+    targetSessionId = createdId;
+    params.onSessionCreated?.(createdId);
+  }
+
   const ack = await params.agentService.sendConversationCommandV4({
     workspacePath: params.workspacePath,
     ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
     clientMode: "desktop-continuous",
     envelope: {
       commandId: randomUUID(),
-      clientId: `desktop-assistant-${params.requestId}`,
-      sessionId: params.sessionId,
+      clientId: envelopeClientId,
+      sessionId: targetSessionId,
       type: "sendText",
       // 统一 requestedDelivery: "queue"：会话空闲立即执行；运行中排入下一轮，绝不扩大当前轮次权限。
       payload: {

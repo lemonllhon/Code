@@ -1,6 +1,6 @@
 //! 16 kHz mono PCM resampling, framing, and optional Windows WASAPI microphone capture.
 //!
-//! Resampler and WASAPI raw-mic capture logic adapted from BUADive (commit ab3cfb13, MIT license):
+//! Resampler and WASAPI raw-mic capture logic adapted from BUADive (commit ab3cfb13, The Unlicense):
 //! - `crates/buadive-voice/src/resampler.rs`
 //! - `crates/buadive-voice/src/raw_mic.rs`
 //!

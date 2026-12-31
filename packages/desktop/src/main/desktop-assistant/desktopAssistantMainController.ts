@@ -18,7 +18,8 @@ import {
   applyCuaOperationStateUpdate,
   createAssistantBridgeCallbacks,
   dispatchGlobalAssistantShortcutAction,
-  pushAssistantConfigSummary,
+  pushAssistantConfigSummarySafely,
+  shouldRebindAssistantForContextChange,
   stopActiveAssistantWithTakeover,
 } from "./desktopAssistantMainControllerActions.js";
 import { createDesktopAssistantP3Support } from "./desktopAssistantMainControllerP3.js";
@@ -130,31 +131,22 @@ export function createDesktopAssistantMainController(
 
   async function pushConfigSummaryToAssistant(): Promise<void> {
     if (!activeBridge || !activeCoordinator || activeOwnerWindowId === null) return;
-    try {
-      configRevision += 1;
-      await pushAssistantConfigSummary({
-        bridge: activeBridge,
-        coordinator: activeCoordinator,
-        ctx: windowContexts.get(activeOwnerWindowId),
-        nextRevision: configRevision,
-      });
-    } catch (_summaryError) {
-      // 刷新摘要失败不中断正在进行的绑定，记为结构化诊断即可。
-      void _summaryError;
-      diagnostics.record({
-        timestamp: now(),
-        category: "bridge",
-        code: "config_summary_refresh_failed",
-      });
-    }
+    configRevision += 1;
+    await pushAssistantConfigSummarySafely({
+      bridge: activeBridge,
+      coordinator: activeCoordinator,
+      ctx: windowContexts.get(activeOwnerWindowId),
+      nextRevision: configRevision,
+      now,
+      recordDiagnostic: (entry) => diagnostics.record(entry),
+    });
   }
 
   function disposeBridge(): void {
     const prev = activeBridge;
     activeBridge = null;
-    if (!prev) return;
     try {
-      prev.dispose();
+      prev?.dispose();
     } catch (_disposeErr) {
       // 宿主已退出时清理 attachment 容错。
       void _disposeErr;
@@ -197,6 +189,15 @@ export function createDesktopAssistantMainController(
         },
         onPendingApprovalChange: (id) => {
           pendingApprovalInteractionId = id;
+        },
+        onSessionCreated: (info) => {
+          if (activeOwnerWindowId === null) return;
+          const nextCtx = mergeDesktopAssistantWindowContext(
+            windowContexts.get(activeOwnerWindowId),
+            info,
+          );
+          windowContexts.set(activeOwnerWindowId, nextCtx);
+          void openForWindow(activeOwnerWindowId, info);
         },
         emitState,
       }),
@@ -284,22 +285,14 @@ export function createDesktopAssistantMainController(
   async function manageComponent(
     request: DesktopAssistantComponentManageRequest,
   ): Promise<DesktopAssistantComponentManageResult> {
-    const res = await p3.manageComponent(request, {
+    return p3.manageComponent(request, {
       isBusy: isAssistantBusy,
       fallbackRepairSourcePath: cachedProbe.binaryPath,
-      recheck: async () => {
-        await checkComponent();
-      },
+      recheck: async () => void (await checkComponent()),
       snapshot: buildSnapshot,
+      recordDiagnostic: (entry) => diagnostics.record(entry),
+      emitState,
     });
-    diagnostics.record({
-      timestamp: now(),
-      category: "component",
-      code: res.reasonCode ?? `component_${res.status}`,
-      version: res.snapshot?.component.version ?? undefined,
-    });
-    emitState();
-    return res;
   }
 
   function onCuaOperationStateChanged(event: HostCuaOperationStateResponse): void {
@@ -339,8 +332,16 @@ export function createDesktopAssistantMainController(
       const merged = mergeDesktopAssistantWindowContext(windowContexts.get(windowId), context);
       windowContexts.set(windowId, merged);
       if (isLocalDesktopWorkspaceContext(merged)) lastLocalWindowId = windowId;
-      if (activeOwnerWindowId === windowId && activeCoordinator?.getActiveBinding())
-        void pushConfigSummaryToAssistant();
+      const binding = activeCoordinator?.getActiveBinding();
+      if (activeOwnerWindowId !== windowId || !binding) return;
+      if (
+        isLocalDesktopWorkspaceContext(merged) &&
+        shouldRebindAssistantForContextChange({ merged, activeBinding: binding })
+      ) {
+        void openForWindow(windowId, merged);
+        return;
+      }
+      void pushConfigSummaryToAssistant();
     },
     setShortcutsStatus(next: {
       summonRegistered: boolean;

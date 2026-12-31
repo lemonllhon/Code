@@ -27,6 +27,23 @@ test("diagnostics are bound to the local desktop attachment and retire with its 
     async restartHelper() {
       return { ok: false };
     },
+    async probeAssistantCapabilities() {
+      seen.push("probeAssistantCapabilities");
+      return {
+        cuaEnabled: true,
+        helperCompatible: true,
+        permissionsReady: true,
+        pointerContextAvailable: true,
+      };
+    },
+    async listTargetWindows() {
+      seen.push("listTargetWindows");
+      return { ok: true, windows: [], pointerContextAvailable: true };
+    },
+    async readConfirmedTargetScope() {
+      seen.push("readConfirmedTargetScope");
+      return { ok: false, reason: "unavailable" };
+    },
   });
   function attach(kind: "local" | "remote", mode: "desktop-continuous" | "web-remote-replayable") {
     const overrides = new Map<string, unknown>();
@@ -48,7 +65,14 @@ test("diagnostics are bound to the local desktop attachment and retire with its 
     for (const mode of ["desktop-continuous", "web-remote-replayable"] as const) {
       if (kind === "local" && mode === "desktop-continuous") continue;
       const a = attach(kind, mode);
-      for (const cmd of ["testWindowRead", "testInput", "cancelInputTest"])
+      for (const cmd of [
+        "testWindowRead",
+        "testInput",
+        "cancelInputTest",
+        "probeAssistantCapabilities",
+        "listTargetWindows",
+        "readConfirmedTargetScope",
+      ])
         await assert.rejects(async () => a.invoke(cmd), /Method not found/);
       a.release();
     }
@@ -57,11 +81,27 @@ test("diagnostics are bound to the local desktop attachment and retire with its 
   const a = attach("local", "desktop-continuous"),
     b = attach("local", "desktop-continuous");
   await a.invoke("testWindowRead");
+  await a.invoke("probeAssistantCapabilities");
+  await a.invoke("listTargetWindows");
+  await a.invoke("readConfirmedTargetScope");
   const running = a.invoke("testInput");
   await b.invoke("cancelInputTest");
   b.release();
-  assert.deepEqual(seen.slice(), ["read", "start:run-id"]);
+  assert.deepEqual(seen.slice(), [
+    "read",
+    "probeAssistantCapabilities",
+    "listTargetWindows",
+    "readConfirmedTargetScope",
+    "start:run-id",
+  ]);
   a.release();
   await running;
-  assert.deepEqual(seen.slice(), ["read", "start:run-id", "cancel:run-id"]);
+  assert.deepEqual(seen.slice(), [
+    "read",
+    "probeAssistantCapabilities",
+    "listTargetWindows",
+    "readConfirmedTargetScope",
+    "start:run-id",
+    "cancel:run-id",
+  ]);
 });

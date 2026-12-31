@@ -4,7 +4,10 @@ import {
   clampAssistantBoundsToDisplays,
   validateCommittedAssistantBounds,
 } from "./desktopAssistantDisplayBounds.js";
+import { ensureBridgeAgentV4Handshake } from "./desktopAssistantHostBridgeHelpers.js";
+import { dispatchAssistantModeSubmission } from "./desktopAssistantModeSubmission.js";
 import { resolveDesktopAssistantPlatformCapabilities } from "./desktopAssistantPlatformCapabilities.js";
+import { createDesktopAssistantTargetPreviewStore } from "./desktopAssistantTargetPreviewStore.js";
 
 test("A11 multi-screen bounds clamp negative secondary monitor coords and recover to primary when display is unplugged", () => {
   const primaryDisplay = {
@@ -120,4 +123,73 @@ test("A11 cross-platform capability matrix surfaces explicit degradation reasons
   assert.equal(linuxWayland.pointerReadOnlySupported, false);
   assert.ok(linuxWayland.degradationReasons.includes("wayland_pointer_restricted"));
   assert.ok(linuxWayland.degradationReasons.includes("wayland_positioning_restricted"));
+});
+
+test("V4 bridge handshake binds one clientId and auto-creates real session before sendText on draft workspaces", async () => {
+  const trace: string[] = [];
+  let boundClientId: string | null = null;
+  let handshakeReady = false;
+  const commands: Array<{ type: string; clientId: string; sessionId: string | null }> = [];
+  const createdSessions: string[] = [];
+
+  const agentService = {
+    async helloConversationV4() {
+      trace.push("hello");
+      return { kind: "hello", protocolVersion: 3, clientMode: "desktop-continuous" };
+    },
+    async initializeConversationV4(payload: { clientId: string }) {
+      trace.push("init");
+      boundClientId = payload.clientId;
+      handshakeReady = true;
+    },
+    async sendConversationCommandV4(req: {
+      envelope: { type: string; clientId: string; sessionId: string | null };
+    }) {
+      assert.equal(handshakeReady, true, "handshake must complete before any V4 command");
+      assert.equal(
+        req.envelope.clientId,
+        boundClientId,
+        "every V4 command must reuse the handshake-bound clientId",
+      );
+      commands.push({
+        type: req.envelope.type,
+        clientId: req.envelope.clientId,
+        sessionId: req.envelope.sessionId,
+      });
+      if (req.envelope.type === "createSession") {
+        return {
+          commandId: "cmd-create",
+          status: "accepted" as const,
+          revisionAtDecision: 1,
+          result: { type: "createSession" as const, sessionId: "sess-real-001" },
+        };
+      }
+      return { commandId: "cmd-send", status: "accepted" as const, revisionAtDecision: 2 };
+    },
+  };
+
+  const clientId = "desktop-assistant-bound-1";
+  const res = await dispatchAssistantModeSubmission({
+    agentService: agentService as never,
+    cuaPermissionService: {} as never,
+    targetStore: createDesktopAssistantTargetPreviewStore(),
+    workspacePath: "/local/project",
+    sessionId: "draft-local-session",
+    bindingId: "bind-1",
+    bindingGeneration: 1,
+    requestId: "req-draft-1",
+    clientId,
+    ensureReady: () => ensureBridgeAgentV4Handshake({ agentService, clientId }),
+    onSessionCreated: (id) => createdSessions.push(id),
+    text: "帮我整理一下今天的工作",
+    mode: "ask",
+  });
+
+  assert.equal(res.status, "accepted");
+  assert.deepEqual(trace, ["hello", "init"]);
+  assert.deepEqual(createdSessions, ["sess-real-001"]);
+  assert.deepEqual(commands, [
+    { type: "createSession", clientId, sessionId: null },
+    { type: "sendText", clientId, sessionId: "sess-real-001" },
+  ]);
 });

@@ -154,6 +154,37 @@ export function buildAssistantProgressFrame(
   };
 }
 
+export async function ensureBridgeAgentV4Handshake(params: {
+  agentService: {
+    helloConversationV4?: () => Promise<unknown>;
+    initializeConversationV4?: (payload: {
+      kind: "clientHello";
+      protocolVersion: 3;
+      clientId: string;
+      clientKind: "desktop";
+      appVersion: string;
+      capabilities: { workspaceHookReviewUi: true };
+    }) => Promise<void>;
+  };
+  clientId: string;
+}): Promise<void> {
+  if (
+    typeof params.agentService.helloConversationV4 !== "function" ||
+    typeof params.agentService.initializeConversationV4 !== "function"
+  ) {
+    return;
+  }
+  await params.agentService.helloConversationV4();
+  await params.agentService.initializeConversationV4({
+    kind: "clientHello",
+    protocolVersion: 3,
+    clientId: params.clientId,
+    clientKind: "desktop",
+    appVersion: "lcode-dive-host-bridge",
+    capabilities: { workspaceHookReviewUi: true },
+  });
+}
+
 export function mapVoiceDictationEvent(
   event: {
     type: string;
