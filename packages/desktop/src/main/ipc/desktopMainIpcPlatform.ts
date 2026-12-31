@@ -38,6 +38,7 @@ import { registerDesktopAppSettingsSyncIpcHandler } from "../lifecycle/desktopIm
 import { captureWindowScreenshot, openPathInFileManager } from "./desktopMainIpcHelpers.js";
 import { registerDesktopPrintToPdfIpcHandler } from "./desktopPrintToPdf.js";
 import { registerOAuthPluginPicker } from "./oauthPluginPicker.js";
+import { registerWorkspaceExecutableIpc } from "./workspaceExecutableIpc.js";
 import { registerDesktopSaveFileIpcHandler } from "./desktopSaveFile.js";
 import { syncWindowControlsOverlayForZoomLevel } from "../windows/desktopWindowButtonPosition.js";
 import {
@@ -144,8 +145,8 @@ export function registerPlatformIpcHandlers(options: {
     }
     return result.filePaths;
   });
-
   registerOAuthPluginPicker(options.currentApplicationLocale);
+  registerWorkspaceExecutableIpc(options);
   registerDesktopSaveFileIpcHandler(options.logger);
   registerWallpaperMarketIpc();
   registerPetMarketIpc({

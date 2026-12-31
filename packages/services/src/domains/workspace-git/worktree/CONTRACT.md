@@ -1,5 +1,11 @@
 # Worktree service
 
+Desktop Main may resolve a local executable's worktree scope through the Node-only
+`readLocalWorktreeOrigin` entrypoint. Only a ready local binding whose workspace
+contains the requested directory can supply its original project. This is a read
+of the existing private store. It does not create a checkout or expose an RPC.
+The requesting window must still have the original project open.
+
 Independent `createWorkspace` and `attachWorkspace` share this owner and durable binding store.
 New-chat explicit branchName reuses the same common-dir name reservation and Git creation path;
 it remains distinct from baseRef. Conflicts fail without suffixing or adopting another branch.

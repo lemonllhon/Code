@@ -71,6 +71,7 @@ export type DesktopPreloadBridge = Required<
     Pick<
       IPlatformService,
       | "selectOAuthPlugin"
+      | "runWorkspaceExecutable"
       | "cancelPendingRemoteConnection"
       | "bindRemoteWorkspaceSessionContext"
       | "startRemotePairing"

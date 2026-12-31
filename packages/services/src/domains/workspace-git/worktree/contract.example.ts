@@ -1,5 +1,13 @@
 import type { IWorktreeService } from "./contract.js";
 
+export async function lookupLocalProject(
+  lookup: typeof import("./node.js").readLocalWorktreeOrigin,
+  dataDir: string,
+  workspacePath: string,
+) {
+  return lookup(dataDir, workspacePath);
+}
+
 export async function createIndependentWorktree(service: IWorktreeService, workspacePath: string) {
   return service.createWorkspace({
     workspacePath,

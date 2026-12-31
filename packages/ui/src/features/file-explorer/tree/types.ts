@@ -40,6 +40,7 @@ export interface WorkspaceFileTreeContextMenuLabels {
 }
 
 export interface WorkspaceFileTreeEditorState {
+  executable?: { label: string; run(path: string): Promise<void> };
   canOpenLocalFileManager: boolean;
   installedEditors: EditorInfo[];
   isRemoteWorkspaceFileTree: boolean;

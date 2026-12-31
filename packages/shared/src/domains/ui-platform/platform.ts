@@ -34,6 +34,10 @@ import type {
 } from "./wallpaperMarket.js";
 import type { AppSettings, Locale } from "../../protocol/ipc/protocol.js";
 import type { IPlatformRemoteControlService } from "./platformRemoteControl.js";
+import type {
+  WorkspaceExecutableRequest,
+  WorkspaceExecutableResult,
+} from "./workspaceExecutable.js";
 import type { IPlatformDesktopAssistantService } from "./platformDesktopAssistant.js";
 import type {
   ArmsCustomEventPayload,
@@ -715,6 +719,8 @@ export interface IPlatformService
 
   /** 使用系统默认应用打开本地文件；普通 Web 平台返回 unsupported。 */
   openExternalFile?(path: string): Promise<{ success: boolean; error?: string }>;
+  /** 仅 Windows 桌面端提供。Main 核验本机项目后每次都要求原生确认。 */
+  runWorkspaceExecutable?(request: WorkspaceExecutableRequest): Promise<WorkspaceExecutableResult>;
 
   /** 打开 LCode Computer Use 的完整权限引导。Desktop only。 */
   openCuaPermissionOnboarding?(

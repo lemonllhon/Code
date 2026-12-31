@@ -129,10 +129,7 @@ export function WorkspaceFileTreeList({
       }
       gitStatusLabelByStatus={gitStatusLabelByStatus}
       contextMenuLabels={contextMenuLabels}
-      canOpenLocalFileManager={editorState.canOpenLocalFileManager}
-      installedEditors={editorState.installedEditors}
-      isRemoteWorkspaceFileTree={editorState.isRemoteWorkspaceFileTree}
-      remoteTarget={editorState.remoteTarget}
+      editorState={editorState}
       workspacePath={workspacePath}
       workspaceIdentity={workspaceIdentity}
       style={style}

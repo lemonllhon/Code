@@ -27,6 +27,19 @@ import {
 import "@/styles/index.css";
 
 const params = new URLSearchParams(location.search);
+const runs: { workspacePath: string; path: string }[] = [];
+const desktop = params.has("windows");
+const fixturePlatform = desktop
+  ? {
+      ...platform,
+      runWorkspaceExecutable: async (request: { workspacePath: string; path: string }) => {
+        runs.push(request);
+        if (runs.length === 1) return "canceled" as const;
+        if (runs.length === 2) return "failed" as const;
+        return "started" as const;
+      },
+    }
+  : platform;
 facts.pendingSession = params.has("pending");
 const noop = () => {};
 const subscribe = () => ({ dispose: noop });
@@ -35,14 +48,19 @@ const theme = params.has("light") ? "zai-light" : "zai-dark";
 document.documentElement.classList.toggle("dark", theme === "zai-dark");
 document.documentElement.classList.add(`theme-${theme}`);
 useRemoteWorkspaceSessionStore.getState().registerBaseServices(services);
-const remoteTargets = ["a", "b"].map((name) => {
+const remoteTargets = ["a", "b", "wsl"].map((name) => {
   const sessionId = `remote-${name}`;
-  const workspaceIdentity = buildRemoteWorkspaceIdentity(origin, {
-    kind: "ssh",
-    host: `${name}.example.invalid`,
-    username: "fixture",
-    port: 22,
-  });
+  const workspaceIdentity = buildRemoteWorkspaceIdentity(
+    origin,
+    name === "wsl"
+      ? { kind: "wsl", distro: "Fixture" }
+      : {
+          kind: "ssh",
+          host: `${name}.example.invalid`,
+          username: "fixture",
+          port: 22,
+        },
+  );
   useRemoteWorkspaceSessionStore.getState().registerSession({
     sessionId,
     services: createFileServices(sessionId),
@@ -69,6 +87,8 @@ function Fixture() {
   }, [tabStore]);
   Object.assign(globalThis, {
     __sidebarFiles: {
+      runs,
+      origin,
       calls,
       facts,
       remoteTargets,
@@ -89,6 +109,8 @@ function Fixture() {
         {ready ? (
           <ScopedErrorBoundary scope="file-tree-fixture">
             <WorkspaceSidebar
+              isDesktop={desktop}
+              isWindowsDesktop={desktop}
               workspacePath={origin}
               executionWorkspace={execution.workspace ?? null}
               executionBinding={params.has("worktree") ? binding : undefined}
@@ -118,7 +140,7 @@ function Fixture() {
 }
 
 createRoot(document.getElementById("root")!).render(
-  <PlatformProvider platform={platform}>
+  <PlatformProvider platform={fixturePlatform}>
     <ServiceProvider services={services}>
       <StoreProvider broadcastService={broadcast}>
         <TabStoreProvider>

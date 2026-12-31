@@ -7,6 +7,76 @@ test(
   { timeout: 120000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
+    await t.test("only local desktop project programs offer an explicit run action", async () => {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      page.setDefaultTimeout(8000);
+      page.setDefaultNavigationTimeout(45000);
+      const fixture = "http://127.0.0.1:" + port + "/test/fixtures/sidebar-file-tree.html?exe";
+      const open = async (name) => {
+        await page.evaluate((name) => {
+          const f = globalThis.__sidebarFiles;
+          f.open(
+            name === "remote"
+              ? f.remoteTargets[0]
+              : name === "wsl"
+                ? f.remoteTargets[2]
+                : {
+                    workspacePath: f.origin,
+                    workspaceName: "Files",
+                    temporaryExternalDirectory: name === "external",
+                  },
+          );
+        }, name);
+        await page.getByText("program.EXE", { exact: true }).waitFor();
+      };
+      const row = page.getByRole("treeitem").filter({ hasText: "program.EXE" });
+      const run = page.getByRole("menuitem", { name: /^(Run|运行)$/ });
+      const expectHidden = async (name) => {
+        await page.getByText(name, { exact: true }).click({ button: "right" });
+        await page.getByRole("menuitem", { name: /^(Open|打开)$/ }).waitFor();
+        assert.equal(await run.count(), 0);
+        await page.keyboard.press("Escape");
+        await page.getByRole("menu").waitFor({ state: "hidden" });
+      };
+      await page.goto(fixture + "&windows&worktree&english&light");
+      await page.getByTestId("unified-sidebar-tree").waitFor();
+      await open("project");
+      await expectHidden("folder.exe");
+      await expectHidden("notes.txt");
+      await expectHidden("removed.exe");
+      await row.click();
+      await row.press("Enter");
+      assert.equal(await page.evaluate(() => globalThis.__sidebarFiles.runs.length), 0);
+      await row.press("Shift+F10");
+      await run.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => globalThis.__sidebarFiles.runs.length === 1);
+      const workspacePath = "C:/fixture/file-project/.lcode/worktrees/checkouts/fixture";
+      assert.deepEqual(await page.evaluate(() => globalThis.__sidebarFiles.runs), [
+        { workspacePath, path: workspacePath + "/program.EXE" },
+      ]);
+      assert.equal(await page.getByText(/Could not run/).count(), 0);
+      await row.click({ button: "right" });
+      await run.click();
+      await page
+        .getByText(/Could not run/)
+        .first()
+        .waitFor();
+      assert.equal(await page.evaluate(() => globalThis.__sidebarFiles.runs.length), 2);
+      await row.click({ button: "right" });
+      await run.click();
+      await page.waitForFunction(() => globalThis.__sidebarFiles.runs.length === 3);
+      for (const name of ["remote", "wsl", "external"]) {
+        await page.getByRole("button", { name: "Back to tasks" }).click();
+        await open(name);
+        await expectHidden("program.EXE");
+      }
+      await page.goto(fixture);
+      await page.getByTestId("unified-sidebar-tree").waitFor();
+      await open("project");
+      await expectHidden("program.EXE");
+      await page.close();
+    });
     for (const width of [1280, 390]) {
       await t.test(`${width}px: cold session, view switching and file errors`, async () => {
         const page = await browser.newPage({ viewport: { width, height: 844 } });
@@ -27,7 +97,7 @@ test(
         );
         await page
           .getByTestId("execution-error")
-          .getByText(/Session is not active/)
+          .getByText(english ? /Could not read the session directory/ : /会话目录读取失败/)
           .waitFor();
         await page.getByTestId("unified-sidebar-tree").waitFor();
         const project = page.getByTestId("workspace-list");
@@ -117,7 +187,7 @@ test(
       await page.goto(`http://127.0.0.1:${port}/test/fixtures/sidebar-file-tree.html?worktree`);
       await page
         .getByTestId("execution-error")
-        .getByText(/Session is not active/)
+        .getByText(/会话目录读取失败/)
         .waitFor();
       await page.evaluate(() =>
         globalThis.__sidebarFiles.open({
@@ -167,7 +237,7 @@ test(
         await page.goto(`http://127.0.0.1:${port}/test/fixtures/sidebar-file-tree.html`);
         await page
           .getByTestId("execution-error")
-          .getByText(/Session is not active/)
+          .getByText(/会话目录读取失败/)
           .waitFor();
         for (const index of [0, 1]) {
           await page.evaluate(

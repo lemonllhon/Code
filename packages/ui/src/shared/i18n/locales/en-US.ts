@@ -2697,6 +2697,9 @@ const enUS: Record<string, string> = {
   "workspaceFileTree.showAllFiles": "Show all files",
   "workspaceFileTree.readFailed": "Failed to read directory",
   "workspaceFileTree.openWith": "Open with",
+  "workspaceFileTree.run": "Run",
+  "workspaceFileTree.runFailed":
+    "Could not run this program. Check the project and file, then try again.",
   "workspaceFileTree.openInBrowser": "Open in built-in browser",
   "workspaceFileTree.openFailed": "Could not open this item",
   "workspaceFileTree.addToChat": "Add to chat",

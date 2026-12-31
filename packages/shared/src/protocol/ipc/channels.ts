@@ -9,6 +9,10 @@ import type {
 } from "../../index.js";
 import type { OAuthStateRegistration } from "../../domains/providers/oauth.js";
 import type {
+  WorkspaceExecutableRequest,
+  WorkspaceExecutableResult,
+} from "../../domains/ui-platform/workspaceExecutable.js";
+import type {
   WallpaperMarketSearch,
   WallpaperMarketPage,
   WallpaperMarketImageRequest,
@@ -330,6 +334,7 @@ export const PlatformChannels = {
   OpenInFileManager: "lcode:open-in-file-manager",
   /** Renderer → Main：使用系统默认应用打开本地文件 */
   OpenExternalFile: "lcode:open-external-file",
+  RunWorkspaceExecutable: "lcode:run-workspace-executable",
   /** Renderer → Main：打开 LCode Computer Use 权限引导 */
   OpenCuaPermissionOnboarding: "lcode:open-cua-permission-onboarding",
   /** Renderer → Main：取消当前 renderer 发起的一次权限引导 participant */
@@ -906,6 +911,10 @@ export interface PlatformChannelMap
   [PlatformChannels.OpenExternalFile]: {
     request: string;
     response: { success: boolean; error?: string };
+  };
+  [PlatformChannels.RunWorkspaceExecutable]: {
+    request: WorkspaceExecutableRequest;
+    response: WorkspaceExecutableResult;
   };
   [PlatformChannels.OpenCuaPermissionOnboarding]: {
     request: OpenCuaPermissionOnboardingOptions | undefined;

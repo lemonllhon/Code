@@ -141,6 +141,7 @@ export function createDesktopPlatform(options: {
     canOpenCommunity: (locale) => window.lcode.canOpenCommunity(locale),
     openInFileManager: (path) => window.lcode.openInFileManager(path),
     openExternalFile: (path) => window.lcode.openExternalFile(path),
+    runWorkspaceExecutable: window.lcode.runWorkspaceExecutable,
     openCuaPermissionOnboarding: window.lcode.openCuaPermissionOnboarding
       ? (permissionOptions) =>
           window.lcode.openCuaPermissionOnboarding?.(permissionOptions) ??

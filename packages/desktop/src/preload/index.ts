@@ -621,6 +621,12 @@ contextBridge.exposeInMainWorld("lcode", {
   openInFileManager: (path: string) => ipcRenderer.invoke(PlatformChannels.OpenInFileManager, path),
   /** 使用系统默认应用打开本地文件 */
   openExternalFile: (path: string) => ipcRenderer.invoke(PlatformChannels.OpenExternalFile, path),
+  ...(process.platform === "win32"
+    ? {
+        runWorkspaceExecutable: (request: import("@lcode/shared").WorkspaceExecutableRequest) =>
+          ipcRenderer.invoke(PlatformChannels.RunWorkspaceExecutable, request),
+      }
+    : {}),
   /** 打开 LCode Computer Use 完整权限引导 */
   openCuaPermissionOnboarding: (options?: OpenCuaPermissionOnboardingOptions) =>
     ipcRenderer.invoke(PlatformChannels.OpenCuaPermissionOnboarding, options),

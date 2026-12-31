@@ -1,8 +1,8 @@
 /* eslint-disable max-lines -- 文件树行集中维护拖拽、打开方式、Git 状态与上下文菜单交互。 */
-import type { EditorInfo, OpenInEditorRemoteTarget } from "@lcode/shared";
+import type { EditorInfo } from "@lcode/shared";
 import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
 import { AlertCircle, ChevronRight, LoaderCircle } from "lucide-react";
-import { TID_WORKSPACE_FILE_TREE_ROW, testId } from "@lcode/shared";
+import { isWorkspaceExecutable, TID_WORKSPACE_FILE_TREE_ROW, testId } from "@lcode/shared";
 import { cn } from "@/shared/lib/utils.js";
 import {
   ContextMenu,
@@ -44,7 +44,11 @@ import {
   getWorkspaceFileGitStatusTextClassName,
   getWorkspaceFileTreeRowDisplayGitStatus,
 } from "./statusStyles.js";
-import type { WorkspaceFileGitStatusLabels, WorkspaceFileTreeContextMenuLabels } from "./types.js";
+import type {
+  WorkspaceFileGitStatusLabels,
+  WorkspaceFileTreeContextMenuLabels,
+  WorkspaceFileTreeEditorState,
+} from "./types.js";
 import { createWorkspaceFileTreeHtmlBrowserUrl, isWorkspaceFileTreeHtmlFile } from "./helpers.js";
 import { getWorkspaceFileTreeHierarchyGuideStyle } from "./hierarchyGuides.js";
 import { useWorkspaceFileTreeRowDragState } from "./useWorkspaceFileTreeRowDragState.js";
@@ -58,10 +62,7 @@ export function WorkspaceFileTreeRowView({
   directoryGitStatuses,
   gitStatusLabelByStatus,
   contextMenuLabels,
-  canOpenLocalFileManager,
-  installedEditors,
-  isRemoteWorkspaceFileTree,
-  remoteTarget,
+  editorState,
   workspacePath,
   workspaceIdentity,
   style,
@@ -78,10 +79,7 @@ export function WorkspaceFileTreeRowView({
   directoryGitStatuses: WorkspaceFileGitStatus[];
   gitStatusLabelByStatus: WorkspaceFileGitStatusLabels;
   contextMenuLabels: WorkspaceFileTreeContextMenuLabels;
-  canOpenLocalFileManager: boolean;
-  installedEditors: EditorInfo[];
-  isRemoteWorkspaceFileTree: boolean;
-  remoteTarget?: OpenInEditorRemoteTarget;
+  editorState: WorkspaceFileTreeEditorState;
   workspacePath: string;
   workspaceIdentity?: string;
   style: CSSProperties;
@@ -92,6 +90,13 @@ export function WorkspaceFileTreeRowView({
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>, row: WorkspaceFileTreeRow) => void;
 }) {
   const platform = usePlatform();
+  const {
+    canOpenLocalFileManager,
+    installedEditors,
+    isRemoteWorkspaceFileTree,
+    remoteTarget,
+    executable,
+  } = editorState;
   const { isDragging, setIsDragging } = useWorkspaceFileTreeRowDragState();
   const fileActions = useFileContextActions({
     canOpenLocalFileManager,
@@ -130,30 +135,7 @@ export function WorkspaceFileTreeRowView({
     name: row.name,
   };
 
-  const handleRowClick = (event: MouseEvent<HTMLDivElement>) => {
-    onSelect(row.path);
-    if (event.detail > 1) {
-      return;
-    }
-    if (isDirectory) {
-      onToggleDirectory(row);
-      return;
-    }
-    if (isDeletedFile) {
-      // 修复：Git deleted 行是从状态里补出来的虚拟文件，真实文件已不存在。
-      // 点击时只保留选中能力，避免继续打开预览导致文件读取失败。
-      return;
-    }
-    // 文件树单击文件之前只更新选中态，必须双击才打开预览。
-    // 这里让文件和目录都保持“单击执行主要动作”：目录展开，文件预览。
-    onOpenPreview(row);
-  };
-  const handleCopyAbsolutePath = async () => {
-    await fileActions.copyAbsolutePath({ path: row.path });
-  };
-  const handleCopyRelativePath = async () => {
-    await fileActions.copyRelativePath({ path: row.path, relativePath });
-  };
+  // 单击和「打开」只展开目录或预览文件；Git 已删除行只可选中，程序启动必须显式选「运行」。
   const handleOpenPrimary = () => {
     if (isDeletedFile) {
       return;
@@ -163,6 +145,10 @@ export function WorkspaceFileTreeRowView({
       return;
     }
     onOpenPreview(row);
+  };
+  const handleRowClick = (event: MouseEvent<HTMLDivElement>) => {
+    onSelect(row.path);
+    if (event.detail <= 1) handleOpenPrimary();
   };
   const handleOpenInEditor = async (editor: EditorInfo) => {
     if (isDeletedFile) {
@@ -354,6 +340,14 @@ export function WorkspaceFileTreeRowView({
                 这里改为复用行主动作：文件打开预览，目录走当前行的展开/收起逻辑。 */}
             {contextMenuLabels.open}
           </ContextMenuItem>
+          {executable &&
+          !isDeletedFile &&
+          row.type === "file" &&
+          isWorkspaceExecutable(workspacePath, row.path) ? (
+            <ContextMenuItem onSelect={() => void executable.run(row.path)}>
+              {executable.label}
+            </ContextMenuItem>
+          ) : null}
           <ContextMenuSub>
             <ContextMenuSubTrigger disabled={isDeletedFile || installedEditors.length === 0}>
               {contextMenuLabels.openWith}
@@ -378,10 +372,12 @@ export function WorkspaceFileTreeRowView({
           >
             {contextMenuLabels.reveal}
           </ContextMenuItem>
-          <ContextMenuItem onSelect={() => void handleCopyAbsolutePath()}>
+          <ContextMenuItem onSelect={() => void fileActions.copyAbsolutePath({ path: row.path })}>
             {contextMenuLabels.copyAbsolutePath}
           </ContextMenuItem>
-          <ContextMenuItem onSelect={() => void handleCopyRelativePath()}>
+          <ContextMenuItem
+            onSelect={() => void fileActions.copyRelativePath({ path: row.path, relativePath })}
+          >
             {contextMenuLabels.copyRelativePath}
           </ContextMenuItem>
           <ContextMenuSeparator />

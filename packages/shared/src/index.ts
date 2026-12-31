@@ -136,7 +136,7 @@ export interface ICredentialStore {
   set(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
 }
-
+export * from "./domains/ui-platform/workspaceExecutable.js";
 export * from "./domains/ui-platform/test-ids.js";
 export * from "./domains/ui-platform/test-ids-workflow.js";
 export * from "./protocol/ipc/channels.js";

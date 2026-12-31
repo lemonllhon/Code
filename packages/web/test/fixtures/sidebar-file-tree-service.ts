@@ -4,7 +4,10 @@ import { services as sessionServices } from "./git-session-refresh-runtime.js";
 
 const noop = () => {};
 const subscribe = () => ({ dispose: noop });
-export const origin = "/fixture/file-project";
+const fixtureParams = new URLSearchParams(location.search);
+export const origin = fixtureParams.has("exe")
+  ? "C:/fixture/file-project"
+  : "/fixture/file-project";
 export const calls: Array<{ endpoint: string; path: string }> = [];
 export const facts = { newTasks: 0, sessionReads: 0, failFiles: false, pendingSession: false };
 export const binding: WorktreeBinding = {
@@ -37,6 +40,13 @@ export function createFileServices(endpoint: string): IServiceAccessor {
       readdir: async ({ path }: { path: string }) => {
         calls.push({ endpoint, path });
         if (facts.failFiles) throw new Error("fixture file permission denied");
+        if (fixtureParams.has("exe")) {
+          return [
+            { name: "folder.exe", path: path + "/folder.exe", type: "directory" },
+            { name: "program.EXE", path: path + "/program.EXE", type: "file" },
+            { name: "notes.txt", path: path + "/notes.txt", type: "file" },
+          ];
+        }
         return [{ name: `${endpoint}.ts`, path: `${path}/${endpoint}.ts`, type: "file" }];
       },
     },
@@ -46,11 +56,25 @@ export function createFileServices(endpoint: string): IServiceAccessor {
       onDynamicChange: () => subscribe,
     },
     gitService: {
-      refresh: async () => ({
-        summary: { workspacePath: origin, isRepository: false, isGitAvailable: false },
-        unstagedChanges: [],
-        stagedChanges: [],
-      }),
+      refresh: async ({ workspacePath }: { workspacePath: string }) =>
+        fixtureParams.has("exe")
+          ? {
+              summary: { workspacePath, isRepository: true, isGitAvailable: true },
+              unstagedChanges: [
+                {
+                  path: workspacePath + "/removed.exe",
+                  kind: "deleted",
+                  section: "unstaged",
+                  isUntracked: false,
+                },
+              ],
+              stagedChanges: [],
+            }
+          : {
+              summary: { workspacePath: origin, isRepository: false, isGitAvailable: false },
+              unstagedChanges: [],
+              stagedChanges: [],
+            },
       getIgnoredPaths: async () => [],
     },
     worktreeService: { list: async () => [], getBinding: async () => null },

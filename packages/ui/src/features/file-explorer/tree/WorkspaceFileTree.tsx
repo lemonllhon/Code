@@ -31,6 +31,7 @@ import {
 import { toast } from "@/components/ui/toast.js";
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { usePlatform } from "@/shared/hooks/usePlatform.js";
+import { useRunWorkspaceExecutable } from "../hooks/useFileContextActions.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import {
   TID_WORKSPACE_FILE_TREE_PANEL,
@@ -243,16 +244,10 @@ export function WorkspaceFileTree({
   const fileContextMenuLabels = useMemo(
     () => ({
       addToChat: intl.formatMessage({ id: "workspaceFileTree.addToChat" }),
-      copyAbsolutePath: intl.formatMessage({
-        id: "fileActions.copyAbsolutePath",
-      }),
-      copyRelativePath: intl.formatMessage({
-        id: "fileActions.copyRelativePath",
-      }),
+      copyAbsolutePath: intl.formatMessage({ id: "fileActions.copyAbsolutePath" }),
+      copyRelativePath: intl.formatMessage({ id: "fileActions.copyRelativePath" }),
       open: intl.formatMessage({ id: "common.open" }),
-      openInBrowser: intl.formatMessage({
-        id: "workspaceFileTree.openInBrowser",
-      }),
+      openInBrowser: intl.formatMessage({ id: "workspaceFileTree.openInBrowser" }),
       openFailed: intl.formatMessage({ id: "workspaceFileTree.openFailed" }),
       openWith: intl.formatMessage({ id: "workspaceFileTree.openWith" }),
       reveal: fileManagerLabel,
@@ -594,6 +589,10 @@ export function WorkspaceFileTree({
     getPathLeaf(workspacePath) ||
     intl.formatMessage({ id: "workspaceFileTree.title" });
   const editorState = {
+    executable: useRunWorkspaceExecutable(
+      workspacePath,
+      !temporaryExternalDirectory && !isRemoteWorkspaceFileTree && !remoteTarget,
+    ),
     canOpenLocalFileManager,
     installedEditors: availableEditors,
     isRemoteWorkspaceFileTree,

@@ -2528,6 +2528,8 @@ const zhCN: Record<string, string> = {
   "workspaceFileTree.showAllFiles": "显示全部文件",
   "workspaceFileTree.readFailed": "读取目录失败",
   "workspaceFileTree.openWith": "打开方式",
+  "workspaceFileTree.run": "运行",
+  "workspaceFileTree.runFailed": "无法运行此程序，请检查项目和文件后重试。",
   "workspaceFileTree.openInBrowser": "用内置浏览器打开",
   "workspaceFileTree.openFailed": "无法打开该条目",
   "workspaceFileTree.addToChat": "添加到聊天",

@@ -21,6 +21,25 @@ interface FileContextActionTarget {
   kind?: "file" | "directory";
 }
 
+export function useRunWorkspaceExecutable(workspacePath: string, enabled: boolean) {
+  const { runWorkspaceExecutable } = usePlatform();
+  const { intl } = useLCodeIntl();
+  // 资源管理器允许打开 WSL 目录，不能因此把远程路径交给 Windows 执行。
+  if (!enabled || !runWorkspaceExecutable) return undefined;
+  return {
+    label: intl.formatMessage({ id: "workspaceFileTree.run" }),
+    async run(path: string) {
+      try {
+        const result = await runWorkspaceExecutable({ workspacePath, path });
+        if (result !== "failed") return;
+      } catch {
+        logger.warn("[FileContextActions] 本机程序启动请求失败");
+      }
+      toast(intl.formatMessage({ id: "workspaceFileTree.runFailed" }));
+    },
+  };
+}
+
 function resolveFileManagerOpenPath(target: FileContextActionTarget): string {
   if (target.kind === "directory") {
     return target.path;

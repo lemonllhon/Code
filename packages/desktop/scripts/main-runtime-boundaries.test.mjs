@@ -7,6 +7,7 @@ import "./browser-guest-generation.test.mjs";
 import "./host-process-diagnostics.test.mjs";
 import "./daily-log-retention.test.mjs";
 import "./direct-update.test.mjs";
+import "./workspace-executable.test.mjs";
 import {
   cleanupFixtureDirectory,
   desktopRoot,
