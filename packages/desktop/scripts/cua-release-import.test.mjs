@@ -379,6 +379,8 @@ test("desktop packaging rejects an older Helper even with its correct archive ha
   await assert.rejects(embed("1.0.10"), /runtime-manifest\.json identity mismatch/u);
   // 即使摘要有效，1.0.11 也缺少后台控件派发前的复核。
   await assert.rejects(embed("1.0.11"), /runtime-manifest\.json identity mismatch/u);
+  // 1.0.12 缺少 Windows 后台标签关闭能力，正确摘要不允许旧版通过。
+  await assert.rejects(embed("1.0.12"), /runtime-manifest\.json identity mismatch/u);
   const release = await embed(pinnedVersion);
   await verifyEmbeddedCuaRelease(release);
   const manifest = JSON.parse(

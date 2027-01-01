@@ -2,7 +2,7 @@
 
 > 设计草案 · 2026-12-30 · 暂用名 **LCode Dive**
 >
-> LCode 原会话的 Computer Use 增强已落地，桌面打包已指定 Helper 1.0.12。**P0 执行安全与可靠性阶段、P1 交付可用小窗阶段、P2 开放受控操作阶段与 P3 跨平台交付阶段均已完成**（详见 [P0 执行边界规范](desktop-assistant-p0-boundary.md)、[P1 可用小窗规范](desktop-assistant-p1-companion.md)、[P2 受控操作规范](desktop-assistant-p2-controlled-actions.md)、[P3 跨平台交付规范](desktop-assistant-p3-cross-platform-delivery.md)）；**V2 极速桌面副驾与原生共享执行底座升级**见 [V2 规范](desktop-assistant-v2-fast-copilot.md)。
+> LCode 原会话的 Computer Use 增强已落地，桌面打包已指定 Helper 1.0.13。**P0 执行安全与可靠性阶段、P1 交付可用小窗阶段、P2 开放受控操作阶段与 P3 跨平台交付阶段均已完成**（详见 [P0 执行边界规范](desktop-assistant-p0-boundary.md)、[P1 可用小窗规范](desktop-assistant-p1-companion.md)、[P2 受控操作规范](desktop-assistant-p2-controlled-actions.md)、[P3 跨平台交付规范](desktop-assistant-p3-cross-platform-delivery.md)）；**V2 极速桌面副驾与原生共享执行底座升级**见 [V2 规范](desktop-assistant-v2-fast-copilot.md)。
 
 **目标是让用户在 LCode 配置一次，切到任何应用时都能唤起一个 Rust 小窗，打字或说话、查看执行进度，随时收回电脑控制权。** 已经下载并检测通过的离线语音模型应当直接可用。用户无需再登录 BUADive、填写密钥、选择语音引擎或下载第二份模型。
 
@@ -175,7 +175,7 @@ sequenceDiagram
 
 ## 5. Computer Use 增强与防误操作
 
-LCode 原会话已实现本节的共用执行能力。客户端实现见 `L-GO` 提交 `a58b3f5c`，Helper 原生实现见 `cua-helper` 提交 `69f20a44`。桌面构建指定 [Helper 1.0.12](cua-helper-decoupled-branch-and-multiplatform-release.md)，包含后台控件复核、输入中断清理和 Windows 原生标签页关闭按钮复核。
+LCode 原会话已实现本节的共用执行能力。客户端实现见 `L-GO` 提交 `a58b3f5c`，Helper 原生实现见 `cua-helper` 提交 `69f20a44`。桌面构建指定 [Helper 1.0.13](cua-helper-decoupled-branch-and-multiplatform-release.md)，包含后台控件复核、输入中断清理和 Windows 原生标签页关闭按钮复核。
 
 ### 5.1 用户随时可以停在哪一步
 

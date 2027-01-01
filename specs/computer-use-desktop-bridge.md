@@ -1,4 +1,4 @@
-# Computer Use 原生桌面能力 1.0.12
+# Computer Use 原生桌面能力 1.0.13
 
 本地桌面官方插件使用现有经认证的 PiP 连接。继续由 Helper 唯一持有观察、输入、会话和可信帧，Main 只管理系统剪贴板和展示窗口。不增加 Renderer、Web、远控可调用方法。Windows 和 Linux 沿用 Node Host，只给托管 Helper 启用桌面通道。macOS 优先保留 Swift 展示器。
 
@@ -20,4 +20,4 @@ Helper 请求 HTML/Markdown → Host 校验活动轮次 → Main 暂借剪贴板
 - Main 在当前主窗口的桌面连接内仅保留最近的位置，不落盘。初次显示仍靠工作区右下角，换帧不复位，失焦或隐藏销毁画面后再显示时复用位置。移动结束或屏幕工作区变化后把预览限制在可见工作区，兼容负坐标、分辨率缩小和拔掉副屏。不同窗口互相独立。原生 Helper 自行显示的面板与点击穿透的操作指示层不变。
 - 验收覆盖拖动、更新、隐藏后恢复、主窗失焦、显示器变更及拖走后操作原位置的队列按钮。Windows 在交互式桌面设置 `LCODE_CUA_PREVIEW_E2E=1` 后运行 `node --test packages/desktop/scripts/cua-preview-drag.e2e.test.mjs`。测试检查系统拖动命中，在隔离进程内用窗口定位模拟移动，不接管用户鼠标。
 - 验收包含跨分支握手、旧版本、错误会话和断连，预览窗口显示更新与清理，HTML/Markdown 写入、取消、剪贴板竞态、快捷键和不可恢复格式。使用隔离夹具，不对用户桌面执行测试输入。
-- 桌面打包固定使用 Helper 1.0.12。验收核对安全输入、轮次接管、定向粘贴、只读指针和跨进程输入互斥的能力声明。正式 CI 校验六平台收据并原样导入对应归档。可将 `LCODE_CUA_BRIDGE_FIXTURE_ROOT` 指向 Windows 或 Linux 的 Helper 解包根目录，通过 `node --import tsx --test packages/desktop/scripts/cua-desktop-bridge.test.mjs` 验证认证通道、模拟系统输入和还原。
+- 桌面打包固定使用 Helper 1.0.13。验收核对安全输入、轮次接管、定向粘贴、只读指针和跨进程输入互斥的能力声明。正式 CI 校验六平台收据并原样导入对应归档。可将 `LCODE_CUA_BRIDGE_FIXTURE_ROOT` 指向 Windows 或 Linux 的 Helper 解包根目录，通过 `node --import tsx --test packages/desktop/scripts/cua-desktop-bridge.test.mjs` 验证认证通道、模拟系统输入和还原。
