@@ -26,6 +26,7 @@ export function formatSessionHistoryAutoRecallAttachment(
 
 export function buildSessionHistoryAutoRecallAttachment(
   output: SessionHistorySearchOutput,
+  options?: { readSessionContextAvailable?: boolean },
 ): { attachment: string; matchCount: number } | undefined {
   if (output.status !== "ok" || output.matches.length === 0) return undefined;
 
@@ -36,7 +37,9 @@ export function buildSessionHistoryAutoRecallAttachment(
     HISTORICAL_SOURCE_AUTHORITY,
   ];
   const guidance =
-    "ReadSessionContext with a focused query before relying on details beyond these previews.";
+    options?.readSessionContextAvailable === false
+      ? "Rely only on the previews above when relevant. ReadSessionContext is unavailable in this turn."
+      : "ReadSessionContext with a focused query before relying on details beyond these previews.";
   let body = lines.join("\n");
   let matchCount = 0;
   for (const [index, match] of output.matches

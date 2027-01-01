@@ -764,6 +764,8 @@ export interface NetworkRequestStatusPayload {
 }
 
 export interface ModelCompletePayload {
+  /** 仅伪调用纠偏时提供本步已交付的安全前文长度。用于核对并替换同一消息的临时尾段。 */
+  rawToolMarkupPrefixLength?: number;
   cacheHit?: {
     inputTokens: number;
     cacheReadTokens: number;

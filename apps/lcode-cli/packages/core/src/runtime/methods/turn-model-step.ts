@@ -315,6 +315,7 @@ async function runModelBackedTurnStepImpl(
         : undefined;
     // 本轮生图意图只交付一次，流恢复不能重复发出可能已计费的请求。
     if (imageGenerationPrompt) state.imageGeneration = undefined;
+    execution.preventMarkupRetry = Boolean(imageGenerationPrompt || streamRecoveryRequest);
     const allowStopContinuation =
       (querySource === "main_turn" || querySource === "subagent") &&
       !imageGenerationPrompt &&
@@ -364,6 +365,7 @@ async function runModelBackedTurnStepImpl(
       onStreamTextDelta: (text) => streamingToolCoordinator.recordTextDelta(text),
       onStreamToolCall: (toolCall) => streamingToolCoordinator.accept(toolCall),
       deferTextEvents: options.checklistOnly,
+      suppressRawToolMarkupLead: true,
       suppressToolCallEvents:
         state.maxTurnsWrapUpActive === true || state.automationCreateLimitReached === true,
       streamRecovery: streamRecoveryRequest,

@@ -900,6 +900,7 @@ export interface RunModelTextRequestOptions {
   onStreamToolCall?: (toolCall: ModelToolCall) => void;
   /** 暂缓交付正文，完成后由模型步骤按真实结束原因决定是否显示。 */
   deferTextEvents?: boolean;
+  suppressRawToolMarkupLead?: boolean;
   /** 本地终止态（maxTurns 收口/定时任务上限）下拦截幻觉工具流事件，避免 UI 残留永不结束的卡片。 */
   suppressToolCallEvents?: boolean;
   onModelNetworkStatus?: (event: ModelNetworkStatusEvent) => void;
@@ -924,6 +925,7 @@ export interface StreamedToolExecutionResult {
 }
 
 export interface RuntimeModelTextResult extends ModelTextResult {
+  publishedTextLength?: number;
   archiveUsageSignature?: string;
   nativeIncomplete?: true;
   contextUsageBreakdown?: ContextUsageBreakdownItem[];

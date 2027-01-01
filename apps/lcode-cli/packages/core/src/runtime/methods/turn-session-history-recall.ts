@@ -23,8 +23,9 @@ import { hasLatestOverlayContent } from "./turn-live-overlay-cache.js";
 const INFO_SUMMARY_LATENCY_THRESHOLD_MS = 50;
 
 export interface PreparedSessionHistoryRecall {
-  attachment?: string;
-  matchCount?: number;
+  render?: (
+    readSessionContextAvailable: boolean,
+  ) => ReturnType<typeof buildSessionHistoryAutoRecallAttachment>;
 }
 
 /**
@@ -104,6 +105,17 @@ export async function prepareSessionHistoryRecallForTurn(
   ].filter((sessionId) => sessionId !== runtime.sessionId);
 
   const startedAt = Date.now();
+  const reportFailure = (error: unknown) => {
+    if (state.turnAbortSignal.aborted) return;
+    // 自动召回只是辅助上下文；查询或生成预览失败都不能阻断主 turn，也不能回退注入未过滤 transcript。
+    runtime.logger?.warn("Session history recall failed", {
+      ...traceContextToLogContext(state.turnTraceContext),
+      durationMs: Date.now() - startedAt,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+      event: "session_history.recall.failed",
+      module: "core.runtime",
+    });
+  };
   try {
     const output = await searchSessionHistory({
       abortSignal: state.turnAbortSignal,
@@ -130,54 +142,65 @@ export async function prepareSessionHistoryRecallForTurn(
       return {};
     }
 
-    const prepared = buildSessionHistoryAutoRecallAttachment(output);
-    const completionMetadata = {
-      ...traceContextToLogContext(state.turnTraceContext),
-      candidateSessionCount: output.candidateSessionCount,
-      durationMs,
-      event: "session_history.recall.completed",
-      excludedSessionCount: excludeSessionIds.length,
-      failedSessionCount: output.failedSessionCount,
-      matchCount: output.matches.length,
-      module: "core.runtime",
-      outputCharacterCount: prepared?.attachment.length ?? 0,
-      projectedCharacterCount: output.projectedCharacterCount,
-      scannedMessageCount: output.scannedMessageCount,
-      scannedSessionCount: output.scannedSessionCount,
-      truncated: output.truncated,
+    return {
+      render(readSessionContextAvailable) {
+        try {
+          const prepared = buildSessionHistoryAutoRecallAttachment(output, {
+            readSessionContextAvailable,
+          });
+          const completionMetadata = {
+            ...traceContextToLogContext(state.turnTraceContext),
+            candidateSessionCount: output.candidateSessionCount,
+            durationMs,
+            event: "session_history.recall.completed",
+            excludedSessionCount: excludeSessionIds.length,
+            failedSessionCount: output.failedSessionCount,
+            matchCount: output.matches.length,
+            module: "core.runtime",
+            outputCharacterCount: prepared?.attachment.length ?? 0,
+            projectedCharacterCount: output.projectedCharacterCount,
+            scannedMessageCount: output.scannedMessageCount,
+            scannedSessionCount: output.scannedSessionCount,
+            truncated: output.truncated,
+          };
+          runtime.logger?.debug("Session history recall completed", completionMetadata);
+          if (output.matches.length > 0 || durationMs >= INFO_SUMMARY_LATENCY_THRESHOLD_MS) {
+            runtime.logger?.info?.("Session history recall summary", completionMetadata);
+          }
+          return prepared;
+        } catch (error) {
+          reportFailure(error);
+          return undefined;
+        }
+      },
     };
-    runtime.logger?.debug("Session history recall completed", completionMetadata);
-    if (output.matches.length > 0 || durationMs >= INFO_SUMMARY_LATENCY_THRESHOLD_MS) {
-      runtime.logger?.info?.("Session history recall summary", completionMetadata);
-    }
-    return prepared ?? {};
   } catch (error) {
-    if (state.turnAbortSignal.aborted) return {};
-    // 自动召回只是辅助上下文；异常不能阻断主 turn，也不能回退注入未过滤 transcript。
-    runtime.logger?.warn("Session history recall failed", {
-      ...traceContextToLogContext(state.turnTraceContext),
-      durationMs: Date.now() - startedAt,
-      errorName: error instanceof Error ? error.name : "UnknownError",
-      event: "session_history.recall.failed",
-      module: "core.runtime",
-    });
+    reportFailure(error);
     return {};
   }
 }
 
 export function commitPreparedSessionHistoryRecall(
   state: RegularTurnLoopState,
-  prepared: PreparedSessionHistoryRecall,
+  recall: PreparedSessionHistoryRecall,
+  readSessionContextAvailable = true,
 ): void {
-  if (!prepared.attachment) return;
+  // 预览是本地只读召回，不代表允许模型深读。禁用全部工具或单独禁用深读时不提示调用。
+  const blockedThisTurn =
+    state.toolDisallowlist?.includes("*") ||
+    state.toolDisallowlist?.includes(READ_SESSION_CONTEXT_TOOL_NAME) ||
+    state.maxTurnsWrapUpActive;
+  const prepared = recall.render?.(readSessionContextAvailable && !blockedThisTurn);
+  if (!prepared) return;
   state.historyRecallMatchCount = prepared.matchCount;
   // 跨轮实时 overlay 已原位保活同一历史召回正文时跳过重复追加；正文变更时追加最新结果。
   if (
     !hasLatestOverlayContent(state.turnRequestState.entries, "session_recall", prepared.attachment)
   ) {
-    appendTurnRequestEntries(state.turnRequestState, [
-      systemReminderAttachmentEntry("session_recall", prepared.attachment),
-    ]);
+    const entry = systemReminderAttachmentEntry("session_recall", prepared.attachment);
+    // 仅本轮禁用时不让后续请求继承旧权限；会话固定工具集仍保留原有缓存前缀。
+    if (blockedThisTurn) entry.turnOnly = true;
+    appendTurnRequestEntries(state.turnRequestState, [entry]);
   }
 }
 

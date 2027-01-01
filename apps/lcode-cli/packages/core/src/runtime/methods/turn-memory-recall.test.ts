@@ -44,6 +44,8 @@ test("ordinary requests share their projected messages with the request event", 
   const request = beginTurnModelRequest(
     { config: { subagents: { enabled: false } } } as AgentRuntimeInternal,
     state,
+    true,
+    [{ name: "Read" }],
   );
   assert.equal(request.recordedMessages, request.messages);
 });
@@ -270,7 +272,7 @@ test("turn-loop records and persists the filtered projection without mutating ca
     sessionId: "session-memory-recall" as SessionId,
   } as unknown as AgentRuntimeInternal;
 
-  const request = beginTurnModelRequest(runtime, state);
+  const request = beginTurnModelRequest(runtime, state, true, [{ name: "Agent" }]);
   assert.match(JSON.stringify(request.messages), /private recalled fact/u);
   assert.match(JSON.stringify(request.messages), /private prior-session fact/u);
   assert.doesNotMatch(JSON.stringify(request.recordedMessages), /private recalled fact/u);
@@ -335,15 +337,20 @@ test("bound guidance follows the built-in system prefix and changes only at requ
     config: { subagents: { enabled: false } },
   } as unknown as AgentRuntimeInternal;
   const request = (supportsMidConversationSystem: boolean) =>
-    beginTurnModelRequest(runtime, {
-      ...createLoopState([...entries, input]),
-      model: {
-        ...TEST_MODEL,
-        properties: { ...TEST_MODEL.properties, supportsMidConversationSystem },
+    beginTurnModelRequest(
+      runtime,
+      {
+        ...createLoopState([...entries, input]),
+        model: {
+          ...TEST_MODEL,
+          properties: { ...TEST_MODEL.properties, supportsMidConversationSystem },
+        },
+        foregroundExecutionId: "execution",
+        promptInstruction: initial,
       },
-      foregroundExecutionId: "execution",
-      promptInstruction: initial,
-    });
+      false,
+      [{ name: "Read" }],
+    );
   const apply = (foregroundExecutionId: string, instruction: typeof initial | null) =>
     AgentRuntime.prototype.setExecutionPromptInstruction.call(runtime as unknown as AgentRuntime, {
       foregroundExecutionId,

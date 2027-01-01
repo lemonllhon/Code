@@ -30,6 +30,7 @@ const INCOMPLETE_EMPTY_RESPONSE_ERROR_MESSAGE =
   "The model response ended unexpectedly without producing any text or tool call.";
 
 const MAX_OUTPUT_TOKEN_CONTINUATIONS = 3;
+export const MAX_RAW_TOOL_MARKUP_RETRIES = 1;
 export const MAX_INCOMPLETE_EMPTY_CONTINUATIONS = 2;
 const OUTPUT_LIMIT_RAW_REASONS = new Set([
   "max_tokens",
@@ -251,6 +252,32 @@ export function appendOutputTokenContinuation(state: TurnRequestState): void {
   state.outputTokenContinuationCount += 1;
 }
 
+export function appendRawToolMarkupCorrection(
+  state: TurnRequestState,
+  toolsExposedCount: number,
+): void {
+  const reason =
+    toolsExposedCount === 0 ? "tools are disabled in this turn" : "text cannot invoke a tool";
+  const prompt = `Your previous response emitted raw tool-call markup, which cannot be executed because ${reason}. Do NOT output DSML, XML tool tags, or scripts. Reply directly in plain text in the user's language using only the context already available.`;
+  // 与截断续写共用临时消息过滤边界，纠偏次数独立且整个用户轮次最多一次。
+  appendTurnRequestEntries(state, [
+    { ...createRuntimeUserEntry(prompt), queryScope: "output_token_continuation" },
+  ]);
+  state.rawToolMarkupRetryCount = (state.rawToolMarkupRetryCount ?? 0) + 1;
+}
+
+export function rawToolMarkupFallback(input: string, toolsExposedCount: number): string {
+  const zh = /\p{Script=Han}/u.test(input) || !/[a-z]/iu.test(input);
+  if (toolsExposedCount > 0) {
+    return zh
+      ? "模型输出的工具调用格式无效，已拦截且未执行。请说明需要执行的具体操作。"
+      : "The model returned invalid tool-call markup. No action was taken. Please specify the action you want.";
+  }
+  return zh
+    ? "本轮未启用工具权限，模型尝试输出工具调用代码已被拦截。如需重新查看屏幕或执行桌面操作，请直接说出具体操作指令。"
+    : "Tools are disabled in this turn, so raw tool-call markup from the model was blocked. Please state the specific desktop action or check you want to run.";
+}
+
 export function appendIncompleteEmptyContinuation(
   state: TurnRequestState,
   stopKind?: EmptyStopKind,
@@ -261,8 +288,12 @@ export function appendIncompleteEmptyContinuation(
 }
 
 export function isTurnContinuationRecoveryActive(state: TurnRequestState): boolean {
+  // 纠偏计数随轮次保留，但不能令恢复状态延续到真实工具执行之后。
+  const latest = state.entries.at(-1);
   return (
-    state.outputTokenContinuationCount > 0 || (state.incompleteEmptyContinuationCount ?? 0) > 0
+    state.outputTokenContinuationCount > 0 ||
+    (state.incompleteEmptyContinuationCount ?? 0) > 0 ||
+    Boolean(state.rawToolMarkupRetryCount && latest && isOutputTokenContinuationEntry(latest))
   );
 }
 

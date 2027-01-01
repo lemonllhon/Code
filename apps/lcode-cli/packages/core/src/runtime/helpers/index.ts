@@ -13,6 +13,7 @@ export * from "./tool-argument-offload.js";
 export * from "./tool-result.js";
 export * from "./model-errors.js";
 export * from "./model-anomaly.js";
+export * from "./raw-tool-markup-leak.js";
 export * from "./turn-errors.js";
 export * from "./project.js";
 export * from "./attachments.js";

@@ -42,7 +42,11 @@ interface LiveTurnOverlayLedger {
 const liveOverlayLedgers = new WeakMap<AgentRuntimeInternal, LiveTurnOverlayLedger>();
 
 export function isLivePinnableOverlayEntry(entry: RuntimeMessageEntry): boolean {
-  return isRuntimeAttachmentEntry(entry) && LIVE_PINNABLE_OVERLAY_SOURCES.has(entry.metadata.source);
+  return (
+    isRuntimeAttachmentEntry(entry) &&
+    !entry.turnOnly &&
+    LIVE_PINNABLE_OVERLAY_SOURCES.has(entry.metadata.source)
+  );
 }
 
 export function findLatestOverlayContent(
@@ -172,7 +176,11 @@ export function hydrateTurnRequestStateWithLiveOverlays(runtime: AgentRuntimeInt
 } {
   const canonicalEntries = runtime.messageHistory.borrowReadOnlyRuntimeEntries();
   const ledger = liveOverlayLedgers.get(runtime);
-  if (!ledger || ledger.branchGeneration !== runtime.branchGeneration || ledger.anchored.length === 0) {
+  if (
+    !ledger ||
+    ledger.branchGeneration !== runtime.branchGeneration ||
+    ledger.anchored.length === 0
+  ) {
     if (ledger && ledger.branchGeneration !== runtime.branchGeneration) {
       liveOverlayLedgers.delete(runtime);
     }

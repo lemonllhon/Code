@@ -229,7 +229,9 @@ for (const supportsMidConversationSystem of [true, false]) {
     assert.equal(turn2Serialized.match(/Reading review:/gu)?.length, 1);
     assert.equal(memoryReads, 2, "Turn 2 still revalidates disk memory");
 
-    const canonicalSerialized = JSON.stringify(runtime.messageHistory.borrowReadOnlyRuntimeEntries());
+    const canonicalSerialized = JSON.stringify(
+      runtime.messageHistory.borrowReadOnlyRuntimeEntries(),
+    );
     assert.doesNotMatch(
       canonicalSerialized,
       /Root workspace rule body|Nested override rule body|User prefers strict connection pool|connection pool retry notes|Reading review:/u,
@@ -243,7 +245,9 @@ for (const supportsMidConversationSystem of [true, false]) {
     );
     assert.ok(
       modelRequestEvents.every((event) =>
-        Boolean((event.payload as { directoryInstructions?: unknown[] }).directoryInstructions?.length),
+        Boolean(
+          (event.payload as { directoryInstructions?: unknown[] }).directoryInstructions?.length,
+        ),
       ),
     );
   });
@@ -397,6 +401,10 @@ test("full compact drops carried overlays without resurfacing them, and ephemera
   const canonicalUser1 = runtime.messageHistory.borrowReadOnlyRuntimeEntries().at(-1)!;
   const mem1 = systemReminderAttachmentEntry("memory_recall", "old turn 1 memory");
   const dir1 = systemReminderAttachmentEntry("project_directory_rules", "old turn 1 rules");
+  const prior = systemReminderAttachmentEntry("session_recall", "stable prior context");
+  const restricted = systemReminderAttachmentEntry("session_recall", "restricted prior context");
+  restricted.turnOnly = true;
+  const noTools = systemReminderAttachmentEntry("zero_tool_turn", "tools unavailable");
   const gitCtx = systemReminderAttachmentEntry("git_context", "transient git branch");
   const wrapUp = systemReminderAttachmentEntry("turn_budget_wrapup", "final turn budget");
   const assistant1 = createRuntimeAssistantEntry("turn 1 answer");
@@ -410,6 +418,9 @@ test("full compact drops carried overlays without resurfacing them, and ephemera
         ...runtime.messageHistory.borrowReadOnlyRuntimeEntries().slice(0, -1),
         mem1,
         dir1,
+        prior,
+        restricted,
+        noTools,
         gitCtx,
         wrapUp,
         assistant1,
@@ -422,6 +433,9 @@ test("full compact drops carried overlays without resurfacing them, and ephemera
   const hydrated = hydrateTurnRequestStateWithLiveOverlays(runtime);
   assert.ok(hydrated.entries.includes(mem1));
   assert.ok(hydrated.entries.includes(dir1));
+  assert.ok(hydrated.entries.includes(prior));
+  assert.equal(hydrated.entries.includes(restricted), false);
+  assert.equal(hydrated.entries.includes(noTools), false);
   assert.equal(hydrated.entries.includes(gitCtx), false);
   assert.equal(hydrated.entries.includes(wrapUp), false);
   assert.ok(hydrated.carriedOverlayEntries?.has(mem1));

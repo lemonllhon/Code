@@ -1,5 +1,10 @@
 import type { ICuaPermissionService } from "@lcode/services";
 import type { DesktopAssistantMode } from "@lcode/shared/desktop-assistant";
+import {
+  appTargetPolicy,
+  namedObservation,
+  uniqueNamedWindow,
+} from "./desktopAssistantNamedApp.js";
 
 const POINTER_QUERY_RE =
   /指针|鼠标指|鼠标下|这里|这儿|这个按钮|这个选项|这个图标|这个输入框|这个文本框|这是什么|写了什么|什么意思|explain this|what is this|under (?:my )?(?:cursor|pointer)|this button|this input|\bhere\b/iu;
@@ -12,12 +17,13 @@ const NAMED_FIELD_RE =
 const CLICK_RE =
   /点击|双击|单击|右击|右键|点一下|点(?:这里|这儿|这个|那个|搜索框|输入框)|\bclick\b/iu;
 const KEY_RE = /按下|按一下|按(?=\s*[a-z0-9]|回车|空格|退格|方向|删除)|\bpress\b/iu;
+// “发送的图片”描述已有内容，不等于请求执行发送。句中其他独立操作仍按原权限检查。
 const OTHER_ACT_RE =
-  /打开|启动|搜索(?!框)|查一下|切到|切换|滚动|(?:往|向)[上下][翻滚]|关闭|最小化|最大化|整理|创建|新建|删除|清空|发送|提交|计算|画一|\b(?:open|launch|search|scroll|switch to|close)\s/iu;
+  /打开|启动|搜索(?!框)|查一下|切到|切换|滚动|(?:往|向)[上下][翻滚]|关闭|最小化|最大化|整理|创建|新建|删除|清空|发送(?!的(?:消息|信息|内容|图片|文字|文件|邮件|那条|这条))|提交(?!的(?:内容|表单|消息|代码|记录))|计算|画一|\b(?:open|launch|search|scroll|switch to|close)\s/iu;
 const ACK_RE =
   /^(?:对|对的|是|是的|好|好的|嗯|确认|同意|可以|没错|yes|ok(?:ay)?|right)[。！!?.？，, ]*$/iu;
 const NEGATIVE_RE =
-  /不要|不用|别(?:再|去|动|点|按|输入|启动|打开|切|用|发|给|向|在|把)|禁止|不许|无需|不想|不需要|不准|不能|没让|do not\b|don['’]t\b|never\b/iu;
+  /不要|不用|别(?:再|去|动|点|按|输入|启动|打开|切|用|发|给|向|在|把|看|查|回|读|操作|删|改|写|碰|处理|执行)|禁止|不许|无需|不想|不需要|不准|不能|没让|do not\b|don['’]t\b|never\b/iu;
 const EXPLANATION_RE =
   /怎么|如何|为什么|会怎样|会发生|是什么|能否|可否|是否|[吗么呢？?][。！!]*$|^(?:请|帮我|给我|麻烦|你)*(?:解释|教我|告诉我|说说|分析)|^(?:how|why|what|when|where|explain|can i|should i|would)\b/iu;
 const INPUT_QUESTION_RE =
@@ -51,31 +57,8 @@ function backgroundElementIntent(command: string, policy: TargetPolicy, pointer:
   return element && !foreground && policy === "existing" ? "background" : policy;
 }
 
-const APP_NAME_RE =
-  /^(?:计算器|记事本|文本编辑器?|系统设置|设置|资源管理器|文件管理器|访达|谷歌浏览器|火狐浏览器|浏览器|日历|微信|钉钉|飞书|qq|电报|telegram|wechat|calculator|notepad|textedit|gedit|settings|explorer|finder|(?:google )?chrome|(?:microsoft )?edge|firefox|safari|word|excel|(?:vs|visual studio) ?code)(?=$|[，。！!,\s]|然后|并|算|进行|给|发送|搜索|查找|输入|点击|点一下|滚动|里|中|内|的?(?:窗口|搜索框|查找框|地址栏|输入框|搜索栏|备注栏))/iu;
-const LAUNCH_ONLY_RE =
-  /^(?:youtube|油管|百度|b站|bilibili|(?:应用程序|应用|软件|app\s+|application\s+)\s*[\p{L}\d +-]+|[\p{L}\d +-]+(?:应用|软件|\sapp))(?=$|[，。！!,\s]|然后|并|算|进行|搜索)/iu;
-
-function appTargetPolicy(command: string): TargetPolicy {
-  // 这些操作需要当前窗口或保留页作为锚点，不能按应用名跨窗。
-  if (/当前|这个窗口|标签页?|选项卡|\b(?:current|tabs?)\b/iu.test(command)) return "foreground";
-  const request = command
-    .replace(/^(?:(?:嗯|呃|额|那个|那|哎|好|好的)[，,、\s]+)*/u, "")
-    .replace(/^(?:(?:请你|请|帮我|麻烦你|给我|please|help me)\s*)+/iu, "");
-  const prefix =
-    /^(打开|启动|open\s+|launch\s+|切换到|切到|在|使用|用|switch to\s+|in\s+|use\s+)\s*/iu.exec(
-      request,
-    );
-  if (!prefix) return "foreground";
-  const app = request.slice(prefix[0].length);
-  const launch = /^(?:打开|启动|open|launch)/iu.test(prefix[1]!);
-  if (launch && LAUNCH_ONLY_RE.test(app)) return "launch";
-  if (!launch && /^「[^「」\n]{1,80}」(?:里|中|内|的)/u.test(app)) return "existing";
-  if (!APP_NAME_RE.test(app)) return "foreground";
-  return launch ? "launch" : "existing";
-}
-
 export interface AutoIntentDecision {
+  observationApp?: string;
   effectiveMode: "ask" | "look" | "act";
   preferPointer: boolean;
   targetPolicy: TargetPolicy;
@@ -119,6 +102,7 @@ export function classifyAutoAssistantIntent(
   text: string,
   caps: { look: boolean; act: boolean },
   pointerRequested?: boolean,
+  mode: DesktopAssistantMode = "auto",
 ): AutoIntentDecision {
   const trimmed = text.trim();
   const command = commandPart(trimmed);
@@ -132,17 +116,39 @@ export function classifyAutoAssistantIntent(
       targetPolicy: "foreground",
       keepFullSessionTools: false,
     };
+  const isNegatedOrAck = ACK_RE.test(trimmed) || NEGATIVE_RE.test(command);
+  const observe =
+    mode === "auto" && !isPointer && !isNegatedOrAck ? namedObservation(command) : undefined;
+  // 仅询问是否可以查看应用时不能替用户确认；询问应用内具体内容仍按观察处理。
+  if (observe && /^[，,\s]*(?:(?:好|可以|行)?吗|好不好|[？?])[。！!？?]*$/u.test(observe.remainder))
+    return {
+      effectiveMode: "ask",
+      preferPointer: false,
+      targetPolicy: "foreground",
+      keepFullSessionTools: false,
+    };
   const isAction =
     policy === "background" ||
     CLICK_RE.test(command) ||
     KEY_RE.test(command) ||
     WRITE_RE.test(command) ||
-    OTHER_ACT_RE.test(command) ||
+    // “查一下”与“计算器”本身不能把观察请求变成动作疑问。独立的动作仍须检查。
+    OTHER_ACT_RE.test(observe?.remainder ?? command) ||
     (policy === "existing" && /发(?:一条|个)?(?:消息|信息)/u.test(command)) ||
     asksToCloseOtherTabs(trimmed);
-  const isNegatedOrAck = ACK_RE.test(trimmed) || NEGATIVE_RE.test(command);
   // “输入你好吗？”中的问号属于正文，“输入什么？”和“如何输入”仍是问答。
   const explanatory = EXPLANATION_RE.test(command) || INPUT_QUESTION_RE.test(trimmed);
+  // 点名观察不继承碰巧在前台的窗口。涉及动作的疑问仍降为禁用工具的普通问答。
+  if (observe && !(isAction && explanatory)) {
+    return {
+      effectiveMode: !caps.look ? "ask" : caps.act ? "act" : "look",
+      preferPointer: false,
+      targetPolicy: "existing",
+      observationApp: observe.app,
+      keepFullSessionTools: caps.look && caps.act,
+      ...(!caps.look ? { blockedReason: "mode_not_allowed" } : {}),
+    };
+  }
   const visual = isPointer || LOOK_QUERY_RE.test(command);
   const act = isAction && !isNegatedOrAck && !explanatory;
   const look = visual && !act && !isNegatedOrAck && !isAction;
@@ -192,6 +198,7 @@ export function managedInputHint(text: string): string | undefined {
 }
 
 type TargetRequest = {
+  observationApp?: string;
   cuaPermissionService: ICuaPermissionService;
   workspacePath: string;
   workspaceIdentity?: string;
@@ -263,13 +270,20 @@ export async function resolveSmoothTargetContext(params: TargetRequest): Promise
   if (typeof params.cuaPermissionService.listTargetWindows !== "function") {
     return { ok: false, reasonCode: "cua_target_preview_unsupported" };
   }
+  const namedRead =
+    params.effectiveMode === "look" && !params.preferPointer ? params.observationApp : undefined;
   const listed = await params.cuaPermissionService
-    .listTargetWindows(params.workspacePath, params.workspaceIdentity, { foregroundOnly: true })
+    .listTargetWindows(params.workspacePath, params.workspaceIdentity, {
+      foregroundOnly: !namedRead,
+    })
     .catch(() => ({ ok: false as const, reason: "window-list-failed" as const }));
   if (!listed.ok) return { ok: false, reasonCode: listed.reason };
 
   // Helper 的候选顺序不代表此时谁拥有系统焦点。没有唯一前台窗口时不能向后台窗口注入键鼠。
-  const chosen = uniqueFocusedWindow(listed.windows);
+  const chosen = namedRead
+    ? uniqueNamedWindow(listed.windows, namedRead)
+    : uniqueFocusedWindow(listed.windows);
+  if (namedRead && !chosen) return { ok: false, reasonCode: "no_target_window" };
   const confirmed = params.confirmedTarget;
   // 内置浏览器与外部 Chrome 的页签集合隔离。前台为其他应用时禁止把“其他”解释成任意后台窗口。
   if (params.closeOtherTabs && (!chosen || !BROWSER_APP.test(chosen.appDisplayName.trim())))
@@ -300,7 +314,9 @@ export async function resolveSmoothTargetContext(params: TargetRequest): Promise
           action +
           ".",
         "Use await agent.computerUse.listApps() and await agent.computerUse.computer.list_windows({app_ref:{pid}}) to identify the requested app and window. Never use the prior foreground as a fallback.",
-        "Bind the exact pid and window_id. Verify the target is foreground before input. If missing, ambiguous, changed or protected, stop and ask.]",
+        params.observationApp
+          ? "Read-only observation of the named running app only. Do not activate, click, type, send, or change anything. If missing, ambiguous, changed or protected, stop and ask.]"
+          : "Bind the exact pid and window_id. Verify the target is foreground before input. If missing, ambiguous, changed or protected, stop and ask.]",
       ].join(" "),
       forceReadOnlyTools: false,
     };
@@ -325,6 +341,14 @@ export async function resolveSmoothTargetContext(params: TargetRequest): Promise
       })
       .catch(() => ({ ok: false as const, reason: "window_changed" as const }));
     if (!read.ok) return { ok: false, reasonCode: read.reason };
+    // 枚举与读取之间可能换窗。名称或标题不一致时，不把其他窗口的内容发给模型。
+    if (
+      namedRead &&
+      (read.appDisplayName !== chosen.appDisplayName ||
+        read.windowTitle.slice(0, 256) !== chosen.windowTitle)
+    ) {
+      return { ok: false, reasonCode: "target_changed" };
+    }
     if (read.scope !== scope || !read.contextText.trim()) {
       return { ok: false, reasonCode: "target_changed" };
     }

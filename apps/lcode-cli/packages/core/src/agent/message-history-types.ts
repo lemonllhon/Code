@@ -77,6 +77,8 @@ export interface RuntimeMessageMessageEntry {
 export interface RuntimeAttachmentEntry {
   kind: "attachment";
   content: string;
+  /** 含本轮临时权限的附件不能作为跨轮缓存前缀继续发送。 */
+  turnOnly?: true;
   cacheControl?: ModelCacheControl;
   metadata: RuntimeMessageMetadata;
 }

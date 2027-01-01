@@ -270,6 +270,48 @@ test("projects multi-line replyFull up to 8192 chars while redacting secrets and
   assert.match(latest.replyFull, /\[已脱敏\]/);
 });
 
+test("灵动岛隐藏 DSML 和 XML 伪工具摘要，仅保留调用块外的正文", async (t) => {
+  const { updates, projection, streams } = fixture();
+  t.after(() => projection.stop());
+  await projection.watch(target);
+  const setReply = (text: string) => {
+    streams[0]!.deltas({ op: "row.upserted", row: { ...assistant, text } });
+    return updates.at(-1)!;
+  };
+  const blocks = [
+    '<｜DSML｜ calls><｜DSML｜ invoke name="mock">private-script</｜DSML｜ invoke></｜DSML｜ calls>',
+    '<｜｜DSML｜｜ invoke name="mock">private-script</｜｜DSML｜｜ invoke>',
+    "<|DSML|function_calls><|DSML|invoke>private-script</|DSML|invoke>private-tail</|DSML|function_calls>",
+    '<function_calls><invoke name="mock">private-script</invoke>private-tail<invoke>private-second</invoke></function_calls>',
+    '<antml:invoke name="mock"><antml:parameter>private-script</antml:parameter></antml:invoke>',
+    '<parameter name="code">private-script</parameter>',
+    "<tool_call>private-script</tool_call>",
+  ];
+  for (const block of blocks) {
+    const hidden = setReply(block);
+    assert.equal(hidden.replySummary, undefined);
+    assert.equal(hidden.replyFull, undefined);
+    const mixed = setReply("前文。" + block + "后文。");
+    assert.equal(mixed.replySummary, undefined);
+    assert.equal(mixed.replyFull, "前文。后文。");
+  }
+  for (const block of [
+    "<｜DSML｜ calls>private-script",
+    '<invoke name="private-script',
+    "<｜｜DSML｜｜ inv",
+    "<function_calls><invoke>private-script</invoke>private-tail",
+    "<｜｜DS",
+    "<antml:inv",
+  ]) {
+    const result = setReply("摘要。" + block);
+    assert.equal(result.replySummary, undefined);
+    assert.equal(result.replyFull, "摘要。");
+  }
+  assert.equal(setReply("文".repeat(560) + blocks[0]).replySummary, undefined);
+  assert.equal(setReply("<div>普通内容</div>").replyFull, "<div>普通内容</div>");
+  assert.doesNotMatch(JSON.stringify(updates), /private-|DSML|<invoke|<function_calls/);
+});
+
 test("associates a stop only with the current V4 turn header and primary execution", async (t) => {
   const header = {
     ...row,

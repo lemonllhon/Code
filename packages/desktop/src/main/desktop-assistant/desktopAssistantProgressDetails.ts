@@ -18,8 +18,29 @@ const fullReplyLimit = 8_192;
 const privateMarker =
   /<\/?(?:think|analysis|reasoning|tool_call)|```|-----BEGIN |(?:api[-_ ]?key|password|passwd|passphrase|secret|token|credential|authorization|cookie|bearer|密码|口令|令牌|密钥|验证码)|(?:sk|rk|pk)-[\w-]|gh[pousr]_|\bAKIA[A-Z0-9]|https?:\/\/|[a-z]:[\\/]|\/(?:home|Users)\/|\S+@\S+|[A-Za-z0-9_+/-]{32,}/iu;
 
-const reasoningTagBlockRe = /<(think|analysis|reasoning|tool_call)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/giu;
-const standaloneInternalTagRe = /<\/?(?:think|analysis|reasoning|tool_call)\b[^>]*>/giu;
+const internalTagRe =
+  /<\s*(?:(\/)\s*)?(?:[|｜][\s|｜]*DSML[\s|｜]*([\w:-]*)|(?:antml:)?(function_calls|invoke|parameter|think|analysis|reasoning|tool_call)\b)[^<>]*>?/giu;
+// 跨帧或字符上限恰好截断标签名时，仅隐藏尚未确认的末尾片段；下一次从原文重新投影。
+const partialTagRe =
+  /<\s*(?:\/\s*)?(?:[|｜][\s|｜]*[a-z]{0,3}|antml:[\w-]*|(?:inv|func|tool_|para)[\w-]*)$/iu;
+
+function stripInternalBlocks(text: string): string {
+  // 旧会话可能把整个工具调用作为文本返回。外层调用未闭合时，不能因内部 invoke 提前结束就露出其余脚本。
+  const stack: string[] = [];
+  let result = "";
+  let offset = 0;
+  for (const tag of text.matchAll(internalTagRe)) {
+    if (!stack.length) result += text.slice(offset, tag.index);
+    const name = (tag[2] ?? tag[3]!).toLowerCase();
+    if (tag[1]) {
+      if (stack.at(-1) === name) stack.pop();
+    } else if (!tag[0].endsWith("/>")) {
+      stack.push(name);
+    }
+    offset = tag.index + tag[0].length;
+  }
+  return stack.length ? result : result + text.slice(offset);
+}
 const fullReplySecretRe =
   /-----BEGIN [A-Z0-9 ]+-----[\s\S]*?(?:-----END [A-Z0-9 ]+-----|$)|(?:authorization\s*:\s*bearer|bearer)\s+\S+|(?:api[-_ ]?key|password|passwd|passphrase|secret|token|credential|cookie)\s*[:=]\s*\S+|(?:sk|rk|pk)-[\w-]{8,}|gh[pousr]_[\w-]{8,}|\bAKIA[A-Z0-9]{12,}/giu;
 
@@ -30,6 +51,8 @@ function prefix(text: string, limit = previewLimit): string {
 }
 
 export function progressPreview(text: string): string | undefined {
+  const reply = prefix(text, fullReplyLimit);
+  if (reply.search(internalTagRe) !== -1 || partialTagRe.test(reply)) return undefined;
   const value = prefix(text)
     .replace(/[\ud800-\udbff]$/, "")
     .toWellFormed()
@@ -38,14 +61,13 @@ export function progressPreview(text: string): string | undefined {
   return value && !privateMarker.test(value) ? value : undefined;
 }
 
-/** 独立桌面助手展开面板完整回复投影：保留段落换行与普通路径/URL，仅剥离内部思考标签并局部脱敏密钥。 */
+/** 展开面板保留段落、普通路径和 URL，移除内部思考、伪工具调用并局部脱敏密钥。 */
 export function fullReplyPreview(text: string): string | undefined {
-  const cleaned = prefix(text, fullReplyLimit)
+  const cleaned = stripInternalBlocks(prefix(text, fullReplyLimit))
+    .replace(partialTagRe, "")
     .replace(/[\ud800-\udbff]$/, "")
     .toWellFormed()
     .replace(/\r\n?/g, "\n")
-    .replace(reasoningTagBlockRe, "")
-    .replace(standaloneInternalTagRe, "")
     .replace(fullReplySecretRe, "[已脱敏]")
     .replace(/[^\S\n\t]+/g, " ")
     .replace(/[\p{Cc}\p{Cf}]/gu, (ch) => (ch === "\n" ? "\n" : ch === "\t" ? "  " : ""))

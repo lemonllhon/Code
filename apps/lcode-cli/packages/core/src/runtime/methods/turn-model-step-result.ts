@@ -1,24 +1,16 @@
-import {
-  contextPolicyObservationSchema,
-  executionPolicyObservationSchema,
-} from "@lcode/shared/provider-execution-policy";
+import { recordCompletedModelStep } from "./turn-model-step-completion.js";
 import { persistAssistantContent } from "./assistant-content-persistence.js";
 import { isOrdinaryChecklistReply } from "./turn-todo-review.js";
-import {
-  SessionEventType,
-  getModelUsageTotalTokens,
-  traceContextToLogContext,
-  TurnMachineImpl,
-} from "../deps.js";
+import { getModelUsageTotalTokens, traceContextToLogContext, TurnMachineImpl } from "../deps.js";
 import {
   createModelContextExceededFinishError,
+  detectRawToolMarkupLeak,
   objectKeys,
   finalizeSuspiciousEmptyModelResult,
   isContextExceededFinishReason,
   isSuspiciousEmptyModelResult,
   readRawFinishReason,
   throwIfTurnAborted,
-  buildTurnFileChangeSummary,
 } from "../helpers/index.js";
 import type { RuntimeModelTextResult } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
@@ -33,10 +25,10 @@ import {
   resolveMaxTurnsWrapUpDisposition,
   suppressLocalTerminalToolCalls,
 } from "./turn-budget-wrapup.js";
-import { recordMainTurnCacheHitUsage, recordMainTurnModelUsage } from "./turn-model-step-usage.js";
 import {
   appendIncompleteEmptyContinuation,
   appendOutputTokenContinuation,
+  appendRawToolMarkupCorrection,
   classifyIncompleteEmptyContinuation,
   classifyOutputTokenContinuation,
   commitAssistantToTurnRequest,
@@ -44,6 +36,8 @@ import {
   createContinuationExhaustedError,
   emptyStopKindForStep,
   MAX_INCOMPLETE_EMPTY_CONTINUATIONS,
+  MAX_RAW_TOOL_MARKUP_RETRIES,
+  rawToolMarkupFallback,
 } from "./turn-output-token-continuation.js";
 import { hasExecutionFailoverTarget } from "./model-failover-router.js";
 import type {
@@ -53,7 +47,6 @@ import type {
 } from "./turn-model-step-types.js";
 import { closeFailedModelStepAndActivateFailover } from "./turn-model-step-failover.js";
 import { recoverModelStepAfterContextExceeded } from "./turn-model-step-compact.js";
-import { persistWorkspaceGitTurnDiffEntry } from "./workspace-git-turn-diff-persistence.js";
 
 export async function commitModelStepResult(
   this: AgentRuntimeInternal,
@@ -66,14 +59,11 @@ export async function commitModelStepResult(
     assistantCreatedAt,
     assistantMessageId,
     assistantPersistenceAnchor,
-    executionContextWindow,
     executionModelSelection,
     model,
     modelStartedAt,
     modelStepIndex,
     modelTraceContext,
-    networkEventStartIndex,
-    querySource,
     streamingToolCoordinator,
   } = execution;
   // 已核验的纯空白不能进入下一次模型历史或被当成用户可见答复。
@@ -92,16 +82,25 @@ export async function commitModelStepResult(
   const usage = result.usage ?? {};
   const responseLength = state.modelResponse.length;
   const rawFinishReason = readRawFinishReason(result.providerMetadata);
+  const markup =
+    !providerToolCallCount && state.modelResponse.includes("<")
+      ? detectRawToolMarkupLeak({
+          text: state.modelResponse,
+          toolCallCount: providerToolCallCount,
+          toolsExposedCount: options.tools.length,
+        })
+      : undefined;
   // Automation create-limit 或幻觉工具被拦截时不续跑 output-token continuation；
   // maxTurns 正常收口步仍允许因 length 截断续写，避免长报告腰斩。
-  const outputTokenContinuation = skipRecoveryForTerminal
-    ? "none"
-    : classifyOutputTokenContinuation({
-        continuationCount: state.turnRequestState.outputTokenContinuationCount,
-        finishReason: result.finishReason,
-        rawFinishReason,
-        toolCallCount: providerToolCallCount,
-      });
+  const outputTokenContinuation =
+    skipRecoveryForTerminal || markup?.leaked
+      ? "none"
+      : classifyOutputTokenContinuation({
+          continuationCount: state.turnRequestState.outputTokenContinuationCount,
+          finishReason: result.finishReason,
+          rawFinishReason,
+          toolCallCount: providerToolCallCount,
+        });
   this.logger?.info("Model response diagnostics", {
     ...traceContextToLogContext(modelTraceContext),
     event: "model.response.diagnostics",
@@ -159,6 +158,33 @@ export async function commitModelStepResult(
     }
     throw contextError;
   }
+  let retryMarkup = false;
+  if (markup?.leaked) {
+    const toolsExposedCount = options.tools.length;
+    const retryCount = state.turnRequestState.rawToolMarkupRetryCount ?? 0;
+    retryMarkup =
+      retryCount < MAX_RAW_TOOL_MARKUP_RETRIES &&
+      !skipRecoveryForTerminal &&
+      !maxTurnsTerminal &&
+      !options.checklistOnly &&
+      !execution.preventMarkupRetry;
+    this.logger?.warn("Raw tool markup blocked", {
+      ...traceContextToLogContext(modelTraceContext),
+      event: "model.response.raw_tool_markup_leaked",
+      module: "core.runtime",
+      markupKind: markup.kind,
+      toolsExposedCount,
+      retryCount,
+      outcome: retryMarkup ? "retry" : markup.hasSubstantiveCleanText ? "clean_prefix" : "fallback",
+    });
+    // 未解析的伪调用可能夹带脚本。先替换正文并丢弃本次推理，避免写入 part、历史或计量事件。
+    state.modelResponse = retryMarkup
+      ? ""
+      : markup.hasSubstantiveCleanText
+        ? markup.leadingCleanText
+        : rawToolMarkupFallback(state.input, toolsExposedCount);
+    result = { ...result, text: state.modelResponse, reasoning: undefined };
+  }
   const stopKind = emptyStopKindForStep(state.turnRequestState, result);
   if (
     !skipRecoveryForTerminal &&
@@ -195,8 +221,9 @@ export async function commitModelStepResult(
           responseLength: stopKind ? state.modelResponse.trim().length : responseLength,
           toolCallCount: providerToolCallCount,
         });
-  const baseContinuation =
-    outputTokenContinuation !== "none"
+  const baseContinuation = retryMarkup
+    ? ({ kind: "raw_tool_markup", decision: "continue" } as const)
+    : outputTokenContinuation !== "none"
       ? ({ kind: "output_limit", decision: outputTokenContinuation } as const)
       : incompleteEmptyContinuation !== "none"
         ? ({ kind: "incomplete_empty", decision: incompleteEmptyContinuation } as const)
@@ -225,75 +252,14 @@ export async function commitModelStepResult(
     traceContext: modelTraceContext,
   });
 
-  const cacheHit =
-    querySource === "main_turn" ? recordMainTurnCacheHitUsage(this, result.usage) : undefined;
-  const supportsTurnFileChanges = querySource === "main_turn" || querySource === "subagent";
-  const fileChanges =
-    supportsTurnFileChanges && toolCalls.length === 0
-      ? buildTurnFileChangeSummary(this.currentTurnFileChanges, {
-          targetMessageId: state.userMessageId ? String(state.userMessageId) : undefined,
-        })
-      : undefined;
-  const modelCompleteEvent = this.createEvent(
-    SessionEventType.ModelComplete,
-    {
-      content: state.modelResponse,
-      // 桌面 continuous 实时事件附带 contextWindow，供长任务 context meter 实时计算。
-      ...(executionContextWindow !== undefined ? { contextWindow: executionContextWindow } : {}),
-      contextSample: {
-        ...(contextPolicyObservationSchema.safeParse(result.providerMetadata?.contextPolicy).success
-          ? {
-              contextPolicy: contextPolicyObservationSchema.parse(
-                result.providerMetadata?.contextPolicy,
-              ),
-            }
-          : {}),
-        ...(executionPolicyObservationSchema.safeParse(result.providerMetadata?.executionPolicy)
-          .success
-          ? {
-              privacy: executionPolicyObservationSchema.parse(
-                result.providerMetadata?.executionPolicy,
-              ),
-            }
-          : {}),
-        assistantMessageId,
-        providerId: String(model.providerId),
-        modelId: String(model.modelId),
-      },
-      querySource,
-      stopReason: result.finishReason,
-      usage: result.usage,
-      ...(cacheHit ? { cacheHit } : {}),
-      ...(fileChanges ? { fileChanges } : {}),
-      ...(querySource === "main_turn" && result.contextUsageBreakdown
-        ? { contextUsageBreakdown: result.contextUsageBreakdown }
-        : {}),
-      toolCallCount: toolCalls.length,
-    },
-    modelTraceContext,
-  );
-  await this.appendEvent(modelCompleteEvent, modelTraceContext);
-  state.events.push(modelCompleteEvent);
-  if (fileChanges) {
-    await persistWorkspaceGitTurnDiffEntry(
-      this,
-      modelCompleteEvent,
-      state.userMessageId,
-      fileChanges,
-      modelTraceContext,
-    );
-  }
-  this.lastAssistantCompletedAtMs = Date.now();
-  await recordMainTurnModelUsage(this, state, {
-    assistantMessageId,
-    model,
-    modelTraceContext,
-    networkEventStartIndex,
+  await recordCompletedModelStep.call(
+    this,
+    state,
+    execution,
     result,
-    startedAt: modelStartedAt,
-    status: "completed",
-    toolCallCount: toolCalls.length,
-  });
+    toolCalls.length,
+    markup?.leaked,
+  );
   state.turnMachine = new TurnMachineImpl(
     state.turnMachine.receiveModelResponse(state.modelResponse),
   );
@@ -346,6 +312,8 @@ export async function commitModelStepResult(
         appendOutputTokenContinuation(state.turnRequestState);
       } else if (activeContinuation.kind === "incomplete_empty") {
         appendIncompleteEmptyContinuation(state.turnRequestState, stopKind);
+      } else if (activeContinuation.kind === "raw_tool_markup") {
+        appendRawToolMarkupCorrection(state.turnRequestState, options.tools.length);
       }
       state.reactiveCompactAttemptedInCurrentModelStep = false;
       state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());

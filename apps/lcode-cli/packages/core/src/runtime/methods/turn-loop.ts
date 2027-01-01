@@ -186,7 +186,6 @@ async function runModelLoop(
         : {}),
     });
     commitPreparedProjectMemoryRecall(state, preparedMemoryRecall);
-    commitPreparedSessionHistoryRecall(state, preparedSessionRecall);
     prepareMaxTurnsWrapUpForModelStep(this, state, outputTokenRecoveryActive);
     const finishTools = beginLocalTurnPreparation(state.turnTraceContext, "tools");
     // automation 派发到已 active 会话或重试恢复时，入口 metadata 可能没有带到
@@ -194,6 +193,12 @@ async function runModelLoop(
     // 创建/修改工具；删除自身的权限由 handler 根据本轮可信身份校验。
     const availableTools = projectTurnRequestTools(this, state);
     finishTools();
+    // 召回查询与工具初始化并行；等实际工具表确定后再决定是否提示深读。
+    commitPreparedSessionHistoryRecall(
+      state,
+      preparedSessionRecall,
+      canReadArchivedResults(state, availableTools),
+    );
     if (!outputTokenRecoveryActive && this.needsPlanModeExitReminder) {
       this.needsPlanModeExitReminder = false;
       commitTurnRequestEntries(this, state.turnRequestState, [

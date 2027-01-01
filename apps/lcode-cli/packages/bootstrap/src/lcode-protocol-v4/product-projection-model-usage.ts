@@ -29,6 +29,10 @@ type ModelCompleteHost = Pick<
   | "snapshot"
   | "rowIndexById"
   | "outputContinuationTextRowId"
+  | "streamingTextRowId"
+  | "messageIdByRowId"
+  | "entityIdByRowId"
+  | "outputContinuationRowIdByMessageId"
   | "turnHeaderRowIdByTurnId"
   | "nonRewindableFileChangeTurnIds"
   | "productTurnIdByRuntimeTurnId"
@@ -85,6 +89,50 @@ export function onModelPromptRequest(
   ];
 }
 
+// 伪调用前的短句可能已经投影。只能替换本步的尾段，不能按空正文猜测应撤销哪一行。
+function reconcileMarkupPrefix(
+  host: ModelCompleteHost,
+  event: SessionEvent,
+  payload: ModelCompletePayload,
+): ConversationDelta[] {
+  const length = payload.rawToolMarkupPrefixLength;
+  const id = payload.contextSample?.assistantMessageId;
+  if (
+    !length ||
+    !Number.isSafeInteger(length) ||
+    length < 0 ||
+    !id ||
+    !acceptsActiveModelEvent(host, event) ||
+    String(event.sessionId) !== host.snapshot.sessionId
+  )
+    return [];
+  const row = host.snapshot.rows.window.at(-1);
+  if (
+    row?.kind !== "assistantText" ||
+    row.turnId !== turnIdOf(host, event) ||
+    row.assistantResponseId !== id ||
+    row.text.length < length
+  )
+    return [];
+  if (host.streamingTextRowId === row.rowId) host.streamingTextRowId = null;
+  const text = row.text.slice(0, -length) + payload.content;
+  if (!text) {
+    host.messageIdByRowId.delete(row.rowId);
+    host.entityIdByRowId.delete(row.rowId);
+    return [{ op: "row.removed", fromRowId: row.rowId }];
+  }
+  // 截断续写曾合并到同一行时，保留前一请求的正文与锚点。
+  let assistantResponseId = id;
+  if (!payload.content) {
+    for (const [previous, rowId] of host.outputContinuationRowIdByMessageId) {
+      if (rowId === row.rowId) assistantResponseId = previous;
+    }
+    host.messageIdByRowId.set(row.rowId, assistantResponseId);
+    host.outputContinuationTextRowId = row.rowId;
+  }
+  return [{ op: "row.upserted", row: { ...row, assistantResponseId, text, state: "complete" } }];
+}
+
 export function onModelComplete(host: ModelCompleteHost, event: SessionEvent): ConversationDelta[] {
   const payload = event.payload as ModelCompletePayload;
   const retryClearDeltas = acceptsActiveModelEvent(host, event)
@@ -113,7 +161,7 @@ export function onModelComplete(host: ModelCompleteHost, event: SessionEvent): C
   // subagent ModelComplete 的 usage 仍不是主会话水位，但它携带的
   // fileChanges 是 child session 自己的 workspace 事实，必须独立投影到 child turn header。
   const supportsFileChangeSummary = isMainTurn || payload.querySource === "subagent";
-  const deltas: ConversationDelta[] = [];
+  const deltas = reconcileMarkupPrefix(host, event, payload);
   if (supportsFileChangeSummary && payload.fileChanges && payload.fileChanges.files > 0) {
     const turnId = turnIdOf(host, event);
     if (payload.fileChanges.rewindable === false) {

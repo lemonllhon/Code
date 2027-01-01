@@ -38,6 +38,7 @@ export const SYSTEM_REMINDER_PERSISTED_SOURCES = [
 ] as const;
 
 const SYSTEM_REMINDER_PER_REQUEST_SOURCES = [
+  "zero_tool_turn",
   "todo_review",
   "read_budget_review",
   "incoming_message",
@@ -94,6 +95,7 @@ const NON_MID_CONVERSATION_SYSTEM_SOURCES = new Set<SystemReminderSource>([
 ]);
 
 const SYSTEM_REMINDER_DESCRIPTORS: Record<SystemReminderSource, DescriptorShape> = {
+  zero_tool_turn: descriptor("current_turn", "runtime_local", true, "sr.zero_tool_turn"),
   todo_review: descriptor("current_turn", "runtime_local", true, "sr.todo_review"),
   read_budget_review: descriptor("current_turn", "runtime_local", true, "sr.read_budget_review"),
   incoming_message: descriptor("mid_turn_event", "mid_turn_event", true, "sr.incoming_message"),

@@ -31,6 +31,7 @@ type ReadResult = Awaited<
 function fixture() {
   const sent: { text: string; toolDisallowlist?: string[]; requestedDelivery: string }[] = [];
   const reads: { pid: number; windowId: number; scope: string }[] = [];
+  const foregroundOnly: boolean[] = [];
   const helper: { list: WindowList; read: ReadResult; queries: number } = {
     list: { ok: true, windows: [other, active], pointerContextAvailable: true },
     read: {
@@ -70,7 +71,8 @@ function fixture() {
           pointerContextAvailable: false,
         };
       },
-      async listTargetWindows() {
+      async listTargetWindows(_ws: string, _id?: string, query?: { foregroundOnly?: boolean }) {
+        foregroundOnly.push(query?.foregroundOnly === true);
         helper.queries++;
         return helper.list;
       },
@@ -86,7 +88,7 @@ function fixture() {
   };
   const submit = (text: string, mode: "act" | "auto" | "look" = "auto") =>
     dispatchAssistantModeSubmission({ ...base, mode, text, autoResolveTarget: true });
-  return { base, submit, sent, reads, helper };
+  return { base, submit, sent, reads, helper, foregroundOnly };
 }
 
 test("voice distinguishes pointer, named controls, focus and literal input", () => {
@@ -124,6 +126,21 @@ test("voice never elevates negations, questions or a standalone acknowledgement 
   const { base, sent, helper } = fixture();
   for (const text of [
     "对。",
+    "好的",
+    "确认",
+    "发送消息好吗？",
+    "要发送消息吗？",
+    "请不要查看微信",
+    "别看看微信",
+    "别查一下微信",
+    "先别查看微信",
+    "查一下微信好吗？",
+    "查一下微信吗？",
+    "查看微信，可以吗？",
+    "看看微信好吗？",
+    "不要切到微信",
+    "看看微信，点击按钮会怎样？",
+    "提交的记录能删除吗？",
     "不要点击这里",
     "在微信里别发消息",
     "在微信里别给小明发消息",
@@ -162,6 +179,170 @@ test("voice never elevates negations, questions or a standalone acknowledgement 
     "rejected",
   );
   assert.equal(helper.queries, 0);
+});
+
+test("询问已发送或已提交的内容不注入操作目标，也不禁用普通会话工具", async () => {
+  const { submit, sent, helper } = fixture();
+  for (const text of ["发送的消息是你收到的吗", "刚发送的图片能看到吗", "刚提交的表单正确吗"]) {
+    const intent = classifyAutoAssistantIntent(text, caps);
+    assert.equal(intent.effectiveMode, "ask", text);
+    assert.equal(intent.keepFullSessionTools, true, text);
+    assert.equal((await submit(text)).status, "accepted");
+    assert.equal(sent.at(-1)?.toolDisallowlist, undefined);
+    assert.doesNotMatch(sent.at(-1)!.text, /Smooth Target|Smooth Act|Fast-Path/);
+  }
+  assert.equal(helper.queries, 0);
+  for (const text of ["帮我发送这条消息", "点击刚发送的图片", "请提交表单"]) {
+    assert.equal(classifyAutoAssistantIntent(text, caps).effectiveMode, "act", text);
+  }
+});
+
+test("点名查看区分应用名、观察动词、附带否定和动作疑问", async () => {
+  const { submit, sent, reads } = fixture();
+  for (const text of [
+    "看看微信里有哪些通知，别回复",
+    "查看微信，别操作",
+    "查看微信，别读内容",
+    "看看微信，点击按钮会怎样？",
+  ]) {
+    assert.equal((await submit(text)).status, "accepted", text);
+    assert.deepEqual(sent.at(-1)?.toolDisallowlist, ["*"], text);
+    assert.equal(classifyAutoAssistantIntent(text, caps).effectiveMode, "ask", text);
+  }
+  assert.equal(reads.length, 0);
+});
+
+test("自动点名查看只定位运行中的应用，不继承已有前台或操作提示", async () => {
+  const { base, submit, sent, helper, reads } = fixture();
+  helper.list = {
+    ok: true,
+    windows: [{ ...active, appDisplayName: "Chrome" }],
+    pointerContextAvailable: true,
+  };
+  for (const text of [
+    "那你去看看微信吧，然后找找有没有新提醒。",
+    "嗯，那你去看看微信有没有提醒。",
+    "帮我看看微信消息",
+    "查看微信上有没有通知",
+    "看看微信有谁发了通知",
+    "查看微信有哪些提醒",
+    "查一下微信有没有消息？",
+    "看看计算器的历史记录？",
+    "帮我看一下微信里的未读消息",
+    "麻烦看下微信",
+    "请查看「测试通讯录」",
+    "查一下 Firefox",
+    "帮我看微信",
+    "看看计算器",
+  ]) {
+    const intent = classifyAutoAssistantIntent(text, caps);
+    assert.equal(intent.effectiveMode, "act", text);
+    assert.equal(intent.targetPolicy, "existing", text);
+    const lookOnly = classifyAutoAssistantIntent(text, { ...caps, act: false });
+    assert.equal(lookOnly.effectiveMode, "look", text);
+    assert.equal(lookOnly.keepFullSessionTools, false, text);
+    assert.equal((await submit(text)).status, "accepted", text);
+    assert.equal(sent.at(-1)?.toolDisallowlist, undefined);
+    const message = sent.at(-1)!.text;
+    assert.match(message, /listApps\(\).*list_windows/s);
+    assert.match(message, /do not launch/iu);
+    assert.match(message, /read.only.*(?:click|type).*send/isu);
+    assert.doesNotMatch(
+      message,
+      /pid=42|Chrome|Smooth Target|Fast-Path|app\.click|Pointer control/,
+    );
+    assert.deepEqual(
+      await dispatchAssistantModeSubmission({
+        ...base,
+        text,
+        mode: "auto",
+        modeCapabilities: { ...caps, look: false },
+      }),
+      { status: "rejected", reasonCode: "mode_not_allowed" },
+    );
+  }
+  assert.equal(reads.length, 0);
+  assert.equal(classifyAutoAssistantIntent("看看微信这里", caps).preferPointer, true);
+});
+
+test("仅查看权限按应用名唯一匹配并核验回执，拒绝缺失、歧义和无关前台", async () => {
+  const { base, sent, helper, reads, foregroundOnly } = fixture();
+  const submit = (text = "那你去看看微信吧，找找有几条通知。") =>
+    dispatchAssistantModeSubmission({
+      ...base,
+      text,
+      mode: "auto",
+      modeCapabilities: { ...caps, act: false },
+    });
+  const foreground = { ...active, windowTitle: "微信", appDisplayName: "Chrome" };
+  const chat = { ...other, appDisplayName: "WeChat.exe" };
+  for (const windows of [
+    [foreground],
+    [foreground, { ...other, appDisplayName: "微信助手" }],
+    [foreground, chat, { ...chat, windowId: 10 }],
+  ]) {
+    helper.list = { ok: true, windows, pointerContextAvailable: true };
+    assert.deepEqual(await submit(), { status: "rejected", reasonCode: "no_target_window" });
+  }
+  assert.equal(reads.length, 0);
+  assert.equal(sent.length, 0);
+  helper.list = { ok: true, windows: [foreground, chat], pointerContextAvailable: true };
+  const summary = {
+    ok: true,
+    scope: "windowSummary",
+    appDisplayName: chat.appDisplayName,
+    windowTitle: chat.windowTitle,
+    contextText: "Fixture chat summary",
+    scopeSummary: "Fixture",
+  } as const;
+  helper.read = { ...summary, appDisplayName: "Chrome", contextText: "Unrelated" };
+  assert.equal((await submit()).status, "rejected");
+  assert.equal(sent.length, 0);
+  helper.read = summary;
+  assert.equal((await submit()).status, "accepted");
+  assert.deepEqual(reads.at(-1), {
+    pid: chat.pid,
+    windowId: chat.windowId,
+    scope: "windowSummary",
+  });
+  assert.match(sent[0]!.text, /Fixture chat summary/);
+  assert.doesNotMatch(sent[0]!.text, /Unrelated|Chrome|pid=42|listApps/);
+  assert.deepEqual(sent[0]!.toolDisallowlist, ["*"]);
+  assert.equal((await submit("请查看「WeChat」")).status, "accepted");
+  assert.deepEqual(sent[1]!.toolDisallowlist, ["*"]);
+  assert.ok(foregroundOnly.every((value) => !value));
+});
+
+test("点名查看不覆盖显式目标预览，也不会为手动模式新增工具权限", async () => {
+  const { base, sent, reads, helper } = fixture();
+  const text = "看看微信";
+  for (const mode of ["look", "act"] as const) {
+    const preview = await handleAssistantTargetPreviewRequest({
+      ...base,
+      mode,
+      locale: "zh-CN",
+      selectedWindow: active,
+    });
+    helper.read = {
+      ok: true,
+      scope: "windowSummary",
+      appDisplayName: active.appDisplayName,
+      windowTitle: active.windowTitle,
+      contextText: "Selected window",
+      scopeSummary: "Fixture",
+    };
+    const submitted = await dispatchAssistantModeSubmission({
+      ...base,
+      mode,
+      text,
+      targetRefId: preview.selectedTarget?.refId,
+    });
+    assert.equal(submitted.status, "accepted");
+    assert.deepEqual(sent.at(-1)?.toolDisallowlist, ["*"]);
+    assert.doesNotMatch(sent.at(-1)!.text, /listApps/);
+  }
+  assert.deepEqual(reads, [{ pid: active.pid, windowId: active.windowId, scope: "windowSummary" }]);
+  assert.match(sent[0]!.text, /Selected window/);
 });
 
 test("voice binds the unique foreground target and requests managed input in a single submission", async () => {

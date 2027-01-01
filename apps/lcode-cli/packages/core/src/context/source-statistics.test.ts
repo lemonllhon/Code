@@ -2,9 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildRequestUserContextSection } from "./sections/request-user-context.js";
 import { collectContextSourceStatistics } from "./source-statistics.js";
-import type { RuntimeMessageEntry } from "../agent/message-history.js";
+import {
+  systemReminderAttachmentEntry,
+  type RuntimeMessageEntry,
+} from "../agent/message-history.js";
+import { getSystemReminderDescriptor } from "../system-reminder/source.js";
 import type { ContextSection } from "./types.js";
 import { structuralSize } from "./structural-size.js";
+
+test("zero-tool reminder is runtime-local and counts as an attachment without exposing its body", () => {
+  const reminder = systemReminderAttachmentEntry("zero_tool_turn", "restricted");
+  const descriptor = getSystemReminderDescriptor("zero_tool_turn");
+  assert.equal(descriptor.lifecycle, "runtime_local");
+  assert.equal(descriptor.evidenceLabel, "sr.zero_tool_turn");
+  const result = collectContextSourceStatistics([], [reminder]);
+  assert.equal(result.sourceCharacters.other_attachment, reminder.content.length);
+  assert.doesNotMatch(JSON.stringify(result), /restricted/);
+});
 
 test("reasoning, arguments, exposed schemas, summary and tail use distinct numeric estimates", () => {
   const entries = [

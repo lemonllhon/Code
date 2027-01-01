@@ -171,7 +171,12 @@ export async function dispatchAssistantModeSubmission(params: {
   let acting = false;
   const closeOtherTabs = asksToCloseOtherTabs(params.text);
   const caps = params.modeCapabilities ?? { ask: true, look: true, act: true };
-  const intent = classifyAutoAssistantIntent(params.text, caps, params.pointerRequested);
+  const intent = classifyAutoAssistantIntent(
+    params.text,
+    caps,
+    params.pointerRequested,
+    params.mode,
+  );
   if (params.mode !== "auto" && !caps[params.mode]) {
     return { status: "rejected", reasonCode: "mode_not_allowed" };
   }
@@ -182,13 +187,7 @@ export async function dispatchAssistantModeSubmission(params: {
   if (params.mode === "ask") {
     // 问一问：零工具（覆盖子代理与写工具）、不附屏幕或剪贴板。
     toolDisallowlist = ["*"];
-  } else if (
-    shouldAutoResolveSubmission({
-      mode: params.mode,
-      targetRefId: params.targetRefId,
-      autoResolveTarget: params.autoResolveTarget,
-    })
-  ) {
+  } else if (shouldAutoResolveSubmission(params)) {
     // V2 阶段 1 顺滑模式 / 智能路由：自动解析当前前台或指针下非敏感目标（密码框仍硬拒绝）。
     const decision =
       params.mode === "auto" || (params.mode === "act" && !intent.keepFullSessionTools)
@@ -211,6 +210,7 @@ export async function dispatchAssistantModeSubmission(params: {
         effectiveMode: decision.effectiveMode,
         preferPointer: decision.preferPointer,
         targetPolicy: decision.targetPolicy,
+        observationApp: intent.observationApp,
       });
       if (!resolved.ok) {
         return { status: "rejected", reasonCode: resolved.reasonCode };
@@ -219,7 +219,7 @@ export async function dispatchAssistantModeSubmission(params: {
       if (resolved.forceReadOnlyTools) {
         toolDisallowlist = ["*"];
       } else {
-        acting = true;
+        acting = !intent.observationApp;
       }
     }
   } else if (params.mode === "look" || params.mode === "act") {

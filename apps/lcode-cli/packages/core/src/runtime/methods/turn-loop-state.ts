@@ -78,6 +78,7 @@ export interface TurnRequestState {
   /** 连续空答共用计数，正常空停止和仅思考共用一次续写，保留首次归因。 */
   incompleteEmptyContinuationCount?: number;
   emptyStopContinuation?: "reasoning" | "blank";
+  rawToolMarkupRetryCount?: number;
 }
 
 export interface RegularTurnLoopState {
@@ -273,11 +274,7 @@ export async function withTurnRecallOverlaysDetached<TResult>(
   try {
     return await operation();
   } finally {
-    // 根因：此前无论 compact 是否实际发生，finally 都无条件把 recall overlay 追到 entries 尾部，
-    // 导致每轮工具步骤都把 memory_recall / session_recall 从原位抽离并搬到尾部，破坏 Step 0→1
-    // 前缀缓存并让数千 token 的召回内容永远落在 cacheControl 之后、每步重复冷预填充。
-    // 修复依据：未修改 entries 时原样恢复原数组；仅改写早期消息（如 microcompact）且原锚点仍存在时
-    // 按原锚点复原；仅当全量 compact 替换了原锚点时才重新追加到新历史尾部。
+    // 无条件追到尾部会破坏缓存。优先恢复原数组或原锚点，全量压缩后只搬运仍有效的提示。
     const unchanged =
       state.entries.length === detachedEntries.length &&
       state.entries.every((entry, index) => entry === detachedEntries[index]);
@@ -297,6 +294,7 @@ export async function withTurnRecallOverlaysDetached<TResult>(
           !state.carriedOverlayEntries?.has(entry) &&
           (entry.kind !== "attachment" ||
             (entry.metadata.source !== "read_budget_review" &&
+              entry.metadata.source !== "zero_tool_turn" &&
               entry.metadata.source !== "todo_review"))
         ) {
           // 跨轮携带的历史 overlay 与读取、待办复核提示仅依附其原锚点；
@@ -325,6 +323,7 @@ export function isTurnRecallOverlayEntry(entry: RuntimeMessageEntry): boolean {
       entry.metadata.source === "project_directory_rules" ||
       entry.metadata.source === "turn_budget_wrapup" ||
       entry.metadata.source === "todo_review" ||
+      entry.metadata.source === "zero_tool_turn" ||
       entry.metadata.source === "read_budget_review")
   );
 }

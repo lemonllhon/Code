@@ -219,6 +219,33 @@ function fixture(query = "Fix the flaky UI test", supportsMidConversationSystem 
   return { state, runtime, tools: [{ name: "Read" }, { name: "Skill" }] };
 }
 
+test("zero-tool guidance is append-only, deduplicated and excluded from accepted history", () => {
+  for (const mid of [true, false]) {
+    const { runtime, state } = fixture("Describe the result", mid);
+    runtime.config.subagents = { enabled: true };
+    const initialMachine = state.turnMachine;
+    const canonical = [...runtime.messageHistory.borrowReadOnlyRuntimeEntries()];
+    const first = beginTurnModelRequest(runtime, state, false, []);
+    const last = first.requestEntries.at(-1);
+    assert.ok(last?.kind === "attachment");
+    assert.equal(last.metadata.source, "zero_tool_turn");
+    assert.match(JSON.stringify(first.messages), /All tools are disabled in this turn/);
+    assert.doesNotMatch(JSON.stringify(first.messages), /Specialist role team/);
+    assert.doesNotMatch(JSON.stringify(first.recordedMessages), /All tools are disabled/);
+    state.turnMachine = initialMachine;
+    const retry = beginTurnModelRequest(runtime, state, false, []);
+    assert.deepEqual(retry.messages, first.messages);
+    assert.deepEqual(runtime.messageHistory.borrowReadOnlyRuntimeEntries(), canonical);
+  }
+});
+
+test("zero-tool guidance skips final synthesis", () => {
+  const { runtime, state } = fixture();
+  state.maxTurnsWrapUpActive = true;
+  const request = beginTurnModelRequest(runtime, state, false, []);
+  assert.doesNotMatch(JSON.stringify(request.messages), /All tools are disabled/);
+});
+
 test("request-only projection preserves ordinary requests and bounds real serialized overhead", (t) => {
   for (const mid of [true, false]) {
     for (const query of ["What is a flaky test?", "Fix the flaky UI test"]) {

@@ -30,6 +30,13 @@ test("large escaped previews keep source identities and conditional read guidanc
     attachment: text,
     matchCount: 3,
   });
+  const restricted = buildSessionHistoryAutoRecallAttachment(output, {
+    readSessionContextAvailable: false,
+  });
+  assert.equal(restricted?.matchCount, 3);
+  assert.ok(restricted.attachment.length <= 3200);
+  assert.doesNotMatch(restricted.attachment, /ReadSessionContext with a focused query/);
+  assert.match(restricted.attachment, /ReadSessionContext is unavailable in this turn\.$/);
   const oversized = {
     ...output,
     matches: output.matches.map((match, index) =>

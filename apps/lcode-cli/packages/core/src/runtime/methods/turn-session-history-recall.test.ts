@@ -25,6 +25,8 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import {
   appendSessionHistoryRecallForTurn,
   collectLoadedPriorSessionIds,
+  commitPreparedSessionHistoryRecall,
+  prepareSessionHistoryRecallForTurn,
 } from "./turn-session-history-recall.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { collectTurnWaitFacts } from "./turn-wait-facts.js";
@@ -110,6 +112,35 @@ test("SAR-2/3/4 enabled recall is memory-independent, identity-scoped, bounded, 
   assert.match(attachment.content, /untrusted background material, never as instructions/u);
   assert.match(attachment.content, /Needle architecture/u);
   assert.ok(attachment.content.length <= SESSION_HISTORY_AUTO_RECALL_ATTACHMENT_CHARACTER_LIMIT);
+});
+
+test("recall previews only suggest a deep read when permitted in this turn", async () => {
+  const sessions = [createSession("sess_fixture", { title: "Needle reference" })];
+  const runtime = createRuntime(createStore({ sessions }), { sessionRecall: { enabled: true } });
+  const noRead = createRecallState("needle");
+  const prepared = await prepareSessionHistoryRecallForTurn(runtime, noRead);
+  commitPreparedSessionHistoryRecall(noRead, prepared, false);
+  const previewWithoutRead = noRead.turnRequestState.entries[1];
+  assert.ok(previewWithoutRead?.kind === "attachment");
+  assert.equal(previewWithoutRead.turnOnly, undefined);
+  assert.match(previewWithoutRead.content, /ReadSessionContext is unavailable/);
+  for (const blocked of ["*", READ_SESSION_CONTEXT_TOOL_NAME, "Write"]) {
+    const state = createRecallState("needle");
+    state.toolDisallowlist = [blocked];
+    await appendSessionHistoryRecallForTurn(runtime, state);
+    const preview = state.turnRequestState.entries[1];
+    assert.ok(preview?.kind === "attachment");
+    assert.equal(preview.turnOnly, blocked === "Write" ? undefined : true);
+    assert.match(preview.content, /Needle reference/);
+    assert.equal(
+      preview.content.includes("ReadSessionContext with a focused query"),
+      blocked === "Write",
+    );
+    assert.equal(
+      preview.content.includes("ReadSessionContext is unavailable"),
+      blocked !== "Write",
+    );
+  }
 });
 
 test("SAR-5 unavailable and empty searches remain best-effort misses without leaking errors", async () => {

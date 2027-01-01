@@ -1,9 +1,104 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { McpPort, ModelTextRequest, ModelTextResult } from "@lcode/contracts";
+import {
+  createProjectId,
+  createSessionId,
+  SessionEventType,
+  type McpPort,
+  type ModelTextRequest,
+  type ModelTextResult,
+  type SessionInfo,
+} from "@lcode/contracts";
 import { registerMcpTools } from "../../mcp/index.js";
 import type { AgentRuntime } from "../agent-runtime.js";
+import { checklistStore } from "../todo-interaction.test-support.js";
 import { createMockRuntime } from "./lint-runtime-fixture.js";
+
+test("zero tools: isolate tool and skill history from current permissions and restore the next turn", async (t) => {
+  const prior: SessionInfo = {
+    id: createSessionId(),
+    projectID: createProjectId(),
+    taskType: "interactive",
+    slug: "fixture",
+    directory: process.cwd(),
+    title: "Fixture dashboard widgets",
+    version: "1",
+    time: { created: 1, updated: 1 },
+  };
+  const persisted: unknown[] = [];
+  const { runtime, model, storedEvents } = createMockRuntime(
+    {
+      workingDirectory: prior.directory,
+      mode: "yolo",
+      capabilityExposure: "full",
+      toolAllowlist: ["Read", "Agent", "ReadSessionContext"],
+      modelStreaming: "off",
+      sessionRecall: { enabled: true },
+      subagents: {
+        enabled: true,
+        profiles: [
+          {
+            name: "fixture-role",
+            description: "Fixture",
+            systemPrompt: "Fixture",
+            source: "project",
+          },
+        ],
+      },
+    },
+    undefined,
+    undefined,
+    {
+      sessionStore: {
+        ...checklistStore([], [], persisted),
+        listSessions: async () => [prior],
+        getSession: async (id) => (id === prior.id ? prior : null),
+      },
+    },
+  );
+  t.after(() =>
+    (runtime as typeof runtime & Pick<AgentRuntime, "closeBrowserSession">).closeBrowserSession(),
+  );
+  const tool = { id: "old-lookup", name: "Skill", input: { skill: "fixture-viewer" } };
+  const skill = '<skill_content name="fixture-viewer">Inspect a dashboard.</skill_content>';
+  runtime.messageHistory.replaceMessages([
+    { role: "user", content: "Inspect the sample dashboard." },
+    { role: "assistant", content: "", toolCalls: [tool] },
+    { role: "tool", toolCallId: tool.id, toolName: tool.name, content: skill },
+    { role: "assistant", content: "The sample has three widgets." },
+  ]);
+  const requests: ModelTextRequest[] = [];
+  model.generateText = async (request) => {
+    requests.push(request);
+    return { text: "Three widgets.", finishReason: "stop", usage: {} };
+  };
+  await runtime.executeTurn("Fixture dashboard widgets", undefined, { toolDisallowlist: ["*"] });
+  const restricted = requests[0]!;
+  assert.deepEqual(restricted.tools ?? [], []);
+  assert.ok(
+    restricted.messages.some((message) => message.role === "tool" && message.content === skill),
+  );
+  const reminder = "All tools are disabled in this turn.";
+  assert.ok(JSON.stringify(restricted.messages.at(-1)).includes(reminder));
+  assert.doesNotMatch(
+    JSON.stringify(restricted.messages),
+    /Specialist role team|ReadSessionContext with a focused query/,
+  );
+  assert.match(
+    JSON.stringify(restricted.messages),
+    /ReadSessionContext is unavailable in this turn/,
+  );
+  const entries = runtime.messageHistory.borrowReadOnlyRuntimeEntries();
+  assert.doesNotMatch(JSON.stringify(entries), /zero_tool_turn|role_team_roster/);
+  await runtime.executeTurn("Summarize the sample.", undefined);
+  assert.equal(requests.length, 2);
+  assert.ok(requests[1]!.tools?.some((tool) => tool.name === "Read"));
+  assert.match(JSON.stringify(requests[1]!.messages), /Specialist role team/);
+  const recorded = storedEvents.filter((event) => event.type === SessionEventType.ModelRequest);
+  assert.ok(
+    !JSON.stringify([requests[1]!.messages, recorded, persisted, entries]).includes(reminder),
+  );
+});
 
 for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
   for (const streaming of ["off", "on"] as const) {

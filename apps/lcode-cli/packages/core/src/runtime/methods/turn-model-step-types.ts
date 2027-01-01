@@ -25,6 +25,7 @@ export type ModelStepOptions = {
 };
 
 export interface ModelStepExecution {
+  preventMarkupRetry?: boolean;
   requestMediaCount?: number;
   assistantCreatedAt: number;
   assistantMessageId: MessageId;

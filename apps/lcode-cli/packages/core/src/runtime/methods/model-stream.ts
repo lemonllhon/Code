@@ -4,6 +4,7 @@ import { normalizeStreamError, normalizeModelToolCallsForRuntime } from "../help
 import type { RunModelTextRequestOptions, RuntimeModelTextResult } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { createModelStreamingEventWriter } from "./model-streaming-event-queue.js";
+import { createModelTextStreamWriter } from "./model-stream-text.js";
 import { getOrCreateReasoningBlock } from "./reasoning-stream.js";
 import type { Model, ModelInvocationContext, ModelRequest } from "../deps.js";
 import { validateModelStreamResult } from "./model-stream-result.js";
@@ -54,9 +55,14 @@ export async function consumeModelTextStream(
   const generatedImageCallIds = new Set<string>();
   const generatedImageResults = new Map<string, unknown>();
   const toolInputDeltaBuffers = new Map<ToolCallId, string>();
-  const publishStreamSnapshot = () => options.onStreamSnapshot?.({ reasoning, text });
+  let visibleText = "";
+  const publishStreamSnapshot = () => options.onStreamSnapshot?.({ reasoning, text: visibleText });
   const { streamingEventQueue, enqueueStreamingEvent, enqueueStreamingEventAndDrain } =
     createModelStreamingEventWriter(this, options);
+  const writer = createModelTextStreamWriter(options, enqueueStreamingEvent, (delta) => {
+    visibleText += delta;
+    publishStreamSnapshot();
+  });
   const flushToolInputDelta = async (toolCallId: ToolCallId) => {
     const delta = toolInputDeltaBuffers.get(toolCallId);
     if (!delta) {
@@ -118,39 +124,19 @@ export async function consumeModelTextStream(
         }
 
         case "text_start": {
-          if (options.deferTextEvents) break;
-          await enqueueStreamingEvent({
-            assistantMessageId: options.assistantMessageId,
-            delta: "",
-            done: false,
-            kind: "text_start",
-          });
+          await writer.start();
           break;
         }
 
         case "text_delta": {
           text += event.text;
           options.onStreamTextDelta?.(event.text);
-          publishStreamSnapshot();
-          // 专用步骤在收尾前可能误报工具缺失。仍按原文判断断流、用量与空响应。
-          if (options.deferTextEvents) break;
-          await enqueueStreamingEvent({
-            assistantMessageId: options.assistantMessageId,
-            delta: event.text,
-            done: false,
-            kind: "text_delta",
-          });
+          await writer.delta(event.text);
           break;
         }
 
         case "text_end": {
-          if (options.deferTextEvents) break;
-          await enqueueStreamingEvent({
-            assistantMessageId: options.assistantMessageId,
-            delta: "",
-            done: false,
-            kind: "text_end",
-          });
+          await writer.end();
           break;
         }
 
@@ -323,6 +309,7 @@ export async function consumeModelTextStream(
           blankStop = event.blankStop;
           usage = event.usage;
           providerMetadata = event.providerMetadata;
+          await writer.finish(text, toolCalls.length);
           if (generatedImageResults.size > 0) {
             const images = await persistGeneratedImages(
               this,
@@ -333,6 +320,7 @@ export async function consumeModelTextStream(
             if (images.length > 0) {
               const delta = (text ? "\n\n" : "") + images.join("\n\n");
               text += delta;
+              visibleText += delta;
               publishStreamSnapshot();
               await enqueueStreamingEvent({
                 assistantMessageId: options.assistantMessageId,
@@ -370,6 +358,7 @@ export async function consumeModelTextStream(
     await streamingEventQueue.drain();
     throw error;
   }
+  await writer.finish(text, toolCalls.length);
   await streamingEventQueue.drain();
 
   validateModelStreamResult.call(this, options, {
@@ -386,6 +375,7 @@ export async function consumeModelTextStream(
     ...(contextUsageBreakdown.length > 0 ? { contextUsageBreakdown } : {}),
     ...(reasoningOnlyStop ? { reasoningOnlyStop } : {}),
     ...(blankStop ? { blankStop } : {}),
+    ...(!options.deferTextEvents && visibleText ? { publishedTextLength: visibleText.length } : {}),
     finishReason,
     providerMetadata,
     reasoning: reasoning.length > 0 ? reasoning : undefined,

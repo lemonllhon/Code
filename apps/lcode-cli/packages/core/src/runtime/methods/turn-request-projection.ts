@@ -26,6 +26,12 @@ import {
 import { hasLatestOverlayContent } from "./turn-live-overlay-cache.js";
 import { buildRoleTeamRosterOverlay } from "../../subagent/role-roster-overlay.js";
 
+const ZERO_TOOL_TURN_REMINDER = [
+  "All tools are disabled in this turn. You cannot run tools, scripts, MCP calls, subagents or desktop actions.",
+  "Do not emit tool calls, raw markup (<｜DSML｜...>, <|DSML|...>, <function_calls>, <invoke>, <tool_call>) or scripts such as mcp__node_repl__js or setupComputerUseRuntime.",
+  "Reply briefly in the user's language (default Simplified Chinese) using only context, screenshots and results already available. If a new check or action is needed, explain in one sentence that tools are unavailable and ask for an explicit instruction.",
+].join("\n");
+
 export async function refreshRunningPromptInstruction(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
@@ -170,6 +176,7 @@ export function beginTurnModelRequest(
   }
   const taskType = runtime.config.taskType;
   const allowsRoleRosterOverlay =
+    tools.length > 0 &&
     (!taskType || taskType === "interactive" || taskType === "fork") &&
     !isAutomationMutationRestrictedTurn(state) &&
     runtime.config.subagents?.enabled !== false;
@@ -210,6 +217,22 @@ export function beginTurnModelRequest(
   ) {
     appendTurnRequestEntries(state.turnRequestState, [
       systemReminderAttachmentEntry("read_budget_review", notice),
+    ]);
+  }
+  // 仅移除工具定义时，历史技能和调用示例仍可能诱导模型直接输出工具标记。
+  // 按最终投影的工具表追加本轮约束；保持原前缀，纠偏重答不重复插入。
+  if (
+    tools.length === 0 &&
+    !state.orchestration &&
+    !state.maxTurnsWrapUpActive &&
+    !hasLatestOverlayContent(
+      state.turnRequestState.entries,
+      "zero_tool_turn",
+      ZERO_TOOL_TURN_REMINDER,
+    )
+  ) {
+    appendTurnRequestEntries(state.turnRequestState, [
+      systemReminderAttachmentEntry("zero_tool_turn", ZERO_TOOL_TURN_REMINDER),
     ]);
   }
   const originalEntries = state.turnRequestState.entries;
