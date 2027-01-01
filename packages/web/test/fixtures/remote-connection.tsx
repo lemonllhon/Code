@@ -23,18 +23,32 @@ const savedDevices: string[] = [];
 let saveFailures = 0;
 const aliasFixture = new URLSearchParams(location.search).get("aliases");
 const connectionParams = new URLSearchParams(location.search);
+const tunnel = { alias: "tunnel", host: "access.invalid", username: "fixture", port: 22 };
+const mode = connectionParams.get("prefill");
+const savedTunnel = aliasFixture === "cloudflare" || mode === "cloudflare";
 const savedTarget: RemoteTarget = {
   kind: "ssh",
-  host: "saved.invalid",
+  host: savedTunnel ? tunnel.host : "saved.invalid",
   username: "fixture",
-  port: 2222,
+  port: savedTunnel ? tunnel.port : 2222,
   password: "fixture-password",
-  useProxy: true,
-  proxyProfileId: "fixture-http",
+  ...(savedTunnel ? { sshConfigAlias: tunnel.alias } : {}),
+  ...(mode === "cloudflare"
+    ? { cloudflareAccess: true as const }
+    : mode === "direct"
+      ? {}
+      : { useProxy: true, proxyProfileId: "fixture-http" }),
 };
 const platform = {
+  supportsSshCloudflareAccess: !connectionParams.has("web"),
   listSSHConfigAliases: async () => {
     if (aliasFixture === "error") throw new Error("fixture alias read failure");
+    if (aliasFixture === "cloudflare") {
+      return [
+        { ...tunnel, cloudflareAccess: true },
+        { alias: "ordinary", host: "ordinary.invalid", port: 22, username: "fixture" },
+      ];
+    }
     return aliasFixture === "available"
       ? [{ alias: "fixture-alias", host: "fixture.invalid", port: 2222, username: "fixture" }]
       : [];

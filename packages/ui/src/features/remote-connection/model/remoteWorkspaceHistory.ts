@@ -8,6 +8,7 @@ import type {
 } from "@lcode/shared";
 import type { WindowTabState } from "@/features/app-shell/store/tabStore.js";
 import { isWorkspaceTab } from "@/features/app-shell/store/tabStore.js";
+import { readSshProxySelection, sshProxyFields } from "./sshProxyMode.js";
 
 const REMOTE_WORKSPACE_SESSION_LIMIT = 20;
 
@@ -186,12 +187,7 @@ function createRemoteTargetSnapshot(
       return {
         kind: "ssh",
         host: target.host,
-        ...(target.useProxy
-          ? {
-              useProxy: true,
-              ...(target.proxyProfileId ? { proxyProfileId: target.proxyProfileId } : {}),
-            }
-          : {}),
+        ...sshProxyFields(readSshProxySelection(target)),
         port: target.port,
         username: target.username,
         ...(target.sshConfigAlias?.trim() ? { sshConfigAlias: target.sshConfigAlias.trim() } : {}),
@@ -238,12 +234,7 @@ export function createRemoteTargetFromSnapshot(
       return {
         kind: "ssh",
         host: snapshot.host,
-        ...(snapshot.useProxy
-          ? {
-              useProxy: true,
-              ...(snapshot.proxyProfileId ? { proxyProfileId: snapshot.proxyProfileId } : {}),
-            }
-          : {}),
+        ...sshProxyFields(readSshProxySelection(snapshot)),
         port: snapshot.port,
         username: snapshot.username,
         ...(snapshot.sshConfigAlias ? { sshConfigAlias: snapshot.sshConfigAlias } : {}),

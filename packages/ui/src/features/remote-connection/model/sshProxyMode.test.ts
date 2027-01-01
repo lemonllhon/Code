@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { appSettingsSchema } from "@lcode/shared";
+import {
+  appSettingsSchema,
+  remoteDeviceTargetSchema,
+  stripRemoteTargetSecrets,
+} from "@lcode/shared";
 import { buildRemoteTarget } from "./remoteConnectionWizard.js";
 import {
   createRemoteTargetFromSnapshot,
@@ -20,6 +24,39 @@ const form = {
   dockerContainer: "",
 };
 const intl = { formatMessage: ({ id }: { id: string }) => id };
+
+test("Cloudflare Access survives device and workspace restore without a settings proxy", () => {
+  const { target } = buildRemoteTarget(intl, {
+    ...form,
+    selectedSshConfigAlias: "tunnel",
+    sshProxySelection: { kind: "cloudflare" },
+  });
+  assert.ok(target?.kind === "ssh");
+  assert.equal(target.cloudflareAccess, true);
+  assert.equal("useProxy" in target, false);
+  assert.equal("proxyProfileId" in target, false);
+  const device = remoteDeviceTargetSchema.parse(stripRemoteTargetSecrets(target));
+  assert.ok(device.kind === "ssh" && device.cloudflareAccess);
+  const { entry } = buildRemoteWorkspaceSessionMutation({
+    remoteSessions: [],
+    workspacePath: "/fixture",
+    target,
+    lastConnectionStatus: "connected",
+    touchOpenedAt: true,
+  });
+  const saved = appSettingsSchema.parse({ lastWorkspaceSession: [entry] }).lastWorkspaceSession[0];
+  assert.ok(saved?.kind === "remote");
+  assert.equal(JSON.stringify(saved).includes("fixture-secret"), false);
+  const restored = createRemoteTargetFromSnapshot(saved.target, {
+    password: form.password,
+    privateKeyPassphrase: null,
+  });
+  assert.ok(restored.kind === "ssh");
+  assert.equal(restored.sshConfigAlias, "tunnel");
+  assert.equal(restored.cloudflareAccess, true);
+  assert.equal("useProxy" in restored, false);
+  assert.equal("proxyProfileId" in restored, false);
+});
 
 test("SSH proxy selection submits and restores the saved profile ID without credentials", () => {
   const { target } = buildRemoteTarget(intl, {

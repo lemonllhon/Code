@@ -14,6 +14,12 @@ export async function createRemoteBackend(
 ): Promise<IRemoteBackend> {
   switch (target.kind) {
     case "ssh": {
+      // Web 等没有本机进程工厂的入口不能把 Access 请求静默降级为直连。
+      if (target.cloudflareAccess) {
+        if (target.useProxy || target.proxyProfileId !== undefined)
+          throw new Error("Cloudflare Access 不能与设置代理同时使用");
+        if (!options.sshProxy) throw new Error("Cloudflare Access 需要桌面端本机隧道支持");
+      }
       if (target.useProxy && !options.sshProxy)
         throw new Error("SSH 代理模式需要本地主机的代理配置");
       const { SSHBackend } = await import("./ssh-backend.js");
@@ -31,7 +37,8 @@ export async function createRemoteBackend(
         privateKeyPath: target.privateKeyPath,
         privateKeyPassphrase: target.privateKeyPassphrase,
         privateKey,
-        openSocket: target.useProxy ? options.sshProxy : undefined,
+        cloudflareAccess: target.cloudflareAccess,
+        openSocket: target.useProxy || target.cloudflareAccess ? options.sshProxy : undefined,
       });
     }
     case "wsl": {

@@ -66,7 +66,7 @@ export type {
   WSLConnectOptions,
 } from "./domains/runtime-environment/remoteTarget.js";
 export { stripRemoteTargetSecrets } from "./domains/runtime-environment/remoteTarget.js";
-export { buildSshRemoteHostKey } from "./domains/runtime-environment/remoteSshHostKey.js";
+export * from "./domains/runtime-environment/remoteSshHostKey.js";
 export { buildRemoteEnvironmentKey } from "./domains/runtime-environment/remoteEnvironmentKey.js";
 export type {
   ShortcutChannel,

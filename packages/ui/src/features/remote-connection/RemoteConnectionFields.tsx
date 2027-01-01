@@ -155,13 +155,10 @@ export function RemoteConnectionFields({
   const [dockerContainerPopoverOpen, setDockerContainerPopoverOpen] = useState(false);
   const sshAliasListRef = useRef<HTMLDivElement | null>(null);
   const sshHistorySuggestions = buildSshConnectionHistorySuggestions(remoteWorkspaceSessions);
-  const selectedSshAliasOption =
-    selectedSshConfigAlias == null
-      ? null
-      : (sshConfigAliases.find((option) => option.alias === selectedSshConfigAlias) ?? null);
+  // 别名列表读取失败时仍展示设备保存的别名，避免控件显示与提交值不一致。
   const sshAliasTriggerLabel = sshConfigAliasesLoading
     ? intl.formatMessage({ id: "common.loading" })
-    : (selectedSshAliasOption?.alias ??
+    : (selectedSshConfigAlias ??
       intl.formatMessage({
         id:
           sshConfigAliases.length === 0 && !sshConfigAliasesError

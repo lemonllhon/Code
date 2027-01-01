@@ -2,7 +2,7 @@
 
 ## 连接失败诊断（2026-11-10）
 
-- 系统 SSH 成功而 ssh2 在握手前断开，尚不能确定为认证失败。应用不隐式读取 OpenSSH 的 ProxyJump/ProxyCommand/Host 别名配置，不降低算法或切换凭据重试；日志区分 transport、handshake、authentication、ready，记录直连/显式代理和安全错误 code。
+- 系统 SSH 成功而 ssh2 在握手前断开，尚不能确定为认证失败。应用不隐式执行 OpenSSH 的 ProxyJump/ProxyCommand，不降低算法或切换凭据重试。显式选中标准 Cloudflare Access 别名时回填代理模式，规则见 [SSH 代理](ssh-settings-proxy-mode.md)。日志区分 transport、handshake、authentication、ready，记录路由和安全错误 code。
 - window-scoped Host 保持连接及 requestId 的唯一所有者。UI 最近日志只是有界投影，每个设备/项目最多 50 条；连接结束保留最后一次尝试，新的尝试重置对应记录，迟到的旧 requestId 不能串入新尝试。
 - 设备配置流程按稳定 deviceId + requestId 关联日志，零项目设备同样可查看；项目重连继续按 workspace identity key 关联。设备页优先显示其最新设备尝试，未尝试时显示项目日志。不持久化日志、凭据或修改在线事实。
 - 验收：真实 socket 在握手前断开有阶段诊断；正常 SSH 仍可认证执行；项目重连结束日志保留；设备两次尝试清旧记录、拒绝旧事件，零项目设备也有记录。

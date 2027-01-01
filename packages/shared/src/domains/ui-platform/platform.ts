@@ -349,6 +349,7 @@ export interface DockerContainerInfo {
 
 export interface SSHConfigAliasOption {
   alias: string;
+  cloudflareAccess?: true;
   host?: string;
   port?: number;
   username?: string;
@@ -673,6 +674,8 @@ export interface IPlatformService
   /** 列出当前可连接的 Docker 容器 */
   listDockerContainers(): Promise<DockerContainerInfo[]>;
 
+  /** 仅本地桌面窗口可请求固定的 cloudflared 传输。 */
+  readonly supportsSshCloudflareAccess?: boolean;
   /** 列出当前机器 SSH config 中可用于快速填表的 alias */
   listSSHConfigAliases(): Promise<SSHConfigAliasOption[]>;
 

@@ -1,9 +1,38 @@
 # SSH 复用设置页代理
 
+## Cloudflare Access（#54）
+
+- 桌面 SSH 表单在原代理选择器提供 Cloudflare Access。用户手选，或明确选择带标准 `ProxyCommand cloudflared access ssh --hostname %h` 的本机别名时选中，可再改为直连或设置代理。仅加载列表、编辑和恢复历史不得擅自改选。旧记录继续遵循保存的模式。
+- 本机别名服务仅投影可识别的模式标记，支持系统 SSH 查询及静态解析。只识别固定命令形状，不透传程序路径、命令、令牌或附加参数，不执行任意 ProxyCommand 或 ProxyJump。手填主机不要求别名。命令中的 %h 对应表单最终目标主机，端口仍保留为 SSH 目标信息，Access 的远端服务端口由隧道配置决定。
+- 示例目标 `{kind:"ssh",host:"ssh.example.org",username:"demo",cloudflareAccess:true}`。SSHConfigAliasOption 同名可选标记仅用于回填。cloudflareAccess 只允许 true 或缺省，与 useProxy:true、proxyProfileId 互斥。连接、设备与项目历史保留所选模式，目录只展示原白名单。新模式不改变设备、工作区或凭据身份。桌面物理连接池及批量重连按路由隔离。Web 不提供入口，未注入工厂不得启动或降级。
+- Window Host 使用固定程序名，从本机绝对 PATH 路径及常用安装位置定位 cloudflared。校验主机名，使用固定 argv 和无 shell 子进程，以标准输入输出接入既有 ssh2。禁止读取项目程序、执行配置命令或记录子进程 stderr、凭据及登录链接。未安装、无效主机、进程启动或隧道失败时提示可操作原因，日志标识 route=cloudflare-access，绝不重试直连。
+- SSHBackend 仍持有连接，最后一位等待者取消、握手失败、超时、断开或释放时销毁流并回收进程。迟到事件不得复活连接。手机仍复用桌面 attachment，不新增队列、Host 或重放路径。
+
+```mermaid
+sequenceDiagram
+    participant A as 本机别名服务
+    participant U as SSH 表单或历史
+    participant H as 窗口 Host 注册表
+    participant B as SSHBackend
+    participant C as 本机 cloudflared
+    A-->>U: 别名与模式标记
+    U->>H: 本次请求与明确选择的目标
+    H->>H: 按主机、认证及路由复用
+    H->>B: 新物理连接注入专用工厂
+    B->>C: 校验主机后以固定参数启动
+    C-->>B: 双向字节流
+    B->>B: ssh2 握手与认证
+    B-->>H: ready 或安全失败
+    H->>B: 最后等待者取消或连接释放
+    B->>C: 销毁流并终止进程
+```
+
+验收覆盖别名识别及拒绝额外参数、手动选择与覆盖、历史恢复、桌面和 Web 边界、连接池隔离、本地 SSH 握手与执行、进程缺失或提前退出、取消与释放、既有直连及设置代理回归。
+
 ## 产品规则
 
 - SSH 连接向导使用一个“代理模式”选择器，不再保留独立开关。默认选“直连（不使用代理）”；选择设置中的默认代理或代理库条目，即启用并复用其地址、账号、密码和 CA，无须重复填写。
-- 设置页继续唯一拥有代理地址、认证信息和自定义 CA。UI 草稿只有一个选择值（直连、默认代理、代理 ID）；提交后目标和历史仅携带 `useProxy` 与可选 `proxyProfileId`，不复制代理 URL 或凭据。
+- 设置页继续唯一拥有代理地址、认证信息和自定义 CA。UI 草稿只有一个选择值（直连、默认代理、代理 ID 或 Cloudflare Access）。设置代理仅携带 `useProxy` 与可选 `proxyProfileId`，不复制代理 URL 或凭据。
 - 列表通过本机基础服务的 `IProviderSettingsService.getView/onDidChange` 读取代理库，不能随当前远程 workspace 切到远端代理库。选项展示名称及去除 userinfo 的地址；保留加载、失败重试和所选代理被删除提示，不自动切换到其他代理。移除选择器下方的常驻复用说明和空库提示，中英文一致；空库仍可选择直连或设置中的默认代理。
 - 支持已有设置中的 `http://`、`https://`、`socks5://`，包括 percent-encoded 账号密码。HTTP(S) 使用 CONNECT 隧道；HTTPS 验证代理证书并复用设置中的自定义 CA；SOCKS5 的目标域名由代理解析。
 - 选择直连及旧历史缺省字段均沿用直连。`useProxy: true` 且缺省 ID 的旧历史兼容默认代理；指定 ID 必须精确匹配本机代理库。所选代理已删除、默认代理未配置、协议无效、认证失败或隧道失败均明确失败，不回退默认代理或直连。

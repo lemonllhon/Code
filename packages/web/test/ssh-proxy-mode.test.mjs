@@ -250,6 +250,130 @@ test(
       },
     );
 
+    await t.test("desktop can pick Cloudflare Access without an alias", async () => {
+      const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
+      try {
+        await page.goto(
+          `http://127.0.0.1:${port}/test/fixtures/remote-connection.html?unix&lang=zh`,
+        );
+        await page.getByTestId("ssh-connect-trigger").click();
+        await page.getByTestId("ssh-host-input").fill("access.invalid");
+        await page.getByTestId("ssh-username-input").fill("fixture");
+        await page.getByTestId("ssh-password-input").fill("fixture-password");
+        const selection = page.getByTestId("ssh-proxy-mode");
+        await selection.press("Space");
+        const option = page.getByRole("option", { name: "Cloudflare Access" });
+        assert.equal(await option.count(), 1);
+        await option.press("Enter");
+        assert.match(await selection.textContent(), /Cloudflare Access/);
+        assert.match(await selection.getAttribute("aria-describedby"), /.+/);
+        await page.getByText(/cloudflared/).waitFor();
+        assert.ok(
+          await page
+            .getByTestId("ssh-dialog")
+            .evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
+        );
+        await page.getByRole("button", { name: "开始连接", exact: true }).click();
+        const target = await page.evaluate(() => window.remoteConnectionFixture.attempts[0].target);
+        assert.equal(target.cloudflareAccess, true);
+        assert.equal(target.sshConfigAlias, undefined);
+        assert.equal(target.useProxy, undefined);
+        assert.equal(target.proxyProfileId, undefined);
+      } finally {
+        await page.close();
+      }
+    });
+
+    await t.test("explicit alias selection fills the route, and manual overrides win", async () => {
+      const page = await browser.newPage();
+      try {
+        await page.goto(
+          `http://127.0.0.1:${port}/test/fixtures/remote-connection.html?unix&aliases=cloudflare`,
+        );
+        await page.getByTestId("ssh-connect-trigger").click();
+        const selection = page.getByTestId("ssh-proxy-mode");
+        const selectAlias = async (name) => {
+          await page.getByTestId("ssh-config-alias-select").click();
+          await page.getByRole("option", { name }).click();
+        };
+        await selection.click();
+        await page.getByRole("option", { name: /Office HTTP/ }).click();
+        await selectAlias(/tunnel/);
+        assert.equal(await selection.textContent(), "Cloudflare Access");
+        await selectAlias(/ordinary/);
+        assert.equal(await selection.textContent(), "Direct (no proxy)");
+        await selectAlias(/tunnel/);
+        await selection.click();
+        await page.getByRole("option", { name: /Home SOCKS5/ }).click();
+        await page.getByTestId("ssh-password-input").fill("fixture-password");
+        await page.getByRole("button", { name: "Start connection", exact: true }).click();
+        const target = await page.evaluate(() => window.remoteConnectionFixture.attempts[0].target);
+        assert.equal(target.sshConfigAlias, "tunnel");
+        assert.equal(target.cloudflareAccess, undefined);
+        assert.equal(target.proxyProfileId, "fixture-socks");
+      } finally {
+        await page.close();
+      }
+    });
+
+    for (const [mode, expected, aliases] of [
+      ["direct", "Direct (no proxy)", "cloudflare"],
+      ["cloudflare", "Cloudflare Access", "cloudflare"],
+      ["cloudflare", "Cloudflare Access", "error"],
+    ]) {
+      await t.test(
+        `editing a saved ${mode} connection preserves alias and route with aliases=${aliases}`,
+        async () => {
+          const page = await browser.newPage();
+          try {
+            await page.goto(
+              `http://127.0.0.1:${port}/test/fixtures/remote-connection.html?unix&aliases=${aliases}&prefill=${mode}`,
+            );
+            await page.getByTestId("ssh-connect-trigger").click();
+            if (aliases === "error") {
+              await page.getByText(/Failed to load SSH config aliases/).waitFor();
+            } else {
+              await page.getByTestId("ssh-config-alias-select").click();
+              await page.getByRole("option", { name: /tunnel/ }).waitFor();
+              await page.keyboard.press("Escape");
+            }
+            assert.equal(
+              (await page.getByTestId("ssh-config-alias-select").textContent()).trim(),
+              "tunnel",
+            );
+            assert.equal(await page.getByTestId("ssh-proxy-mode").textContent(), expected);
+            await page.getByRole("button", { name: "Start connection", exact: true }).click();
+            const target = await page.evaluate(
+              () => window.remoteConnectionFixture.attempts[0].target,
+            );
+            assert.equal(target.sshConfigAlias, "tunnel");
+            assert.equal(target.cloudflareAccess, mode === "cloudflare" ? true : undefined);
+          } finally {
+            await page.close();
+          }
+        },
+      );
+    }
+
+    await t.test("Web does not expose Cloudflare Access, even for an alias hint", async () => {
+      const page = await browser.newPage();
+      try {
+        await page.goto(
+          `http://127.0.0.1:${port}/test/fixtures/remote-connection.html?web&unix&aliases=cloudflare`,
+        );
+        await page.getByTestId("ssh-connect-trigger").click();
+        await page.getByTestId("ssh-config-alias-select").click();
+        await page.getByRole("option", { name: /tunnel/ }).click();
+        const selection = page.getByTestId("ssh-proxy-mode");
+        assert.equal(await selection.textContent(), "Direct (no proxy)");
+        await selection.click();
+        await page.getByRole("option", { name: /Office HTTP/ }).waitFor();
+        assert.equal(await page.getByRole("option", { name: "Cloudflare Access" }).count(), 0);
+      } finally {
+        await page.close();
+      }
+    });
+
     await t.test("alias read failure remains visible", async () => {
       const page = await browser.newPage();
       try {

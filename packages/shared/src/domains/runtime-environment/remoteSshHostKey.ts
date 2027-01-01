@@ -132,3 +132,14 @@ export function buildSshRemoteHostKey(target: SshRemoteHostKeyTarget): string {
     normalizePrivateKeyPath(target.privateKeyPath),
   ]);
 }
+
+// 只按主机分组会把隧道请求复用到已有直连，或把发起者凭据交给其他路由的兄弟项目。
+// 物理连接和批量重连共用此键；工作区、设备及环境身份仍使用原有规则。
+export function buildSshConnectionKey(target: SshRemoteHostKeyTarget): string {
+  const host = buildSshRemoteHostKey(target);
+  if (target.cloudflareAccess) return `ssh:${host}:cloudflare-access`;
+  if (!target.useProxy) return `ssh:${host}:direct`;
+  return target.proxyProfileId !== undefined
+    ? `ssh:${host}:profile:${encodeURIComponent(target.proxyProfileId)}`
+    : `ssh:${host}:settings-proxy`;
+}

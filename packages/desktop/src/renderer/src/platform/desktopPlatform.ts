@@ -126,6 +126,7 @@ export function createDesktopPlatform(options: {
     isDockerAvailable: () => window.lcode.isDockerAvailable(),
     listWSLDistros: () => window.lcode.listWSLDistros(),
     listDockerContainers: () => window.lcode.listDockerContainers(),
+    supportsSshCloudflareAccess: true,
     listSSHConfigAliases: () => window.lcode.listSSHConfigAliases(),
     loadMcpFromUserDirectory: (payload) => window.lcode.loadMcpFromUserDirectory(payload),
     saveMcpToUserDirectory: (payload) => window.lcode.saveMcpToUserDirectory(payload),

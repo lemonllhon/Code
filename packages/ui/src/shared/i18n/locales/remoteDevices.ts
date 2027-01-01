@@ -5,6 +5,9 @@ export const remoteDevicesZhCN = {
   "project.open.deviceUnavailable": "项目的远程设备未连接或配置已更改，请检查远程设备后重试。",
   "project.open.changed": "连接期间项目或设备配置已更改，请重新打开项目。",
   "remote.connectionBackground": "在后台继续",
+  "ssh.proxy.cloudflare": "Cloudflare Access",
+  "ssh.proxy.cloudflareHint":
+    "请先在本机安装 cloudflared，在主机栏填写隧道的公开域名。连接时可能需要在浏览器中登录。",
   "settings.remoteDevices.title": "远程设备",
   "settings.remoteDevices.description":
     "管理 SSH 主机、WSL 发行版和 Docker 容器。连接状态与当前窗口同步。",
@@ -55,6 +58,9 @@ export const remoteDevicesEnUS: Record<keyof typeof remoteDevicesZhCN, string> =
     "The project's remote device is unavailable or its configuration changed. Check Remote devices and retry.",
   "project.open.changed": "The project or device changed while connecting. Open the project again.",
   "remote.connectionBackground": "Continue in background",
+  "ssh.proxy.cloudflare": "Cloudflare Access",
+  "ssh.proxy.cloudflareHint":
+    "Install cloudflared on this computer and enter the tunnel’s public hostname. You may need to sign in through your browser.",
   "settings.remoteDevices.title": "Remote devices",
   "settings.remoteDevices.description":
     "Manage SSH hosts, WSL distributions and Docker containers. Connection status follows this window.",

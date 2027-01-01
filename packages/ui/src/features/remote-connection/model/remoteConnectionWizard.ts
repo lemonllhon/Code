@@ -5,6 +5,7 @@ import type {
   SshProxySelection,
 } from "@/features/remote-connection/hooks/useRemoteConnectionForm.js";
 import type { RemoteWizardStep } from "@/features/remote-connection/RemoteConnectionWizardChrome.js";
+import { sshProxyFields } from "./sshProxyMode.js";
 
 type WizardIntlLike = {
   formatMessage: (descriptor: { id: string }, values?: Record<string, string>) => string;
@@ -92,14 +93,7 @@ export function buildRemoteTarget(
         target: {
           kind: "ssh",
           host: snapshot.host,
-          ...(snapshot.sshProxySelection && snapshot.sshProxySelection.kind !== "direct"
-            ? {
-                useProxy: true,
-                ...(snapshot.sshProxySelection.kind === "profile"
-                  ? { proxyProfileId: snapshot.sshProxySelection.profileId }
-                  : {}),
-              }
-            : {}),
+          ...sshProxyFields(snapshot.sshProxySelection),
           port: snapshot.port ? Number(snapshot.port) : undefined,
           username: snapshot.username,
           ...(sshConfigAlias ? { sshConfigAlias } : {}),

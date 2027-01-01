@@ -2,7 +2,7 @@ import { disposeResourceSteps } from "@lcode/services/node";
 /* eslint-disable max-lines -- 所有 transport 生命周期共享同一个 registry 状态机，必须原子演进。 */
 import { Emitter } from "@lcode/rpc";
 import {
-  buildSshRemoteHostKey,
+  buildSshConnectionKey,
   stripRemoteTargetSecrets,
   type RemoteTarget,
   type WindowHostAttachmentScope,
@@ -120,13 +120,7 @@ function normalizeWslSegment(value: string | undefined): string {
 function buildConnectionKey(target: RemoteTarget, remoteSessionId: string): string {
   switch (target.kind) {
     case "ssh":
-      // 同一主机经不同代理建立的隧道不能混用；ID 不包含地址或认证信息。
-      const proxyKey = !target.useProxy
-        ? "direct"
-        : target.proxyProfileId !== undefined
-          ? `profile:${encodeURIComponent(target.proxyProfileId)}`
-          : "settings-proxy";
-      return `ssh:${buildSshRemoteHostKey(target)}:${proxyKey}`;
+      return buildSshConnectionKey(target);
     case "wsl":
       return `wsl:${normalizeWslSegment(target.distro)}\0${normalizeWslSegment(target.user)}`;
     case "docker":

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { buildRemoteWorkspaceIdentity } from "./remote-workspace-identity.js";
 import type { RemoteTarget } from "./remoteTarget.js";
 import {
-  sshConnectOptionsSchema,
+  sshSnapshotSchema,
   wslConnectOptionsSchema,
   dockerConnectOptionsSchema,
 } from "./remoteTargetSchema.js";
@@ -13,13 +13,7 @@ export function remoteDeviceAuthorityKey(target: RemoteTarget): string {
   return buildRemoteWorkspaceIdentity("/", target);
 }
 export const remoteDeviceTargetSchema = z.discriminatedUnion("kind", [
-  sshConnectOptionsSchema
-    .omit({ password: true, privateKeyPassphrase: true })
-    .extend({
-      passwordCredentialKey: text.optional(),
-      privateKeyPassphraseCredentialKey: text.optional(),
-    })
-    .strict(),
+  sshSnapshotSchema(text).strict(),
   wslConnectOptionsSchema.strict(),
   dockerConnectOptionsSchema.strict(),
 ]);

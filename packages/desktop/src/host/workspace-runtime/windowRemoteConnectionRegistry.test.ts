@@ -380,7 +380,7 @@ test("SSH reattach waits for the previous workspace cleanup and keeps its new ge
   await registry.dispose();
 });
 
-test("SSH direct, default proxy and distinct saved proxies have separate physical connections", async () => {
+test("SSH direct, Cloudflare, default proxy and saved profiles use separate physical connections", async () => {
   const { registry, attempts } = fixture();
   const target = { kind: "ssh" as const, host: "example.invalid", username: "tester" };
   const direct = registry.connect({ requestId: "direct", target, remoteAssets: {} });
@@ -401,9 +401,16 @@ test("SSH direct, default proxy and distinct saved proxies have separate physica
       remoteAssets: {},
     }),
   );
-  assert.equal(attempts.length, 4);
+  const tunnels = ["first", "second"].map((id) =>
+    registry.connect({
+      requestId: `tunnel-${id}`,
+      target: { ...target, cloudflareAccess: true },
+      remoteAssets: {},
+    }),
+  );
+  assert.equal(attempts.length, 5);
   for (const attempt of attempts) attempt.finish();
-  await Promise.all([direct, proxied, sameProxy, ...savedProxies]);
+  await Promise.all([direct, proxied, sameProxy, ...savedProxies, ...tunnels]);
   await registry.dispose();
 });
 function fixture() {

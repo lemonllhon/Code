@@ -25,7 +25,7 @@ import {
   localProjectPathKey,
 } from "../workspace-git/localProjects.js";
 import {
-  sshConnectOptionsSchema,
+  sshSnapshotSchema,
   wslConnectOptionsSchema,
   dockerConnectOptionsSchema,
 } from "../runtime-environment/remoteTargetSchema.js";
@@ -117,10 +117,7 @@ const skippedElectronUpdateVersionsSchema = z
 
 const remoteWorkspaceTargetSchema = z.discriminatedUnion("kind", [
   // 只在连接 schema 上剔除临时 secret，避免新增选项在历史与实际连接入口之间漂移。
-  sshConnectOptionsSchema.omit({ password: true, privateKeyPassphrase: true }).extend({
-    passwordCredentialKey: nonEmptyStringSchema.optional(),
-    privateKeyPassphraseCredentialKey: nonEmptyStringSchema.optional(),
-  }),
+  sshSnapshotSchema(nonEmptyStringSchema),
   wslConnectOptionsSchema,
   dockerConnectOptionsSchema,
 ]);

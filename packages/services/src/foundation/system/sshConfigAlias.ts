@@ -44,7 +44,7 @@ function isConnectableAliasPattern(pattern: string): boolean {
     return false;
   }
 
-  if (trimmed === "*" || trimmed.startsWith("!")) {
+  if (trimmed === "*" || trimmed.startsWith("!") || trimmed.startsWith("-")) {
     return false;
   }
 
@@ -162,6 +162,17 @@ function splitSshTokens(line: string): string[] {
   return tokens;
 }
 
+// #54 只把标准命令识别为表单选项。程序位置由 Host 独立解析，不传递配置中的路径、参数或凭据。
+function isCloudflareAccessCommand(tokens: string[]): boolean {
+  const [program, access, ssh, flag, host] = tokens;
+  if (!program || access !== "access" || ssh !== "ssh") return false;
+  if (!/^(?:(?:[a-z]:[\\/]|\/)(?:.*[\\/])?)?cloudflared(?:\.exe)?$/i.test(program)) return false;
+  return (
+    (tokens.length === 5 && flag === "--hostname" && host === "%h") ||
+    (tokens.length === 4 && flag === "--hostname=%h")
+  );
+}
+
 function hasGlobPattern(value: string): boolean {
   // Windows 绝对路径天然包含 `\`，但这不代表 Include 是 glob。
   // 这里只识别 SSH Include 真正的 glob 元字符：`* ? [ ]`。
@@ -256,11 +267,7 @@ async function parseConfigBlocks(
       continue;
     }
 
-    const tokens = splitSshTokens(stripped);
-    if (tokens.length === 0) {
-      continue;
-    }
-
+    const tokens = splitSshTokens(stripped.replace(/^(\w+)\s*=\s*/, "$1 "));
     const rawKey = tokens[0];
     if (!rawKey) {
       continue;
@@ -276,12 +283,13 @@ async function parseConfigBlocks(
       continue;
     }
 
-    if (key === "host") {
+    if (key === "host" || key === "match") {
+      // 静态扫描不求值 Match（可能依赖运行时条件），也不能把它的代理误归到上一个 Host。
       currentBlock = {
-        patterns: tokens.slice(1),
+        patterns: key === "host" ? tokens.slice(1) : [],
         directives: [],
         source: normalizedPath,
-        fromHostDirective: true,
+        fromHostDirective: key === "host",
       };
       blocks.push(currentBlock);
       continue;
@@ -291,9 +299,15 @@ async function parseConfigBlocks(
       continue;
     }
 
+    const args = tokens.slice(1);
     currentBlock.directives.push({
       key,
-      value: tokens.slice(1).join(" "),
+      value:
+        key === "proxycommand"
+          ? isCloudflareAccessCommand(args)
+            ? "cloudflare-access"
+            : ""
+          : args.join(" "),
     });
   }
 
@@ -399,6 +413,7 @@ function buildFallbackOptions(
     let port: number | undefined;
     let username: string | undefined;
     let privateKeyPath: string | undefined;
+    let cloudflareAccess: boolean | undefined;
 
     for (const block of blocks) {
       if (!blockMatchesAlias(block.patterns, meta.alias)) {
@@ -407,6 +422,12 @@ function buildFallbackOptions(
 
       for (const directive of block.directives) {
         switch (directive.key) {
+          case "proxyjump":
+          case "proxycommand":
+            // OpenSSH 优先使用第一个匹配的代理声明，包括显式禁用的 none。
+            cloudflareAccess ??=
+              directive.key === "proxycommand" && directive.value === "cloudflare-access";
+            break;
           case "hostname":
             if (!host) {
               const normalizedHost = directive.value.trim();
@@ -437,6 +458,7 @@ function buildFallbackOptions(
 
     return {
       alias: meta.alias,
+      ...(cloudflareAccess ? { cloudflareAccess: true as const } : {}),
       host: host ?? meta.alias,
       port,
       username,
@@ -551,6 +573,7 @@ async function runSshConfigQuery(params: {
 }
 
 function parseSshGOutput(output: string): Omit<SSHConfigAliasOption, "alias"> {
+  let cloudflareAccess = false;
   let host: string | undefined;
   let port: number | undefined;
   let username: string | undefined;
@@ -574,6 +597,9 @@ function parseSshGOutput(output: string): Omit<SSHConfigAliasOption, "alias"> {
     const key = rawKey.toLowerCase();
     const value = rawValue.trim();
     switch (key) {
+      case "proxycommand":
+        cloudflareAccess = isCloudflareAccessCommand(splitSshTokens(value));
+        break;
       case "hostname":
         if (!host && value.length > 0) {
           host = value;
@@ -595,6 +621,7 @@ function parseSshGOutput(output: string): Omit<SSHConfigAliasOption, "alias"> {
   }
 
   return {
+    ...(cloudflareAccess ? { cloudflareAccess: true } : {}),
     host,
     port,
     username,
@@ -639,70 +666,42 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+/** 系统 ssh -G 可用时以其生效配置为准。静态扫描也负责列出可选别名及用户显式指定的私钥。 */
+export async function readSshConfigAliases(
+  configPath: string,
+  query?: (alias: string) => Promise<string | null>,
+): Promise<SSHConfigAliasOption[]> {
+  const blocks = await parseConfigBlocks(configPath, new Set<string>(), 0);
+  const fallback = buildFallbackOptions(blocks, buildAliasMetas(blocks));
+  if (!query) return fallback;
+  return mapWithConcurrency(fallback, SSH_G_CONCURRENCY, async (option) => {
+    const output = await query(option.alias);
+    if (!output) return option;
+    const parsed = parseSshGOutput(output);
+    // ssh -G 会列出默认 identityfile；只信任静态扫描得到的显式私钥，避免误判密码登录。
+    return {
+      alias: option.alias,
+      ...(parsed.cloudflareAccess ? { cloudflareAccess: true as const } : {}),
+      host: parsed.host ?? option.host,
+      port: parsed.port ?? option.port,
+      username: parsed.username ?? option.username,
+      privateKeyPath: option.privateKeyPath,
+      source: option.source,
+    };
+  });
+}
+
 export async function listSSHConfigAliasesFromLocalConfig(): Promise<SSHConfigAliasOption[]> {
   const now = Date.now();
-  if (aliasCache && aliasCache.expiresAt > now) {
-    return cloneAliasOptions(aliasCache.options);
-  }
-
-  const rootConfigPath = join(homedir(), ".ssh", "config");
-  if (!existsSync(rootConfigPath)) {
-    aliasCache = {
-      expiresAt: now + CACHE_TTL_MS,
-      options: [],
-    };
-    return [];
-  }
-
-  const blocks = await parseConfigBlocks(rootConfigPath, new Set<string>(), 0);
-  const aliasMetas = buildAliasMetas(blocks);
-  if (aliasMetas.length === 0) {
-    aliasCache = {
-      expiresAt: now + CACHE_TTL_MS,
-      options: [],
-    };
-    return [];
-  }
-
-  const fallbackOptions = buildFallbackOptions(blocks, aliasMetas);
-  const fallbackByAlias = new Map(fallbackOptions.map((option) => [option.alias, option] as const));
-
+  if (aliasCache && aliasCache.expiresAt > now) return cloneAliasOptions(aliasCache.options);
+  const configPath = join(homedir(), ".ssh", "config");
   const sshExecutablePath = resolveSshExecutablePath();
-  const options =
-    sshExecutablePath == null
-      ? fallbackOptions
-      : await mapWithConcurrency(aliasMetas, SSH_G_CONCURRENCY, async (meta) => {
-          const fallbackOption = fallbackByAlias.get(meta.alias) ?? {
-            alias: meta.alias,
-            host: meta.alias,
-            source: meta.source,
-          };
-          const sshOutput = await runSshConfigQuery({
-            sshExecutablePath,
-            configPath: rootConfigPath,
-            alias: meta.alias,
-          });
-          if (!sshOutput) {
-            return fallbackOption;
-          }
-
-          const parsed = parseSshGOutput(sshOutput);
-          return {
-            alias: meta.alias,
-            host: parsed.host ?? fallbackOption.host ?? meta.alias,
-            port: parsed.port ?? fallbackOption.port,
-            username: parsed.username ?? fallbackOption.username,
-            // `ssh -G` 会返回默认 identityfile（例如 ~/.ssh/id_rsa），
-            // 即使 alias 并未显式配置 IdentityFile。之前直接采用该值，会把“密码登录”误判成“密钥登录”。
-            // 因此 privateKeyPath 只信任 ssh config 显式解析结果，不再使用 `ssh -G` 的 identityfile。
-            privateKeyPath: fallbackOption.privateKeyPath,
-            source: meta.source,
-          } satisfies SSHConfigAliasOption;
-        });
-
-  aliasCache = {
-    expiresAt: now + CACHE_TTL_MS,
-    options,
-  };
+  const options = await readSshConfigAliases(
+    configPath,
+    sshExecutablePath
+      ? (alias) => runSshConfigQuery({ sshExecutablePath, configPath, alias })
+      : undefined,
+  );
+  aliasCache = { expiresAt: now + CACHE_TTL_MS, options };
   return cloneAliasOptions(options);
 }

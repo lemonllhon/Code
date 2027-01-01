@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/select.js";
 import type { SshProxySelection } from "@/features/remote-connection/hooks/useRemoteConnectionForm.js";
 import { useSshProxyProfiles } from "@/features/remote-connection/hooks/useSshProxyProfiles.js";
+import { usePlatform } from "@/shared/hooks/usePlatform.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { Label } from "@/components/ui/label.js";
 
@@ -20,6 +21,8 @@ export function SshProxyModeField({
   onChange: (value: SshProxySelection) => void;
 }) {
   const id = useId();
+  const { supportsSshCloudflareAccess } = usePlatform();
+  const showAccessHint = supportsSshCloudflareAccess && value.kind === "cloudflare";
   const { intl } = useLCodeIntl();
   const { status, profiles, reload } = useSshProxyProfiles();
   const message = (key: string) => intl.formatMessage({ id: `ssh.proxy.${key}` });
@@ -39,7 +42,7 @@ export function SshProxyModeField({
           onChange(
             next.startsWith("profile:")
               ? { kind: "profile", profileId: next.slice("profile:".length) }
-              : { kind: next === "default" ? "default" : "direct" },
+              : { kind: next === "default" || next === "cloudflare" ? next : "direct" },
           )
         }
       >
@@ -48,11 +51,15 @@ export function SshProxyModeField({
           data-testid="ssh-proxy-mode"
           className="w-full min-w-0"
           aria-invalid={missing || undefined}
+          aria-describedby={showAccessHint ? `${id}-access` : undefined}
         >
           <SelectValue />
         </SelectTrigger>
         <SelectContent position="popper" align="start">
           <SelectItem value="direct">{message("direct")}</SelectItem>
+          {supportsSshCloudflareAccess ? (
+            <SelectItem value="cloudflare">{message("cloudflare")}</SelectItem>
+          ) : null}
           <SelectItem value="default">{message("default")}</SelectItem>
           {profiles.map((profile) => (
             <SelectItem key={profile.id} value={`profile:${profile.id}`}>
@@ -67,6 +74,11 @@ export function SshProxyModeField({
           ) : null}
         </SelectContent>
       </Select>
+      {showAccessHint ? (
+        <p id={`${id}-access`} role="status" className="text-ui-sm text-foreground-subtle">
+          {message("cloudflareHint")}
+        </p>
+      ) : null}
       {status === "loading" ? (
         <p role="status" className="text-ui-sm text-foreground-subtle">
           {message("loading")}

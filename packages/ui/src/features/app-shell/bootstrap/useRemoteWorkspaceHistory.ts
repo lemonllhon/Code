@@ -13,7 +13,7 @@ import type {
   RemoteSessionClosedEvent,
   RemoteWorkspaceSessionEntry,
 } from "@lcode/shared";
-import { buildSshRemoteHostKey, createUuid } from "@lcode/shared";
+import { buildSshConnectionKey, createUuid } from "@lcode/shared";
 import type { IServiceAccessor } from "@lcode/services";
 import {
   bindRemoteWorkspaceIdentity,
@@ -180,7 +180,7 @@ function collectSshReconnectGroup(params: {
   if (params.selected.target.kind !== "ssh") {
     return [params.selected];
   }
-  const remoteHostKey = buildSshRemoteHostKey(params.selected.target);
+  const connectionKey = buildSshConnectionKey(params.selected.target);
   const disconnectedWorkspaceKeys = new Set(
     params.tabs.flatMap((tab) => {
       if (!isWorkspaceTab(tab) || tab.remoteSessionId) {
@@ -192,7 +192,7 @@ function collectSshReconnectGroup(params: {
   const reconnectGroup = params.sessions.filter(
     (entry) =>
       entry.target.kind === "ssh" &&
-      buildSshRemoteHostKey(entry.target) === remoteHostKey &&
+      buildSshConnectionKey(entry.target) === connectionKey &&
       disconnectedWorkspaceKeys.has(buildWorkspaceSessionKey(entry)),
   );
   const selectedWorkspaceKey = buildWorkspaceSessionKey(params.selected);

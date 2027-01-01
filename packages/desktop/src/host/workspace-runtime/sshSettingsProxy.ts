@@ -2,6 +2,7 @@ import type { AppSettings, ProxyProfile, RemoteTarget } from "@lcode/shared";
 import { isNetworkProxyUrl } from "@lcode/shared";
 import { connectNetworkProxySocket } from "@lcode/provider-node/network";
 import type { RemoteBackendOptions } from "@lcode/server/remote";
+import { openCloudflareAccessSocket } from "./cloudflareAccessSocket.js";
 
 type SshProxySettings = Pick<AppSettings, "httpProxy" | "httpProxyCaCertPath"> & {
   proxyProfiles?: readonly ProxyProfile[];
@@ -13,7 +14,13 @@ export async function resolveSshSettingsProxy(
   readSettings: () => Promise<SshProxySettings>,
   connectSocket = connectNetworkProxySocket,
 ): Promise<RemoteBackendOptions["sshProxy"]> {
-  if (target.kind !== "ssh" || !target.useProxy) return undefined;
+  if (target.kind !== "ssh") return undefined;
+  if (target.cloudflareAccess) {
+    if (target.useProxy || target.proxyProfileId !== undefined)
+      throw new Error("Cloudflare Access 不能与设置代理同时启用");
+    return openCloudflareAccessSocket;
+  }
+  if (!target.useProxy) return undefined;
   const settings = await readSettings();
   // 之前只读取默认代理，导致选择代理库条目没有实际效果。指定 ID 必须精确解析，删除后不能换用其他代理。
   const profile =

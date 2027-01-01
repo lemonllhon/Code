@@ -5,6 +5,16 @@ import { resolveSshSettingsProxy } from "./sshSettingsProxy.js";
 
 const target = { kind: "ssh" as const, host: "fixture.invalid", username: "fixture" };
 
+test("Cloudflare mode supplies a dedicated transport without reading settings or dialing", async () => {
+  const read = async () => assert.fail("settings proxy must not be used for Cloudflare");
+  const factory = await resolveSshSettingsProxy({ ...target, cloudflareAccess: true }, read);
+  assert.equal(typeof factory, "function");
+  await assert.rejects(
+    resolveSshSettingsProxy({ ...target, cloudflareAccess: true, useProxy: true }, read),
+    /Cloudflare/,
+  );
+});
+
 test("SSH reads the existing settings proxy only when the switch is enabled", async () => {
   let reads = 0;
   const read = async () => {

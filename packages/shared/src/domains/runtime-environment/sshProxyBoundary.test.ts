@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { remoteDeviceTargetSchema, remoteDeviceAuthorityKey } from "./remoteDeviceDefinitions.js";
 import {
   hostConnectRemoteWorkspaceMessageSchema,
   appSettingsSchema,
@@ -19,6 +20,7 @@ test("SSH proxy selection survives the shared connect and Host message boundarie
     { useProxy: false },
     { useProxy: true },
     { useProxy: true, proxyProfileId: "fixture-profile" },
+    { cloudflareAccess: true },
   ]) {
     const target = { ...ssh, ...selection };
     assert.deepEqual(remoteTargetSchema.parse(target), target);
@@ -48,6 +50,10 @@ test("SSH proxy fields reject invalid values at every connect boundary", () => {
     { proxyProfileId: 1 },
     { proxyProfileId: "" },
     { proxyProfileId: "   " },
+    { cloudflareAccess: "true" },
+    { cloudflareAccess: false },
+    { cloudflareAccess: true, useProxy: true },
+    { cloudflareAccess: true, proxyProfileId: "fixture-profile" },
   ]) {
     const target = { ...ssh, ...selection };
     assert.equal(remoteTargetSchema.safeParse(target).success, false);
@@ -69,6 +75,7 @@ test("persisted targets derive connection fields while excluding temporary secre
     { useProxy: false },
     { useProxy: true },
     { useProxy: true, proxyProfileId: "fixture-profile" },
+    { cloudflareAccess: true },
   ]) {
     const target = { ...ssh, ...selection };
     const settings = appSettingsSchema.parse({
@@ -94,6 +101,15 @@ test("persisted targets derive connection fields while excluding temporary secre
     assert.equal("privateKeyPassphrase" in saved.target, false);
     assert.deepEqual(remoteTargetSchema.parse(saved.target), target);
   }
+});
+
+test("Cloudflare mode remains on the desktop device only and cannot carry a command", () => {
+  const target = { ...ssh, cloudflareAccess: true as const };
+  assert.deepEqual(remoteDeviceTargetSchema.parse(target), target);
+  assert.equal(remoteDeviceAuthorityKey(target), remoteDeviceAuthorityKey(ssh));
+  assert.equal("cloudflareAccess" in createWindowWorkspaceCatalogTarget(target), false);
+  assert.deepEqual(remoteTargetSchema.parse({ ...target, proxyCommand: "unused" }), target);
+  assert.equal(remoteDeviceTargetSchema.safeParse({ ...target, useProxy: true }).success, false);
 });
 
 test("proxied SSH catalog projection preserves display identity without connection options", () => {

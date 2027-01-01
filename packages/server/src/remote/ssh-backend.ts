@@ -1,7 +1,7 @@
 /* eslint-disable max-lines -- SSH backend 集中维护连接、exec、SFTP 上传和 fallback 进度链路；集中维护以避免拆分引入远端连接回归。 */
 import { Client as SSHClient } from "ssh2";
 import type { ConnectConfig } from "ssh2";
-import type { Socket } from "node:net";
+import type { Duplex } from "node:stream";
 import { createReadStream } from "node:fs";
 import { posix } from "node:path";
 import { Emitter } from "@lcode/rpc";
@@ -48,10 +48,11 @@ export interface SSHBackendOptions {
   privateKeyPassphrase?: string;
   password?: string;
   agent?: string;
+  cloudflareAccess?: true;
   openSocket?: (
     destination: { host: string; port: number },
     signal: AbortSignal,
-  ) => Promise<Socket>;
+  ) => Promise<Duplex>;
 }
 
 type SSHUploadFailureKind = "sftp-session" | "sftp-write" | "local-read" | "aborted";
@@ -107,7 +108,7 @@ export class SSHBackend implements IRemoteBackend {
   private disconnectReported = false;
   private connectionInFlight: Promise<void> | undefined;
   private readonly connectionAbort = new AbortController();
-  private proxySocket: Socket | undefined;
+  private proxySocket: Duplex | undefined;
   private connectionStage = "transport";
   private connectionStartedAt = 0;
   private sessionReadyAt = 0;
@@ -115,10 +116,8 @@ export class SSHBackend implements IRemoteBackend {
   readonly onDidDisconnect = this.disconnectEmitter.event;
 
   private readonly onClientError = (error: unknown): void => {
-    if (this.disposed) {
-      // dispose 期间吸收迟到 error，避免重复报告或触发未捕获异常。
-      return;
-    }
+    // dispose 期间吸收迟到 error，避免重复报告或触发未捕获异常。
+    if (this.disposed) return;
     const normalizedError = this.hasEverConnected
       ? normalizeSSHSessionError(error)
       : normalizeSSHConnectError(error);
@@ -127,15 +126,12 @@ export class SSHBackend implements IRemoteBackend {
     this.reportDisconnect("error", normalizedError);
   };
 
-  private readonly onClientClose = (): void => {
-    this.reportDisconnect("close");
-  };
-
-  private readonly onClientEnd = (): void => {
-    this.reportDisconnect("end");
-  };
+  private readonly onClientClose = (): void => this.reportDisconnect("close");
+  private readonly onClientEnd = (): void => this.reportDisconnect("end");
 
   constructor(private readonly options: SSHBackendOptions) {
+    if (options.cloudflareAccess && !options.openSocket)
+      throw new Error("Cloudflare Access 缺少本机隧道，无法建立连接");
     this.client = new SSHClient();
     this.client.on("error", this.onClientError);
     this.client.on("close", this.onClientClose);
@@ -196,6 +192,7 @@ export class SSHBackend implements IRemoteBackend {
     if (this.connectionInFlight) return this.connectionInFlight;
     this.connectionInFlight = this.connectOnce()
       .catch((error: unknown) => {
+        this.proxySocket?.destroy();
         if (!this.disposed) this.logConnectionFailure(error);
         throw normalizeSSHConnectError(error);
       })
@@ -217,9 +214,12 @@ export class SSHBackend implements IRemoteBackend {
   private async connectOnce(): Promise<void> {
     this.connectionStage = "transport";
     this.connectionStartedAt = Date.now();
-    console.log(
-      `[ssh] stage=transport route=${this.options.openSocket ? "proxy" : "direct"} readyTimeoutMs=${this.config.readyTimeout}`,
-    );
+    const route = this.options.cloudflareAccess
+      ? "cloudflare-access"
+      : this.options.openSocket
+        ? "proxy"
+        : "direct";
+    console.log(`[ssh] stage=transport route=${route} readyTimeoutMs=${this.config.readyTimeout}`);
     if (this.options.openSocket) {
       const socket = await this.options.openSocket(
         { host: this.config.host!, port: this.config.port ?? 22 },
@@ -229,6 +229,7 @@ export class SSHBackend implements IRemoteBackend {
         socket.destroy();
         this.assertNotDisposed();
       }
+      if (socket.destroyed) throw socket.errored ?? new Error("SSH 隧道已关闭");
       this.proxySocket = socket;
     }
     return new Promise((resolve, reject) => {
@@ -266,7 +267,7 @@ export class SSHBackend implements IRemoteBackend {
       };
       const handleConnectError = (error: unknown) => {
         cleanup();
-        reject(normalizeSSHConnectError(error));
+        reject(error);
       };
       this.client.once("ready", handleReady);
       this.client.once("error", handleConnectError);
@@ -275,15 +276,14 @@ export class SSHBackend implements IRemoteBackend {
       try {
         this.connectionStage = "handshake";
         console.log(`[ssh] stage=handshake elapsedMs=${Date.now() - this.connectionStartedAt}`);
+        // ssh2 异步挂上 data 监听后才恢复读取，外层抢先 resume 会丢失早到的 SSH 握手数据。
         this.client.connect({
           ...this.config,
           ...(this.proxySocket ? { sock: this.proxySocket } : {}),
         });
-        this.proxySocket?.resume();
       } catch (error) {
         cleanup();
-        this.proxySocket?.destroy();
-        reject(normalizeSSHConnectError(error));
+        reject(error);
       }
     });
   }

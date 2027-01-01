@@ -8,6 +8,7 @@ import type {
 } from "@lcode/shared";
 import { DEFAULT_REMOTE_ASSET_INSTALL_MODE } from "@lcode/shared";
 import { usePlatform } from "@/shared/hooks/usePlatform.js";
+import { readSshProxySelection, type SshProxySelection } from "../model/sshProxyMode.js";
 import {
   loadRemoteConnectionDockerOptions,
   resolveDockerContainerSelectionAfterRefresh,
@@ -15,10 +16,7 @@ import {
 
 type RemoteKind = RemoteTarget["kind"];
 export type SSHAuthMethod = "password" | "privateKey";
-export type SshProxySelection =
-  | { kind: "direct" }
-  | { kind: "default" }
-  | { kind: "profile"; profileId: string };
+export type { SshProxySelection };
 
 function buildAvailableKinds(options: { isWindowsDesktop: boolean }): RemoteKind[] {
   const kinds: RemoteKind[] = ["ssh"];
@@ -216,7 +214,8 @@ export function useRemoteConnectionForm({
   }, [kind, open, platform, sshConfigAliasesLoaded]);
 
   useEffect(() => {
-    if (!selectedSshConfigAlias) {
+    // 编辑设备时别名会先于本机列表回填，加载中或读取失败的空列表不能清除已保存的选择。
+    if (!selectedSshConfigAlias || !sshConfigAliasesLoaded || sshConfigAliasesError) {
       return;
     }
 
@@ -225,7 +224,7 @@ export function useRemoteConnectionForm({
     }
 
     setSelectedSshConfigAlias(null);
-  }, [selectedSshConfigAlias, sshConfigAliases]);
+  }, [selectedSshConfigAlias, sshConfigAliases, sshConfigAliasesLoaded, sshConfigAliasesError]);
 
   useEffect(() => {
     if (!open || kind !== "wsl" || !isWindowsDesktop || wslOptionsLoaded) {
@@ -305,6 +304,12 @@ export function useRemoteConnectionForm({
     applyingSshAliasRef.current = true;
     try {
       setSelectedSshConfigAlias(aliasOption.alias);
+      // 只有主动选中别名才回填路由，避免覆盖后续手选。换回普通主机时不沿用上个隧道。
+      if (platform.supportsSshCloudflareAccess && aliasOption.cloudflareAccess) {
+        setSshProxySelection({ kind: "cloudflare" });
+      } else if (sshProxySelection.kind === "cloudflare") {
+        setSshProxySelection({ kind: "direct" });
+      }
       const nextHost = aliasOption.host?.trim() || aliasOption.alias;
       const nextPort =
         aliasOption.port != null && Number.isFinite(aliasOption.port)
@@ -351,13 +356,7 @@ export function useRemoteConnectionForm({
       setPrivateKeyPassphrase(preferredTarget.privateKeyPassphrase ?? "");
       setSshAuthMethod(preferredTarget.privateKeyPath ? "privateKey" : "password");
       setAssetInstallMode(preferredTarget.assetInstallMode ?? DEFAULT_REMOTE_ASSET_INSTALL_MODE);
-      setSshProxySelection(
-        preferredTarget.useProxy
-          ? preferredTarget.proxyProfileId
-            ? { kind: "profile", profileId: preferredTarget.proxyProfileId }
-            : { kind: "default" }
-          : { kind: "direct" },
-      );
+      setSshProxySelection(readSshProxySelection(preferredTarget));
     } else if (preferredTarget.kind === "wsl") {
       setWslDistro(preferredTarget.distro ?? "");
       setWslUser(preferredTarget.user ?? "");
