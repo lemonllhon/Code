@@ -85,14 +85,21 @@ export function validateFunAsrUrl(raw: string): FunAsrUrlValidationError | null 
   if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
     return "invalidProtocol";
   }
-  if (parsed.username || parsed.password) {
+  if (parsed.username || parsed.password || /^[^:]+:\/\/[^/]*@/.test(value)) {
     return "credentials";
   }
-  if (restrictedAddress(parsed)) return "restricted";
+  if (/[?#]/.test(value) || restrictedAddress(parsed)) return "restricted";
   if (!parsed.hostname) {
     return "invalidUrl";
   }
   return null;
+}
+
+/** Host 会规范化 URL（如补齐根路径斜杠），同址比较遵循相同规则。 */
+export function sameFunAsrEndpoint(a?: string, b?: string): boolean {
+  return Boolean(
+    a && b && !validateFunAsrUrl(a) && !validateFunAsrUrl(b) && new URL(a).href === new URL(b).href,
+  );
 }
 
 export function validateHttpBaseUrl(
@@ -178,7 +185,16 @@ export function doesChannelEditInvalidateProbe(
 ): boolean {
   if (existing.kind !== next.kind) return true;
   if (existing.kind === "funasr") {
-    return (existing.funasr?.url.trim() ?? "") !== (next.funasr?.url.trim() ?? "");
+    const prev = existing.funasr;
+    const fields = next.funasr;
+    return (
+      !sameFunAsrEndpoint(prev?.url, fields?.url) ||
+      Boolean(next.pendingApiKey?.trim()) ||
+      (fields?.credentialConfigured !== undefined &&
+        fields.credentialConfigured !== Boolean(prev?.credentialConfigured)) ||
+      (fields?.credentialVersion !== undefined &&
+        fields.credentialVersion !== (prev?.credentialVersion ?? 0))
+    );
   }
   if (existing.kind === "local") {
     return (
@@ -203,7 +219,8 @@ export function getChannelRecipientLabel(
   channel: Pick<VoiceChannelConfig, "kind" | "funasr" | "local" | "aiProvider" | "name">,
 ): string {
   if (channel.kind === "funasr") {
-    return channel.funasr?.url.trim() || channel.name;
+    const url = channel.funasr?.url.trim() ?? "";
+    return validateFunAsrUrl(url) ? channel.name : url;
   }
   if (channel.kind === "aiProvider") {
     if (channel.aiProvider?.mode === "standalone") {
@@ -252,6 +269,9 @@ export function sanitizePersistedVoiceConfig(raw: unknown): VoicePersistedConfig
     ) {
       continue;
     }
+    // 缓存中若混入带参数地址，整条跳过，避免保留旧的授权和检测结果。
+    const url = String(candidate.funasr?.url ?? "").trim();
+    if (candidate.kind === "funasr" && validateFunAsrUrl(url)) continue;
     const probe = candidate.probe;
     const sanitizedProbeStatus =
       probe?.status === "passed" ||
@@ -271,8 +291,17 @@ export function sanitizePersistedVoiceConfig(raw: unknown): VoicePersistedConfig
         typeof candidate.configRevision === "number" && Number.isFinite(candidate.configRevision)
           ? Math.max(1, Math.floor(candidate.configRevision))
           : 1,
-      ...(candidate.kind === "funasr" && candidate.funasr?.url
-        ? { funasr: { url: String(candidate.funasr.url).trim() } }
+      ...(candidate.kind === "funasr"
+        ? {
+            funasr: {
+              url,
+              credentialConfigured: candidate.funasr?.credentialConfigured === true,
+              credentialVersion:
+                typeof candidate.funasr?.credentialVersion === "number"
+                  ? candidate.funasr.credentialVersion
+                  : 0,
+            },
+          }
         : {}),
       ...(candidate.kind === "local" && candidate.local?.modelId
         ? {

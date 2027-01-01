@@ -25,7 +25,12 @@ export interface VoiceProbeRecord {
 }
 
 export interface VoiceFunAsrConfig {
+  /** 仅含接收地址。WSS 的 token 通过 saveConfig 的独立凭据参数提交。 */
   url: string;
+  /** 同址编辑时省略则保留，显式 false 且无新凭据时清除。 */
+  credentialConfigured?: boolean;
+  /** 由 Host 维护。替换或清除令牌会使旧检测失效。 */
+  credentialVersion?: number;
 }
 
 export interface VoiceLocalModelConfig {
@@ -158,6 +163,7 @@ export interface IVoiceInputService {
   readonly onDidChangeVoice: Event<void>;
   readonly onDidDictation: Event<VoiceDictationEvent>;
   getSnapshot(): Promise<VoiceSnapshot>;
+  /** credential 仅用于独立供应商密钥或自建 WSS 令牌，不随快照返回。 */
   saveConfig(
     expectedRevision: number,
     channels: VoiceChannelConfig[],

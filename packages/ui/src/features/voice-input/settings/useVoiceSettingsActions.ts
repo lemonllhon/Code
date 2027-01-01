@@ -82,6 +82,8 @@ export function useVoiceSettingsActions(adapter: VoiceInputAdapter | null) {
   ) => {
     if (!adapter?.changeConfig) {
       if (adapter?.kind === "host") return false;
+      // 临时适配器只能保存公开配置，不能丢掉令牌后假报保存成功。
+      if (draft.kind === "funasr" && draft.pendingApiKey) return false;
       upsertChannel({ ...draft, pendingApiKey: undefined });
       return true;
     }

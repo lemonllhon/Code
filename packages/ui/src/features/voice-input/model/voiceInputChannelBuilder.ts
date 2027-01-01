@@ -2,8 +2,27 @@ import {
   createVoiceId,
   doesChannelEditInvalidateProbe,
   isRemoteVoiceChannel,
+  sameFunAsrEndpoint,
+  validateFunAsrUrl,
 } from "./voiceInputDefaults.js";
 import type { VoiceChannelConfig, VoiceChannelDraft } from "./voiceInputTypes.js";
+
+function buildFunAsrPayload(draft: VoiceChannelDraft, existing?: VoiceChannelConfig) {
+  if (draft.kind !== "funasr") return {};
+  const url = draft.funasr?.url.trim() ?? "";
+  if (validateFunAsrUrl(url)) throw new Error("Invalid FunASR endpoint");
+  const previous = sameFunAsrEndpoint(url, existing?.funasr?.url) ? existing?.funasr : undefined;
+  return {
+    funasr: {
+      url,
+      credentialConfigured: Boolean(
+        draft.pendingApiKey?.trim() ||
+        (previous?.credentialConfigured && draft.funasr?.credentialConfigured !== false),
+      ),
+      credentialVersion: previous?.credentialVersion ?? 0,
+    },
+  };
+}
 
 function buildAiProviderPayload(draft: VoiceChannelDraft) {
   if (draft.kind !== "aiProvider") return {};
@@ -48,7 +67,7 @@ export function buildVoiceChannelFromDraft(
     allowAsFallback: draft.allowAsFallback,
     remoteConsentAccepted: nextConsent,
     configRevision,
-    ...(draft.kind === "funasr" ? { funasr: { url: draft.funasr?.url.trim() ?? "" } } : {}),
+    ...buildFunAsrPayload(draft, existing),
     ...(draft.kind === "local"
       ? {
           local: {

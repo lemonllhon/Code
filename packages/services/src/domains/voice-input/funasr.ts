@@ -1,19 +1,28 @@
 import { VoiceError, type VoiceOpenOptions, type VoiceRecognizer } from "./ports.js";
 
-const CONNECT_MS = 3000;
+const LAN_CONNECT_MS = 3000;
+const WSS_CONNECT_MS = 8000;
 const FINAL_MS = 8000;
 
 export async function openFunAsr(url: string, options: VoiceOpenOptions): Promise<VoiceRecognizer> {
   const { signal, onInterim, onFailure } = options;
   signal.throwIfAborted();
-  const ws = new WebSocket(url);
+  let ws: WebSocket;
+  try {
+    ws = new WebSocket(url);
+  } catch {
+    // 部分实现的构造异常会包含完整握手地址，不能将令牌带到错误信息中。
+    throw new VoiceError("network_error");
+  }
   const ready = Promise.withResolvers<void>();
   let done: ReturnType<typeof Promise.withResolvers<string>> | undefined;
   let joined = "",
     partial = "";
   let opened = false;
   let stopped = false;
-  let timer = setTimeout(() => fail(new VoiceError("timeout")), CONNECT_MS);
+  // 公网 WSS 的 TLS 握手耗时可能接近局域网建连上限，独立设置预算。
+  const connectMs = url.startsWith("wss:") ? WSS_CONNECT_MS : LAN_CONNECT_MS;
+  let timer = setTimeout(() => fail(new VoiceError("timeout")), connectMs);
 
   function cleanup() {
     stopped = true;

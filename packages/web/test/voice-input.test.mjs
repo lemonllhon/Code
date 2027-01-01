@@ -254,6 +254,90 @@ test(
 );
 
 test(
+  "FunASR WSS URLs keep tokens separate from recipient, channel and storage",
+  { timeout: 90_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      const mobile = width === 390;
+      const page = await browser.newPage({
+        viewport: { width, height: 844 },
+        isMobile: mobile,
+        hasTouch: mobile,
+      });
+      page.setDefaultTimeout(10000);
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      const endpoint = "wss://voice.example.test/asr";
+      const token = "fixture-only+1";
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/voice-input.html?mode=host&view=settings&web=${Number(mobile)}&locale=${mobile ? "en-US" : "zh-CN"}`,
+      );
+      await page.getByTestId("configuration-tab-voice").click();
+      const edit = page.getByTestId("voice-channel-edit-host-1");
+      await edit.click();
+      const dialog = page.getByTestId("voice-channel-dialog");
+      const url = page.getByTestId("voice-channel-url-input");
+      const password = page.getByTestId("voice-funasr-token-input");
+      const consent = page.getByTestId("voice-remote-consent-checkbox");
+      const save = page.getByTestId("voice-channel-save");
+      const link = endpoint + "?token=" + encodeURIComponent(token);
+      // 默认地址未选中时也应接管整段链接，不操作系统剪贴板。
+      await url.evaluate((input, text) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", text);
+        input.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+        );
+      }, link);
+      assert.equal(await url.inputValue(), endpoint);
+      assert.equal(await password.getAttribute("type"), "password");
+      assert.equal(await password.inputValue(), token);
+      assert.ok((await dialog.innerText()).includes(endpoint));
+      assert.doesNotMatch(await dialog.innerText(), /fixture-only/);
+      assert.equal(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth), 0);
+      await consent.click();
+      await url.fill("wss://other.example.test/asr");
+      assert.equal(await password.inputValue(), "");
+      assert.equal(await consent.getAttribute("aria-checked"), "false");
+
+      await url.fill(link + "&token=second");
+      await save.click();
+      await page.getByTestId("voice-channel-url-error").waitFor();
+      assert.doesNotMatch(await dialog.innerText(), /fixture-only/);
+      assert.deepEqual(await page.evaluate(() => window.__voiceFixture.saves), []);
+
+      await url.fill(link);
+      await consent.click();
+      await save.click();
+      await dialog.waitFor({ state: "detached" });
+      assert.doesNotMatch(await page.locator("body").innerText(), /fixture-only/);
+      await edit.click();
+      await page.getByTestId("voice-funasr-token-status").waitFor();
+      assert.equal(await url.inputValue(), endpoint);
+      assert.equal(await password.inputValue(), "");
+      await page.getByTestId("voice-funasr-token-clear").click();
+      await save.click();
+      await dialog.waitFor({ state: "detached" });
+      const saves = await page.evaluate(() => window.__voiceFixture.saves);
+      assert.equal(saves.length, 2);
+      const [[, added, credential], [, cleared, replacement]] = saves;
+      assert.equal(added[0].funasr.url, endpoint);
+      assert.deepEqual(credential, { channelId: "host-1", apiKey: token });
+      assert.equal(cleared[0].funasr.credentialConfigured, false);
+      assert.equal(replacement, undefined);
+      assert.doesNotMatch(JSON.stringify([added, cleared]), /fixture-only/);
+      assert.doesNotMatch(
+        await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])),
+        /fixture-only/,
+      );
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  },
+);
+
+test(
   "production voice adapter sends real microphone frames in order and discards late permission",
   { timeout: 90000 },
   async (t) => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { IServiceAccessor } from "@lcode/services";
+import type { IServiceAccessor, IVoiceInputService } from "@lcode/services";
 import { appSettingsSchema, type IPlatformService } from "@lcode/shared";
 import { ArrowUpIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
@@ -40,7 +40,9 @@ applyTheme(theme === "light" ? "zai-light" : theme === "dark" ? "zai-dark" : "kr
 
 useVoiceInputStore.getState().resetStoreForTests();
 
+type ConfigWrite = Parameters<IVoiceInputService["saveConfig"]>;
 const fixtureState = {
+  saves: [] as ConfigWrite[],
   view: "composer" as "composer" | "settings",
   probedIds: [] as string[],
   frames: [] as { seq: number; length: number; sound: boolean }[],
@@ -304,14 +306,15 @@ function VoiceFixtureApp() {
 
 let receive: (event: VoiceDictationEvent) => void = () => {};
 let fixtureSettings = appSettingsSchema.parse({});
+let savedChannels: ConfigWrite[1] | undefined;
 const stubServices = {
   voiceInputService: {
     getSnapshot: async () => ({
       schemaVersion: 1,
-      revision: 1,
+      revision: 1 + fixtureState.saves.length,
       localModels: [],
       isServerLocal: true,
-      channels: [
+      channels: savedChannels ?? [
         {
           id: "host-1",
           name: "Host test",
@@ -325,6 +328,14 @@ const stubServices = {
         },
       ],
     }),
+    // 保留模拟调用供断言，快照只回传已配置状态，避免重开时读到虚构令牌。
+    async saveConfig(...args: ConfigWrite) {
+      fixtureState.saves.push(args);
+      savedChannels = structuredClone(args[1]);
+      const target = savedChannels.find((c) => c.id === args[2]?.channelId);
+      if (target?.funasr) target.funasr.credentialConfigured = true;
+      return this.getSnapshot();
+    },
     onDidDictation(fn: typeof receive) {
       receive = fn;
       return {

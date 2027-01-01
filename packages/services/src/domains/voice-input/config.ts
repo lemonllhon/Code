@@ -14,6 +14,10 @@ const id = z
   .regex(/^[a-zA-Z0-9_-]{1,128}$/)
   .refine((v) => !Object.hasOwn(Object.prototype, v));
 const value = z.string().trim().min(1).max(256);
+const funasrDraft = z.object({
+  url: z.string().max(2048),
+  credentialConfigured: z.boolean().optional(),
+});
 const fields = {
   id,
   name: value,
@@ -27,7 +31,7 @@ const drafts = z
       z.object({
         ...fields,
         kind: z.literal("funasr"),
-        funasr: z.object({ url: z.string().max(2048) }),
+        funasr: funasrDraft,
       }),
       z.object({
         ...fields,
@@ -74,7 +78,13 @@ const fileSchema = z.object({
       kind: z.enum(["funasr", "local", "aiProvider"]),
       configRevision: z.number().int().positive(),
       probe: probeSchema,
-      funasr: z.object({ url: z.string() }).optional(),
+      funasr: funasrDraft
+        .extend({
+          // 持久化的是 URL 规范化后的编码，中文路径长度可超过原输入上限。
+          url: z.string(),
+          credentialVersion: z.number().int().nonnegative().optional(),
+        })
+        .optional(),
       local: z.object({ modelId: id, revision: id }).optional(),
       aiProvider: z
         .object({
@@ -116,6 +126,8 @@ export function checkedUrl(input: string, ws = false) {
     url.password ||
     url.hash ||
     url.search ||
+    // URL 解析器会丢弃空用户信息，空查询和空片段也会返回空串。
+    (ws && (/[?#]/.test(url.href) || /^[^:]+:\/\/[^/]*@/.test(input.trim()))) ||
     (url.protocol !== secure && !(url.protocol === local && privateHost(url.hostname)))
   )
     throw new Error("Voice service requires a secure or trusted LAN URL");
@@ -126,6 +138,8 @@ export function identity(channel: VoiceChannelConfig) {
   return JSON.stringify([
     channel.kind,
     channel.funasr?.url,
+    channel.funasr?.credentialConfigured ?? false,
+    channel.funasr?.credentialVersion ?? 0,
     channel.local?.modelId,
     channel.local?.revision,
     a?.mode,
@@ -177,7 +191,20 @@ export function createVoiceConfig(root: string, notify: () => void) {
     await begin();
     try {
       const state = fileSchema.safeParse(JSON.parse(await readFile(file, "utf8")));
-      if (state.success) return state.data;
+      if (state.success) {
+        // 读取时也校验地址与凭据，避免手工改写的配置把令牌带入公开快照或明文连接。
+        const { channels, encrypted } = state.data;
+        const valid = channels.every((c) => {
+          if (c.kind !== "funasr") return !c.funasr;
+          const f = c.funasr;
+          if (!f || !!f.credentialConfigured !== !!encrypted[c.id]) return false;
+          // 旧版本曾允许结尾空的 ? 或 #，不能让一个旧地址阻断所有服务的读取。
+          if (f.credentialConfigured === undefined) f.url = f.url.replace(/\?#?$|#$/, "");
+          const url = checkedUrl(f.url, true);
+          return !f.credentialConfigured || url.startsWith("wss:");
+        });
+        if (valid && new Set(channels.map((c) => c.id)).size === channels.length) return state.data;
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT")
         return { schemaVersion: 1, revision: 1, channels: [], encrypted: {}, bindings: {} };
@@ -210,16 +237,14 @@ export function createVoiceConfig(root: string, notify: () => void) {
     )
       throw new Error("Invalid voice settings");
     const nextSecret = key.data;
-    if (
-      nextSecret &&
-      !parsed.data.some(
-        (c) =>
-          c.id === nextSecret.channelId &&
-          c.kind === "aiProvider" &&
-          c.aiProvider.mode === "standalone",
+    if (nextSecret) {
+      const target = parsed.data.find((c) => c.id === nextSecret.channelId);
+      if (
+        !(target?.kind === "aiProvider" && target.aiProvider.mode === "standalone") &&
+        !(target?.kind === "funasr" && checkedUrl(target.funasr.url, true).startsWith("wss:"))
       )
-    )
-      throw new Error("Invalid credential target");
+        throw new Error("Invalid credential target");
+    }
     const encryptedKey = nextSecret ? (await cipher()).encrypt(nextSecret.apiKey) : undefined;
     await update((state) => {
       if (state.revision !== expected) throw new Error("Voice settings changed. Reload and retry.");
@@ -232,7 +257,21 @@ export function createVoiceConfig(root: string, notify: () => void) {
           configRevision: old?.configRevision ?? 1,
           probe: { status: "untested" },
         };
-        if (draft.kind === "funasr") c.funasr = { url: checkedUrl(draft.funasr.url, true) };
+        if (draft.kind === "funasr") {
+          const url = checkedUrl(draft.funasr.url, true);
+          // 旧客户端会省略凭据标记。只在同通道、同地址保留令牌，明确清除或换址时丢弃。
+          const prior = old?.kind === "funasr" ? old.funasr : undefined;
+          const replacing = nextSecret?.channelId === c.id;
+          const keep = prior?.url === url && draft.funasr.credentialConfigured !== false;
+          const encrypted = replacing ? encryptedKey : keep ? state.encrypted[c.id] : undefined;
+          if (encrypted) secrets[c.id] = encrypted;
+          const changed = replacing || (prior?.credentialConfigured && !encrypted);
+          c.funasr = {
+            url,
+            credentialConfigured: !!encrypted,
+            credentialVersion: (prior?.credentialVersion ?? 0) + (changed ? 1 : 0),
+          };
+        }
         if (draft.kind === "aiProvider") {
           const a = draft.aiProvider;
           if (a.mode === "existing") {
@@ -247,7 +286,11 @@ export function createVoiceConfig(root: string, notify: () => void) {
             const url = checkedUrl(a.apiBaseUrl ?? "");
             // 地址变化不复用旧密钥，避免把原供应商凭据带给新接收方。
             const previous =
-              old?.aiProvider?.apiBaseUrl === url ? state.encrypted[c.id] : undefined;
+              old?.kind === "aiProvider" &&
+              old.aiProvider?.mode === "standalone" &&
+              old.aiProvider.apiBaseUrl === url
+                ? state.encrypted[c.id]
+                : undefined;
             const replacing = nextSecret?.channelId === c.id;
             const encrypted = replacing ? encryptedKey : previous;
             if (encrypted) secrets[c.id] = encrypted;
@@ -295,8 +338,11 @@ export function createVoiceConfig(root: string, notify: () => void) {
     update,
     async decrypt(state: PrivateConfig, channelId: string) {
       const encrypted = state.encrypted[channelId];
-      if (!encrypted) throw new Error("Voice API key not configured");
-      return (await cipher()).decrypt(encrypted);
+      if (!encrypted) throw new Error("Voice credential not configured");
+      const value = (await cipher()).decrypt(encrypted);
+      // 通用存储兼容旧版明文，语音配置从首版开始只保存密文，不能把损坏的数据当令牌发送。
+      if (!value || value === encrypted) throw new Error("Invalid voice credential");
+      return value;
     },
     dispose() {
       disposed = true;

@@ -83,7 +83,7 @@ export const voiceInputZhCN: Record<string, string> = {
   "voiceInput.dialog.funasrUrlLabel": "WebSocket 地址",
   "voiceInput.dialog.funasrUrlPlaceholder": "ws://127.0.0.1:10096",
   "voiceInput.dialog.funasrUrlHint":
-    "仅支持完整 ws:// 或 wss:// 地址；明文 ws:// 仅用于回环或可信内网，禁止携带 URL 凭据。",
+    "粘贴带 token 参数的 wss:// 链接可自动填入令牌。ws:// 仅限本机或可信内网，不能使用令牌。",
   "voiceInput.dialog.urlErrorRequired": "请输入完整的 WebSocket 或 HTTP 地址。",
   "voiceInput.dialog.urlErrorInvalid": "地址格式无效，请检查主机名与端口。",
   "voiceInput.dialog.urlErrorProtocol": "FunASR 地址必须以 ws:// 或 wss:// 开头。",
@@ -276,7 +276,7 @@ export const voiceInputEnUS: Record<string, string> = {
   "voiceInput.dialog.funasrUrlLabel": "WebSocket URL",
   "voiceInput.dialog.funasrUrlPlaceholder": "ws://127.0.0.1:10096",
   "voiceInput.dialog.funasrUrlHint":
-    "Use a full ws:// or wss:// URL. Plain ws:// is only for loopback or trusted LAN; embedded credentials are not allowed.",
+    "Paste a wss:// link with a token parameter to fill the token automatically. Use ws:// only on loopback or a trusted LAN, without a token.",
   "voiceInput.dialog.urlErrorRequired": "Enter a full WebSocket or HTTP URL.",
   "voiceInput.dialog.urlErrorInvalid": "Invalid URL format. Check host and port.",
   "voiceInput.dialog.urlErrorProtocol": "FunASR URL must start with ws:// or wss://.",

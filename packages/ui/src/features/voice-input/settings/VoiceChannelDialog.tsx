@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -23,7 +24,12 @@ import { useOptionalBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceSer
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { VoiceKindSelector } from "./VoiceKindSelector.js";
 import { VOICE_FUNASR_DEFAULT_ENDPOINT } from "../model/voiceInputDockerCompose.js";
-import { createDefaultLocalModels, isRemoteVoiceChannel } from "../model/voiceInputDefaults.js";
+import {
+  createDefaultLocalModels,
+  isRemoteVoiceChannel,
+  sameFunAsrEndpoint,
+  validateFunAsrUrl,
+} from "../model/voiceInputDefaults.js";
 import type {
   VoiceAiProviderMode,
   VoiceChannelConfig,
@@ -31,9 +37,11 @@ import type {
   VoiceChannelKind,
 } from "../model/voiceInputTypes.js";
 import { VoiceAiProviderFields } from "./VoiceAiProviderFields.js";
+import { VoiceFunAsrFields } from "./VoiceFunAsrFields.js";
 import { VoiceRemoteConsentBox } from "./VoiceRemoteConsentBox.js";
 import {
   DEFAULT_LOCAL_MODEL_ID,
+  type FunAsrFields,
   validateAndBuildVoiceChannelDraft,
   type VoiceChannelFormErrors,
 } from "./voiceChannelForm.js";
@@ -60,7 +68,10 @@ export function VoiceChannelDialog({
 
   const [kind, setKind] = useState<VoiceChannelKind>(initialKind);
   const [name, setName] = useState("");
-  const [funasrUrl, setFunasrUrl] = useState(VOICE_FUNASR_DEFAULT_ENDPOINT);
+  const [funasr, setFunasr] = useState<FunAsrFields>({
+    url: VOICE_FUNASR_DEFAULT_ENDPOINT,
+    token: "",
+  });
   const [localModelId, setLocalModelId] = useState(DEFAULT_LOCAL_MODEL_ID);
   const [aiMode, setAiMode] = useState<VoiceAiProviderMode>("existing");
   const [providerId, setProviderId] = useState("");
@@ -85,14 +96,17 @@ export function VoiceChannelDialog({
   const chooseKind = (next: VoiceChannelKind) => {
     if (next !== kind) {
       resetRecipient();
+      setFunasr((previous) => ({ ...previous, token: "" }));
+      setErrors({});
       setKind(next);
     }
   };
   const nameId = useId();
-  const urlId = useId();
+  const formId = useId();
 
   useEffect(() => {
     if (!open) {
+      setFunasr({ url: VOICE_FUNASR_DEFAULT_ENDPOINT, token: "" });
       setApiKey("");
       setShowApiKey(false);
       return;
@@ -103,7 +117,8 @@ export function VoiceChannelDialog({
     setShowApiKey(false);
     setKind(editing?.kind ?? initialKind);
     setName(editing?.name ?? "");
-    setFunasrUrl(editing?.funasr?.url ?? VOICE_FUNASR_DEFAULT_ENDPOINT);
+    const savedUrl = editing?.funasr?.url ?? VOICE_FUNASR_DEFAULT_ENDPOINT;
+    setFunasr({ url: validateFunAsrUrl(savedUrl) ? "" : savedUrl, token: "" });
     setLocalModelId(editing?.local?.modelId ?? DEFAULT_LOCAL_MODEL_ID);
     setAiMode(
       editing?.aiProvider?.mode ?? (existingProviders.length > 0 ? "existing" : "standalone"),
@@ -119,7 +134,9 @@ export function VoiceChannelDialog({
   const isRemote = isRemoteVoiceChannel(kind);
   const recipientPreview =
     kind === "funasr"
-      ? funasrUrl.trim() || VOICE_FUNASR_DEFAULT_ENDPOINT
+      ? validateFunAsrUrl(funasr.url)
+        ? text("voiceInput.dialog.funasrPendingUrl")
+        : funasr.url
       : kind === "aiProvider"
         ? aiMode === "standalone"
           ? apiBaseUrl.trim() || "https://api.openai.com/v1"
@@ -135,7 +152,7 @@ export function VoiceChannelDialog({
       {
         kind,
         name,
-        funasrUrl,
+        funasr,
         localModelId,
         aiMode,
         providerId,
@@ -154,6 +171,7 @@ export function VoiceChannelDialog({
       return;
     }
     setSaving(true);
+    setFailed(false);
     const ok = await onSave(result.draft, editing).catch(() => false);
     setSaving(false);
     if (!ok) {
@@ -161,6 +179,7 @@ export function VoiceChannelDialog({
       return;
     }
     setApiKey("");
+    setFunasr({ url: VOICE_FUNASR_DEFAULT_ENDPOINT, token: "" });
     onOpenChange(false);
   };
 
@@ -172,7 +191,7 @@ export function VoiceChannelDialog({
       }}
     >
       <DialogContent
-        className="max-h-[85vh] overflow-y-auto rounded-xl border-popover-border bg-popover sm:max-w-lg"
+        className="flex flex-col overflow-hidden sm:max-w-lg"
         data-testid="voice-channel-dialog"
       >
         <DialogHeader>
@@ -184,170 +203,165 @@ export function VoiceChannelDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit}>
-          <fieldset disabled={saving} className="min-w-0 space-y-4">
-            <VoiceKindSelector kind={kind} chooseKind={chooseKind} />
-            <div className="space-y-1.5">
-              <Label htmlFor={nameId} className="text-ui-sm">
-                {text("voiceInput.dialog.nameLabel")}
-              </Label>
-              <Input
-                id={nameId}
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  setErrors((prev) => ({ ...prev, name: undefined }));
-                }}
-                placeholder={text("voiceInput.dialog.namePlaceholder")}
-                data-testid="voice-channel-name-input"
-                className="text-ui-base [@media(hover:none)_and_(pointer:coarse)]:text-mobile-input-safe"
-              />
-              {errors.name ? <p className="text-ui-xs text-destructive">{errors.name}</p> : null}
-            </div>
-
-            {kind === "funasr" ? (
+        <DialogBody>
+          <form id={formId} onSubmit={handleSubmit}>
+            <fieldset disabled={saving} className="min-w-0 space-y-4">
+              <VoiceKindSelector kind={kind} chooseKind={chooseKind} />
               <div className="space-y-1.5">
-                <Label htmlFor={urlId} className="text-ui-sm">
-                  {text("voiceInput.dialog.funasrUrlLabel")}
+                <Label htmlFor={nameId} className="text-ui-sm">
+                  {text("voiceInput.dialog.nameLabel")}
                 </Label>
                 <Input
-                  id={urlId}
-                  value={funasrUrl}
+                  id={nameId}
+                  value={name}
                   onChange={(event) => {
-                    resetRecipient();
-                    setFunasrUrl(event.target.value);
-                    setErrors((prev) => ({ ...prev, url: undefined }));
+                    setName(event.target.value);
+                    setErrors((prev) => ({ ...prev, name: undefined }));
                   }}
-                  placeholder={text("voiceInput.dialog.funasrUrlPlaceholder")}
-                  data-testid="voice-channel-url-input"
-                  className="font-mono text-ui-base [@media(hover:none)_and_(pointer:coarse)]:text-mobile-input-safe"
+                  placeholder={text("voiceInput.dialog.namePlaceholder")}
+                  data-testid="voice-channel-name-input"
+                  className="text-ui-base [@media(hover:none)_and_(pointer:coarse)]:text-mobile-input-safe"
                 />
-                <p className="text-ui-xs leading-5 text-foreground-subtle">
-                  {text("voiceInput.dialog.funasrUrlHint")}
-                </p>
-                {errors.url ? (
-                  <p className="text-ui-xs text-destructive" data-testid="voice-channel-url-error">
-                    {errors.url}
-                  </p>
-                ) : null}
+                {errors.name ? <p className="text-ui-xs text-destructive">{errors.name}</p> : null}
               </div>
-            ) : null}
 
-            {kind === "local" ? (
-              <div className="space-y-1.5">
-                <Label className="text-ui-sm">{text("voiceInput.dialog.localModelLabel")}</Label>
-                <Select value={localModelId} onValueChange={setLocalModelId}>
-                  <SelectTrigger className="w-full" data-testid="voice-local-model-select">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {createDefaultLocalModels().map((entry) => (
-                      <SelectItem key={entry.id} value={entry.id}>
-                        {entry.name} ({entry.compressedSizeMb} MB)
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-ui-xs leading-5 text-foreground-subtle">
-                  {text("voiceInput.dialog.localModelHint")}
-                </p>
-              </div>
-            ) : null}
+              {kind === "funasr" ? (
+                <VoiceFunAsrFields
+                  fields={funasr}
+                  hasSavedToken={Boolean(
+                    editing?.funasr?.credentialConfigured &&
+                    sameFunAsrEndpoint(funasr.url, editing.funasr.url),
+                  )}
+                  error={errors.url}
+                  onChange={(next) => {
+                    if (!sameFunAsrEndpoint(next.url, funasr.url)) resetRecipient();
+                    setFunasr(next);
+                    setErrors((prev) => ({ ...prev, url: undefined }));
+                    setFailed(false);
+                  }}
+                />
+              ) : null}
 
-            {kind === "aiProvider" ? (
-              <VoiceAiProviderFields
-                aiMode={aiMode}
-                providerId={providerId}
-                existingProviders={existingProviders}
-                apiBaseUrl={apiBaseUrl}
-                apiKey={apiKey}
-                showApiKey={showApiKey}
-                credentialConfigured={Boolean(
-                  editing?.aiProvider?.credentialConfigured &&
-                  editing.aiProvider.apiBaseUrl === apiBaseUrl.trim(),
-                )}
-                transcriptionModel={transcriptionModel}
-                errors={errors}
-                onAiModeChange={(mode) => {
-                  if (mode !== aiMode) {
-                    resetRecipient();
-                    setAiMode(mode);
-                  }
-                }}
-                onProviderIdChange={(val) => {
-                  if (val !== providerId) resetRecipient();
-                  setProviderId(val);
-                  setErrors((prev) => ({ ...prev, provider: undefined }));
-                }}
-                onApiBaseUrlChange={(val) => {
-                  resetRecipient();
-                  setApiBaseUrl(val);
-                  setErrors((prev) => ({ ...prev, url: undefined }));
-                }}
-                onApiKeyChange={(value) => {
-                  setApiKey(value);
-                  setErrors((prev) => ({ ...prev, apiKey: undefined }));
-                }}
-                onToggleShowApiKey={() => setShowApiKey((prev) => !prev)}
-                onTranscriptionModelChange={(val) => {
-                  setTranscriptionModel(val);
-                  setErrors((prev) => ({ ...prev, model: undefined }));
-                }}
-              />
-            ) : null}
-
-            <div className="space-y-2.5 rounded-lg border border-border/80 bg-surface/40 p-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-ui-sm font-medium text-foreground">
-                    {text("voiceInput.dialog.allowFallbackLabel")}
-                  </p>
-                  <p className="mt-0.5 text-ui-xs leading-5 text-foreground-subtle">
-                    {text("voiceInput.dialog.allowFallbackDescription")}
+              {kind === "local" ? (
+                <div className="space-y-1.5">
+                  <Label className="text-ui-sm">{text("voiceInput.dialog.localModelLabel")}</Label>
+                  <Select value={localModelId} onValueChange={setLocalModelId}>
+                    <SelectTrigger className="w-full" data-testid="voice-local-model-select">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {createDefaultLocalModels().map((entry) => (
+                        <SelectItem key={entry.id} value={entry.id}>
+                          {entry.name} ({entry.compressedSizeMb} MB)
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-ui-xs leading-5 text-foreground-subtle">
+                    {text("voiceInput.dialog.localModelHint")}
                   </p>
                 </div>
-                <Switch
-                  checked={allowAsFallback}
-                  aria-label={text("voiceInput.dialog.allowFallbackLabel")}
-                  onCheckedChange={setAllowAsFallback}
-                />
-              </div>
-              <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2.5">
-                <p className="text-ui-sm font-medium text-foreground">
-                  {text("voiceInput.dialog.enabledLabel")}
-                </p>
-                <Switch
-                  checked={enabled && (!isRemote || remoteConsentAccepted)}
-                  disabled={isRemote && !remoteConsentAccepted}
-                  aria-label={text("voiceInput.dialog.enabledLabel")}
-                  onCheckedChange={setEnabled}
-                />
-              </div>
-            </div>
+              ) : null}
 
-            {isRemote ? (
-              <VoiceRemoteConsentBox
-                recipientPreview={recipientPreview}
-                accepted={remoteConsentAccepted}
-                onAcceptedChange={setRemoteConsentAccepted}
-              />
-            ) : null}
+              {kind === "aiProvider" ? (
+                <VoiceAiProviderFields
+                  aiMode={aiMode}
+                  providerId={providerId}
+                  existingProviders={existingProviders}
+                  apiBaseUrl={apiBaseUrl}
+                  apiKey={apiKey}
+                  showApiKey={showApiKey}
+                  credentialConfigured={Boolean(
+                    editing?.aiProvider?.credentialConfigured &&
+                    editing.aiProvider.apiBaseUrl === apiBaseUrl.trim(),
+                  )}
+                  transcriptionModel={transcriptionModel}
+                  errors={errors}
+                  onAiModeChange={(mode) => {
+                    if (mode !== aiMode) {
+                      resetRecipient();
+                      setAiMode(mode);
+                    }
+                  }}
+                  onProviderIdChange={(val) => {
+                    if (val !== providerId) resetRecipient();
+                    setProviderId(val);
+                    setErrors((prev) => ({ ...prev, provider: undefined }));
+                  }}
+                  onApiBaseUrlChange={(val) => {
+                    resetRecipient();
+                    setApiBaseUrl(val);
+                    setErrors((prev) => ({ ...prev, url: undefined }));
+                  }}
+                  onApiKeyChange={(value) => {
+                    setApiKey(value);
+                    setErrors((prev) => ({ ...prev, apiKey: undefined }));
+                  }}
+                  onToggleShowApiKey={() => setShowApiKey((prev) => !prev)}
+                  onTranscriptionModelChange={(val) => {
+                    setTranscriptionModel(val);
+                    setErrors((prev) => ({ ...prev, model: undefined }));
+                  }}
+                />
+              ) : null}
 
-            {failed ? (
-              <p role="alert" className="text-ui-sm text-destructive">
-                {text("voiceInput.card.saveFailed")}
-              </p>
-            ) : null}
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                {text("voiceInput.dialog.cancel")}
-              </Button>
-              <Button type="submit" data-testid="voice-channel-save">
-                {text("voiceInput.dialog.save")}
-              </Button>
-            </DialogFooter>
-          </fieldset>
-        </form>
+              <div className="space-y-2.5 rounded-lg border border-border/80 bg-surface/40 p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-ui-sm font-medium text-foreground">
+                      {text("voiceInput.dialog.allowFallbackLabel")}
+                    </p>
+                    <p className="mt-0.5 text-ui-xs leading-5 text-foreground-subtle">
+                      {text("voiceInput.dialog.allowFallbackDescription")}
+                    </p>
+                  </div>
+                  <Switch
+                    checked={allowAsFallback}
+                    aria-label={text("voiceInput.dialog.allowFallbackLabel")}
+                    onCheckedChange={setAllowAsFallback}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2.5">
+                  <p className="text-ui-sm font-medium text-foreground">
+                    {text("voiceInput.dialog.enabledLabel")}
+                  </p>
+                  <Switch
+                    checked={enabled && (!isRemote || remoteConsentAccepted)}
+                    disabled={isRemote && !remoteConsentAccepted}
+                    aria-label={text("voiceInput.dialog.enabledLabel")}
+                    onCheckedChange={setEnabled}
+                  />
+                </div>
+              </div>
+
+              {isRemote ? (
+                <VoiceRemoteConsentBox
+                  recipientPreview={recipientPreview}
+                  accepted={remoteConsentAccepted}
+                  onAcceptedChange={setRemoteConsentAccepted}
+                />
+              ) : null}
+            </fieldset>
+          </form>
+        </DialogBody>
+        {failed ? (
+          <p role="alert" className="text-ui-sm text-destructive">
+            {text("voiceInput.card.saveFailed")}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button
+            type="button"
+            disabled={saving}
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+          >
+            {text("voiceInput.dialog.cancel")}
+          </Button>
+          <Button type="submit" disabled={saving} form={formId} data-testid="voice-channel-save">
+            {text("voiceInput.dialog.save")}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
