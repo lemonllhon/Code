@@ -5,7 +5,11 @@ import type {
   CreateFeedbackTicketInput,
   FeedbackListQuery,
   FeedbackTicketDetail,
+  FeedbackTicketLatestReply,
+  FeedbackTicketStatus,
   FeedbackTicketSummary,
+  FeedbackTicketUnreadReason,
+  FeedbackUnreadSummary,
   IPlatformService,
 } from "@lcode/shared";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
@@ -28,8 +32,17 @@ interface FeedbackFixtureState {
   failNextCreate: boolean;
   created: CreateFeedbackTicketInput[];
   submissionSteps: string[];
+  markReadCalls: Array<string[] | undefined>;
+  syncCalls: number;
   openSubmit: () => void;
   openTickets: () => void;
+  pushRemoteUpdate: (update: {
+    id: string;
+    status?: FeedbackTicketStatus;
+    comment_count?: number;
+    latest_reply?: FeedbackTicketLatestReply | null;
+    unread_reason?: FeedbackTicketUnreadReason;
+  }) => void;
 }
 
 declare global {
@@ -66,6 +79,27 @@ let tickets: FeedbackTicketSummary[] = [
   },
 ];
 
+const unreadListeners = new Set<(summary: FeedbackUnreadSummary) => void>();
+
+function computeUnreadSummary(): FeedbackUnreadSummary {
+  const unreadItems = tickets.filter((item) => Boolean(item.unread));
+  const latest = unreadItems[0];
+  return {
+    unreadCount: unreadItems.length,
+    unreadTicketIds: unreadItems.map((item) => item.id),
+    latestTicketId: latest?.id ?? null,
+    latestUnreadReason: latest?.unread_reason ?? (latest ? "updated" : null),
+  };
+}
+
+function notifyUnreadListeners(): FeedbackUnreadSummary {
+  const summary = computeUnreadSummary();
+  for (const listener of unreadListeners) {
+    listener(summary);
+  }
+  return summary;
+}
+
 const fixtureState: FeedbackFixtureState = {
   openedUrls: [],
   copiedTexts: [],
@@ -75,8 +109,26 @@ const fixtureState: FeedbackFixtureState = {
   failNextCreate: false,
   created: [],
   submissionSteps: [],
+  markReadCalls: [],
+  syncCalls: 0,
   openSubmit: () => useFeedbackStore.getState().openSubmit(),
   openTickets: () => useFeedbackStore.getState().openTickets(),
+  pushRemoteUpdate: (update) => {
+    tickets = tickets.map((item) =>
+      item.id === update.id
+        ? {
+            ...item,
+            ...(update.status ? { status: update.status } : {}),
+            ...(update.comment_count !== undefined ? { comment_count: update.comment_count } : {}),
+            ...(update.latest_reply !== undefined ? { latest_reply: update.latest_reply } : {}),
+            unread: true,
+            unread_reason: update.unread_reason ?? (update.latest_reply ? "reply" : "status"),
+            updated_at: new Date().toISOString(),
+          }
+        : item,
+    );
+    notifyUnreadListeners();
+  },
 };
 
 globalThis.__feedbackFixture = fixtureState;
@@ -130,12 +182,40 @@ const feedbackService: IFeedbackService = {
     }
     return { items: [...tickets], total: tickets.length };
   },
+  getUnreadSummary: async () => computeUnreadSummary(),
+  syncUpdates: async () => {
+    fixtureState.syncCalls += 1;
+    return computeUnreadSummary();
+  },
+  markRead: async (ticketIds) => {
+    fixtureState.markReadCalls.push(ticketIds);
+    const idSet = ticketIds && ticketIds.length > 0 ? new Set(ticketIds) : null;
+    tickets = tickets.map((item) =>
+      !idSet || idSet.has(item.id)
+        ? {
+            ...item,
+            unread: false,
+            unread_reason: null,
+          }
+        : item,
+    );
+    return notifyUnreadListeners();
+  },
+  onDidChangeUnread: (listener) => {
+    unreadListeners.add(listener);
+    return {
+      dispose: () => {
+        unreadListeners.delete(listener);
+      },
+    };
+  },
   deleteLocal: async (id) => {
     if (fixtureState.failNextDelete) {
       throw new Error("disk locked");
     }
     fixtureState.deletedIds.push(id);
     tickets = tickets.filter((item) => item.id !== id);
+    notifyUnreadListeners();
   },
   get: async () => stubDetail,
   comment: async (_id, body) => ({

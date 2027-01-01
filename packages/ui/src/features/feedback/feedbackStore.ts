@@ -3,9 +3,17 @@ import type {
   FeedbackTicketModule,
   FeedbackTicketSeverity,
   FeedbackTicketType,
+  FeedbackUnreadSummary,
 } from "@lcode/shared";
 
 type FeedbackTab = "submit" | "tickets";
+
+export const EMPTY_FEEDBACK_UNREAD_SUMMARY: FeedbackUnreadSummary = {
+  unreadCount: 0,
+  unreadTicketIds: [],
+  latestTicketId: null,
+  latestUnreadReason: null,
+};
 
 interface FeedbackAttachmentDraft {
   readonly filename: string;
@@ -35,6 +43,10 @@ interface FeedbackUiState {
   submissionJobId: string | null;
   /** 打开"我的反馈"列表时，可选地高亮某条工单 */
   selectedTicketId: string | null;
+  /** 宿主 IFeedbackService 广播的未读摘要只读镜像 */
+  unreadSummary: FeedbackUnreadSummary;
+  /** 由当前窗口的 FeedbackCenter 注册，用于打开帮助菜单时触发冷却内轻量同步 */
+  syncHandler: (() => void) | null;
   /** 打开后立刻聚焦到提交表单 */
   openSubmit: (draft?: FeedbackSubmitDraft) => void;
   /** 打开指定后台提交任务的进度弹窗 */
@@ -44,15 +56,20 @@ interface FeedbackUiState {
   /** 切换 Tab，但不关闭 dialog */
   setTab: (tab: FeedbackTab) => void;
   setSelectedTicketId: (ticketId: string | null) => void;
+  setUnreadSummary: (summary: FeedbackUnreadSummary) => void;
+  registerSyncHandler: (handler: (() => void) | null) => void;
+  requestUnreadSync: () => void;
   close: () => void;
 }
 
-export const useFeedbackStore = create<FeedbackUiState>((set) => ({
+export const useFeedbackStore = create<FeedbackUiState>((set, get) => ({
   open: false,
   tab: "submit",
   submitDraft: null,
   submissionJobId: null,
   selectedTicketId: null,
+  unreadSummary: EMPTY_FEEDBACK_UNREAD_SUMMARY,
+  syncHandler: null,
   openSubmit: (draft) =>
     set({
       // “问题上报”是新建入口，不能隐式续接上一次仍在上传的 job，
@@ -85,6 +102,11 @@ export const useFeedbackStore = create<FeedbackUiState>((set) => ({
       ...(tab === "submit" ? { submissionJobId: null } : {}),
     }),
   setSelectedTicketId: (ticketId) => set({ selectedTicketId: ticketId }),
+  setUnreadSummary: (unreadSummary) => set({ unreadSummary }),
+  registerSyncHandler: (syncHandler) => set({ syncHandler }),
+  requestUnreadSync: () => {
+    get().syncHandler?.();
+  },
   close: () =>
     set({
       open: false,

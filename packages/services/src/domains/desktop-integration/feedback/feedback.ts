@@ -7,6 +7,7 @@ import type {
   FeedbackListResult,
   FeedbackLogArchive,
   FeedbackTicketDetail,
+  FeedbackUnreadSummary,
 } from "@lcode/shared";
 import { ServiceChannels } from "@lcode/shared";
 import type { Event } from "@lcode/rpc";
@@ -23,6 +24,10 @@ interface FeedbackCreateOptions {
   operationId?: string;
 }
 
+export interface FeedbackSyncUpdatesOptions {
+  force?: boolean;
+}
+
 export interface IFeedbackService {
   create(
     input: CreateFeedbackTicketInput,
@@ -30,6 +35,10 @@ export interface IFeedbackService {
   ): Promise<FeedbackTicketDetail>;
   cancelCreate(operationId: string): Promise<void>;
   list(query?: FeedbackListQuery): Promise<FeedbackListResult>;
+  getUnreadSummary(): Promise<FeedbackUnreadSummary>;
+  syncUpdates(options?: FeedbackSyncUpdatesOptions): Promise<FeedbackUnreadSummary>;
+  markRead(ticketIds?: string[]): Promise<FeedbackUnreadSummary>;
+  onDidChangeUnread: Event<FeedbackUnreadSummary>;
   deleteLocal(id: string): Promise<void>;
   get(id: string): Promise<FeedbackTicketDetail>;
   comment(id: string, body: string): Promise<FeedbackComment>;

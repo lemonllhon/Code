@@ -330,3 +330,187 @@ test("FeedbackService defaults to official service origin, streams direct-put at
   const otherDeviceList = await service.list({ mine: true });
   assert.equal(otherDeviceList.items.length, 1);
 });
+
+test("FeedbackService syncs replies and status changes via batch endpoint, persists read watermarks, and falls back to legacy GET when /tickets/sync returns 404", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "lcode-feedback-unread-test-"));
+  t.after(async () => {
+    await rm(tempDir, { recursive: true, force: true });
+  });
+  const localStoreDir = join(tempDir, "store");
+  const previousEnvBase = process.env.LCODE_FEEDBACK_API_BASE;
+  delete process.env.LCODE_FEEDBACK_API_BASE;
+  t.after(() => {
+    if (previousEnvBase !== undefined) {
+      process.env.LCODE_FEEDBACK_API_BASE = previousEnvBase;
+    }
+  });
+
+  let batchSyncSupported = true;
+  let remoteStatus = "已提交";
+  let remoteCommentCount = 0;
+  let remoteLatestReply: {
+    message_id: string;
+    author: string;
+    is_staff: boolean;
+    body: string;
+    created_at: string;
+    updated_at: string;
+  } | null = null;
+  let remoteUpdatedAt = "2027-01-01T14:03:10.000Z";
+  const requestedUrls: string[] = [];
+
+  const apiClient: ApiClient = {
+    request: async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method ?? "GET").toUpperCase();
+      requestedUrls.push(`${method} ${url}`);
+
+      if (method === "POST" && url === `${LCODE_UPDATE_SERVICE_ORIGIN}/api/v1/feedback/ticket`) {
+        return Response.json({
+          code: 0,
+          data: {
+            ticket_id: "#57",
+            title: "[Bug] 测试反馈",
+            status: "submitted",
+            external_url: "https://github.com/lemon-casino/LemonCode/issues/57",
+            created_at: "2027-01-01T14:03:10.000Z",
+            updated_at: "2027-01-01T14:03:10.000Z",
+          },
+        });
+      }
+
+      if (
+        method === "POST" &&
+        url === `${LCODE_UPDATE_SERVICE_ORIGIN}/api/v1/feedback/tickets/sync`
+      ) {
+        if (!batchSyncSupported) {
+          return Response.json({ code: 404, msg: "未找到反馈接口。" }, { status: 404 });
+        }
+        return Response.json({
+          code: 0,
+          data: {
+            items: [
+              {
+                ticket_id: "#57",
+                title: "[Bug] 测试反馈",
+                status: remoteStatus,
+                external_url: "https://github.com/lemon-casino/LemonCode/issues/57",
+                comment_count: remoteCommentCount,
+                latest_reply: remoteLatestReply,
+                created_at: "2027-01-01T14:03:10.000Z",
+                updated_at: remoteUpdatedAt,
+              },
+            ],
+          },
+        });
+      }
+
+      if (
+        method === "GET" &&
+        url === `${LCODE_UPDATE_SERVICE_ORIGIN}/api/v1/feedback/ticket/%2357`
+      ) {
+        return Response.json({
+          code: 0,
+          data: {
+            ticket_id: "#57",
+            title: "[Bug] 测试反馈",
+            status: remoteStatus,
+            external_url: "https://github.com/lemon-casino/LemonCode/issues/57",
+            created_at: "2027-01-01T14:03:10.000Z",
+            updated_at: remoteUpdatedAt,
+          },
+        });
+      }
+
+      return Response.json({ code: 404, msg: `Unexpected ${method} ${url}` }, { status: 404 });
+    },
+  };
+
+  const service = createFeedbackService({
+    credentialService: createStubCredentialService(),
+    oauthService: stubOAuthService,
+    apiClient,
+    getDeviceMid: () => "device-test-57",
+    localStoreDir,
+    syncCooldownMs: 0,
+  });
+
+  // 本机无工单时 syncUpdates 不发任何网络请求
+  const emptyUnread = await service.syncUpdates();
+  assert.equal(emptyUnread.unreadCount, 0);
+  assert.equal(requestedUrls.length, 0);
+
+  const unreadEvents: Array<{ unreadCount: number; reason: string | null | undefined }> = [];
+  const sub = service.onDidChangeUnread((summary) => {
+    unreadEvents.push({
+      unreadCount: summary.unreadCount,
+      reason: summary.latestUnreadReason,
+    });
+  });
+  t.after(() => sub.dispose());
+
+  await service.create({
+    title: "测试反馈",
+    description: "测试反馈内容",
+    type: "bug",
+  });
+  assert.equal((await service.getUnreadSummary()).unreadCount, 0);
+
+  // 维护者回复评论 -> 触发未读（reply）
+  remoteCommentCount = 1;
+  remoteUpdatedAt = "2027-01-01T14:03:58.000Z";
+  remoteLatestReply = {
+    message_id: "8282693560",
+    author: "lemon-casino",
+    is_staff: true,
+    body: "测试测试 ----------",
+    created_at: "2027-01-01T14:03:58.000Z",
+    updated_at: "2027-01-01T14:03:58.000Z",
+  };
+  const afterReply = await service.syncUpdates();
+  assert.equal(afterReply.unreadCount, 1);
+  assert.deepEqual(afterReply.unreadTicketIds, ["#57"]);
+  assert.equal(afterReply.latestUnreadReason, "reply");
+
+  const listWithReply = await service.list({ mine: true });
+  assert.equal(listWithReply.items[0]?.unread, true);
+  assert.equal(listWithReply.items[0]?.comment_count, 1);
+  assert.equal(listWithReply.items[0]?.latest_reply?.body, "测试测试 ----------");
+  assert.equal(listWithReply.items[0]?.latest_reply?.is_staff, true);
+
+  // 用户查看后标记已读 -> 绿点清零并持久化
+  const afterMarkRead = await service.markRead();
+  assert.equal(afterMarkRead.unreadCount, 0);
+  assert.equal(unreadEvents.at(-1)?.unreadCount, 0);
+
+  // 重新实例化服务（模拟重启应用），再次同步无新变化时不重复亮绿点
+  const restartedService = createFeedbackService({
+    credentialService: createStubCredentialService(),
+    oauthService: stubOAuthService,
+    apiClient,
+    getDeviceMid: () => "device-test-57",
+    localStoreDir,
+    syncCooldownMs: 0,
+  });
+  assert.equal((await restartedService.syncUpdates()).unreadCount, 0);
+
+  // 维护者将状态改为「已解决」，即使非「已提交」工单后续也能继续跟踪
+  remoteStatus = "已解决";
+  remoteUpdatedAt = "2027-01-01T15:00:00.000Z";
+  const afterResolved = await restartedService.syncUpdates();
+  assert.equal(afterResolved.unreadCount, 1);
+  assert.equal(afterResolved.latestUnreadReason, "status");
+  await restartedService.markRead(["#57"]);
+  assert.equal((await restartedService.getUnreadSummary()).unreadCount, 0);
+
+  // 模拟旧版 Worker 尚未部署 /tickets/sync（返回 404），降级 GET /ticket/:id 后靠 updated_at 仍能通知
+  batchSyncSupported = false;
+  remoteUpdatedAt = "2027-01-01T16:00:00.000Z";
+  const afterLegacyFallback = await restartedService.syncUpdates();
+  assert.equal(afterLegacyFallback.unreadCount, 1);
+  assert.equal(afterLegacyFallback.latestUnreadReason, "updated");
+
+  // 删除未读记录后未读数归零
+  await restartedService.deleteLocal("#57");
+  assert.equal((await restartedService.getUnreadSummary()).unreadCount, 0);
+});

@@ -1,31 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Check,
-  CopyIcon,
-  ExternalLink,
-  Inbox,
-  LightbulbIcon,
-  Loader2,
-  PlusCircle,
-  RefreshCcw,
-  Trash2,
-} from "lucide-react";
+import { Inbox, Loader2, PlusCircle, RefreshCcw } from "lucide-react";
 import {
   resolveFeedbackTicketExternalUrl,
-  TID_FEEDBACK_TICKET_DELETE_LOCAL,
-  TID_FEEDBACK_TICKET_OPEN_EXTERNAL,
   type FeedbackTicketSummary,
   type IPlatformService,
 } from "@lcode/shared";
 import type { IFeedbackService } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
-import { TooltipButton } from "@/components/controls/TooltipButton.js";
-import { cn } from "@/shared/lib/utils.js";
-import { FeedbackErrorTip, StatusIndicator } from "./FeedbackBadges.js";
+import { FeedbackErrorTip } from "./FeedbackBadges.js";
+import { FeedbackTicketListItem } from "./FeedbackTicketListItem.js";
 import { ScrollFadeViewport } from "@/components/ui/scroll-fade-viewport.js";
 import { useFeedbackStore } from "./feedbackStore.js";
-import { formatRelativeTime } from "./feedbackUserView.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { getErrorMessage } from "@/shared/lib/errorMessage.js";
 import { logger } from "@/shared/lib/logger.js";
@@ -41,17 +27,56 @@ export function TicketsView({
 }) {
   const selectedTicketId = useFeedbackStore((state) => state.selectedTicketId);
   const setSelectedTicketId = useFeedbackStore((state) => state.setSelectedTicketId);
+  const setUnreadSummary = useFeedbackStore((state) => state.setUnreadSummary);
   const { intl } = useLCodeIntl();
   const formatMessage = intl.formatMessage;
   const copiedResetTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
+  const loadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
   const [items, setItems] = useState<FeedbackTicketSummary[]>([]);
+  const [highlightedUnreadIds, setHighlightedUnreadIds] = useState<Set<string>>(() => new Set());
   const [loadingList, setLoadingList] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copiedTicketId, setCopiedTicketId] = useState<string | null>(null);
   const [deletingTicketId, setDeletingTicketId] = useState<string | null>(null);
 
+  const acknowledgeDisplayedTickets = useCallback(
+    (displayedItems: readonly FeedbackTicketSummary[]) => {
+      const unreadIds = displayedItems.filter((item) => item.unread).map((item) => item.id);
+      if (unreadIds.length > 0) {
+        // 本次查看期间保留「新动态」高亮方便定位，同时立即推进宿主已读水位使外部绿点消失。
+        setHighlightedUnreadIds((current) => {
+          const next = new Set(current);
+          for (const id of unreadIds) {
+            next.add(id);
+          }
+          return next;
+        });
+      }
+      if (displayedItems.length === 0 || typeof feedbackService.markRead !== "function") {
+        return;
+      }
+      const hasAnyUnread =
+        unreadIds.length > 0 || useFeedbackStore.getState().unreadSummary.unreadCount > 0;
+      if (!hasAnyUnread) {
+        return;
+      }
+      void feedbackService
+        .markRead(displayedItems.map((item) => item.id))
+        .then((summary) => {
+          if (mountedRef.current) {
+            setUnreadSummary(summary);
+          }
+        })
+        .catch(() => {});
+    },
+    [feedbackService, setUnreadSummary],
+  );
+
   const loadList = useCallback(
     async (refreshStatuses = false) => {
+      const seq = loadSeqRef.current + 1;
+      loadSeqRef.current = seq;
       setLoadingList(true);
       setError(null);
       try {
@@ -60,19 +85,44 @@ export function TicketsView({
           limit: 50,
           refreshStatuses,
         });
+        if (!mountedRef.current || loadSeqRef.current !== seq) return;
         setItems(result.items);
+        acknowledgeDisplayedTickets(result.items);
       } catch (loadError) {
+        if (!mountedRef.current || loadSeqRef.current !== seq) return;
         setError(getErrorMessage(loadError));
       } finally {
-        setLoadingList(false);
+        if (mountedRef.current && loadSeqRef.current === seq) {
+          setLoadingList(false);
+        }
       }
     },
-    [feedbackService],
+    [acknowledgeDisplayedTickets, feedbackService],
   );
 
   useEffect(() => {
-    void loadList(false);
-  }, [loadList]);
+    mountedRef.current = true;
+    void (async () => {
+      await loadList(false);
+      if (!mountedRef.current || typeof feedbackService.syncUpdates !== "function") {
+        return;
+      }
+      try {
+        const syncResult = await feedbackService.syncUpdates();
+        if (!mountedRef.current) return;
+        if (syncResult.unreadCount > 0) {
+          await loadList(false);
+        }
+      } catch (syncError) {
+        logger.debug("Feedback background sync on open failed", {
+          error: getErrorMessage(syncError),
+        });
+      }
+    })();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [feedbackService, loadList]);
 
   useEffect(() => {
     return () => {
@@ -132,6 +182,12 @@ export function TicketsView({
       try {
         await feedbackService.deleteLocal(ticketId);
         setItems((current) => current.filter((item) => item.id !== ticketId));
+        setHighlightedUnreadIds((current) => {
+          if (!current.has(ticketId)) return current;
+          const next = new Set(current);
+          next.delete(ticketId);
+          return next;
+        });
         if (selectedTicketId === ticketId) {
           setSelectedTicketId(null);
         }
@@ -166,6 +222,7 @@ export function TicketsView({
           <FeedbackTicketList
             items={items}
             selectedTicketId={selectedTicketId}
+            highlightedUnreadIds={highlightedUnreadIds}
             copiedTicketId={copiedTicketId}
             deletingTicketId={deletingTicketId}
             onCopyTicketId={handleCopyTicketId}
@@ -220,6 +277,7 @@ function TicketsInitialLoadingState() {
 function FeedbackTicketList({
   items,
   selectedTicketId,
+  highlightedUnreadIds,
   copiedTicketId,
   deletingTicketId,
   onCopyTicketId,
@@ -228,6 +286,7 @@ function FeedbackTicketList({
 }: {
   items: FeedbackTicketSummary[];
   selectedTicketId: string | null;
+  highlightedUnreadIds: ReadonlySet<string>;
   copiedTicketId: string | null;
   deletingTicketId: string | null;
   onCopyTicketId: (ticketId: string) => void;
@@ -243,7 +302,7 @@ function FeedbackTicketList({
 
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
-      <div className="hidden grid-cols-[6.5rem_minmax(0,1fr)_12.5rem] gap-3 border-b border-border px-3 py-2 text-ui-xs font-medium text-foreground-subtle md:grid">
+      <div className="hidden grid-cols-[6.5rem_minmax(0,1fr)_9.5rem] gap-3 border-b border-border px-3 py-2 text-ui-xs font-medium text-foreground-subtle md:grid">
         <span>{formatMessage({ id: "feedback.tickets.column.status" })}</span>
         <span>{formatMessage({ id: "feedback.tickets.column.description" })}</span>
         <span className="text-right">
@@ -251,106 +310,21 @@ function FeedbackTicketList({
         </span>
       </div>
       <ul className="divide-y divide-border">
-        {items.map((item) => {
-          const selected = selectedTicketId === item.id;
-          const copied = copiedTicketId === item.id;
-          const deleting = deletingTicketId === item.id;
-          const copyLabel = formatMessage({
-            id: copied ? "feedback.detail.issueCopied" : "feedback.detail.issueCopy",
-          });
-          return (
-            <li
-              key={item.id}
-              className={cn(
-                "grid gap-2 px-3 py-2.5 md:grid-cols-[6.5rem_minmax(0,1fr)_12.5rem] md:items-center md:gap-3",
-                selected ? "bg-card-selected" : "bg-card",
-              )}
-            >
-              <div className="flex min-w-0 items-center justify-between gap-2 md:block">
-                <StatusIndicator status={item.status} />
-                <span className="shrink-0 text-ui-xs text-foreground-subtle md:hidden">
-                  {formatRelativeTime(item.created_at, formatMessage)}
-                </span>
-              </div>
-              <div className="min-w-0">
-                <button
-                  type="button"
-                  onClick={() => onOpenExternal(item)}
-                  className="line-clamp-2 w-full text-left text-ui-base leading-5 text-foreground hover:underline focus-visible:outline-none focus-visible:underline md:truncate"
-                >
-                  {item.type === "feature" && (
-                    <span
-                      data-testid="feedback-suggestion-tag"
-                      title={formatMessage({ id: "feedback.suggestion.title" })}
-                      className="mr-1 inline-flex align-text-bottom text-foreground-subtle"
-                    >
-                      <LightbulbIcon
-                        aria-label={formatMessage({ id: "feedback.suggestion.title" })}
-                        className="size-4"
-                      />
-                    </span>
-                  )}
-                  {item.title}
-                </button>
-                <div className="mt-1 hidden text-ui-xs text-foreground-subtle md:block">
-                  {formatRelativeTime(item.created_at, formatMessage)}
-                </div>
-              </div>
-              <div className="flex min-w-0 items-center justify-end gap-1">
-                <span className="shrink-0 text-ui-xs text-foreground-subtle md:hidden">
-                  {formatMessage({ id: "feedback.tickets.issuePrefix" })}
-                </span>
-                <span className="min-w-0 flex-1 truncate font-mono text-ui-xs text-foreground md:text-right">
-                  {item.id}
-                </span>
-                <TooltipButton
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  data-testid={TID_FEEDBACK_TICKET_OPEN_EXTERNAL}
-                  aria-label={openExternalLabel}
-                  hint={openExternalLabel}
-                  onClick={() => onOpenExternal(item)}
-                  className="shrink-0 text-foreground-subtle hover:text-foreground"
-                >
-                  <ExternalLink className="size-3.5" />
-                </TooltipButton>
-                <TooltipButton
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={copyLabel}
-                  hint={copyLabel}
-                  onClick={() => onCopyTicketId(item.id)}
-                  className="shrink-0 text-foreground-subtle hover:text-foreground"
-                >
-                  {copied ? (
-                    <Check className="size-3.5 text-success" />
-                  ) : (
-                    <CopyIcon className="size-3.5" />
-                  )}
-                </TooltipButton>
-                <TooltipButton
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  data-testid={TID_FEEDBACK_TICKET_DELETE_LOCAL}
-                  aria-label={deleteLocalLabel}
-                  hint={deleteLocalLabel}
-                  disabled={deleting}
-                  onClick={() => onDeleteLocal(item.id)}
-                  className="shrink-0 text-foreground-subtle hover:text-destructive"
-                >
-                  {deleting ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    <Trash2 className="size-3.5" />
-                  )}
-                </TooltipButton>
-              </div>
-            </li>
-          );
-        })}
+        {items.map((item) => (
+          <FeedbackTicketListItem
+            key={item.id}
+            item={item}
+            selected={selectedTicketId === item.id}
+            highlightedUnread={highlightedUnreadIds.has(item.id) || Boolean(item.unread)}
+            copied={copiedTicketId === item.id}
+            deleting={deletingTicketId === item.id}
+            openExternalLabel={openExternalLabel}
+            deleteLocalLabel={deleteLocalLabel}
+            onCopyTicketId={onCopyTicketId}
+            onOpenExternal={onOpenExternal}
+            onDeleteLocal={onDeleteLocal}
+          />
+        ))}
       </ul>
     </div>
   );

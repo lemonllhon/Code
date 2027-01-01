@@ -37,10 +37,15 @@ sequenceDiagram
    - `GITHUB_FEEDBACK_TOKEN` 仅存于 Cloudflare Workers 云端加密 Secret（推荐使用仅授权 `lemon-casino/LemonCode` 单公开仓、`Issues: Read and write` 单一权限的 Fine-grained PAT），绝不进入客户端安装包、源码、响应体或错误回显。
    - `lemon-casino/LemonCode` 为公开仓库：公开 Issue 正文仅包含脱敏后的问题描述、分类标签与非敏感系统/版本/模型表；**用户选填的 `contact`（邮箱/微信号）、原始 `X-Device-Mid` 以及诊断日志 `.zip` / 截图原文件绝不公开暴露在 Issue 正文中**，仅写入私有 R2 存储桶（管理员凭常量时间校验的 `FEEDBACK_ADMIN_KEY` 或 Cloudflare R2 控制台读取）。
    - 附件上传凭据由 Worker 基于 `GITHUB_FEEDBACK_TOKEN` 进行带域隔离前缀的 HMAC-SHA256 签名（30 分钟有效，绑定 `ticket_id`、`device_mid` 与单附件大小/类型），防止未授权写入他人反馈目录；若 Worker 尚未绑定 `FEEDBACK_BUCKET`，上传凭证返回 `mode: "noop"`，确保 Issue 创建与提交主流程不失败。
-5. **「我的反馈」支持一键跳转与仅本地删除**：
-   - `FeedbackTicketSummary` 新增可选 `external_url?: string | null`；每次在当前设备成功创建的反馈均持久化至本机 `FeedbackLocalTicketStore`（`tickets.json`，按宿主 `deviceMid` 隔离）。
+5. **「我的反馈」支持一键跳转、状态与官方回复同步、未读通知及仅本地删除**：
+   - `FeedbackTicketSummary` 包含可选 `external_url?: string | null`、`comment_count?: number`、`latest_reply?: FeedbackTicketLatestReply | null`、`unread?: boolean` 与 `unread_reason?: "status" | "reply" | "updated" | null`；每次在当前设备成功创建的反馈均持久化至本机 `FeedbackLocalTicketStore`（`tickets.json`，按宿主 `deviceMid` 隔离，并持久化已读水位 `seen_status` / `seen_updated_at` / `seen_comment_count` / `seen_latest_reply_id`）。
+   - **经 `cfworker-remote` 同步状态与回复（国内用户全链路可达）**：
+     - `cfworker-remote` 升级 `GET /api/v1/feedback/ticket/:id` 并新增批量端点 `POST /api/v1/feedback/tickets/sync`（单批最多 20 个合法 Issue 编号，利用 Cloudflare 边缘缓存对单条公开 Issue 摘要短缓存 30 秒以保护 GitHub API 配额）。
+     - 网关将 GitHub Issue 的 `state`、`state_reason` 与原生 `status`（`Backlog`/`Todo`/`In progress`/`In review`/`Done`/`Not planned`/`Duplicate` 等）精细映射为既有 `FeedbackTicketStatus`（`已提交`/`已采纳`/`开发中`/`信息不足`/`已解决`/`已拒绝`/`已归档`），并在 `issue.comments > 0` 时拉取最新评论返回脱敏后的 `comment_count`、`latest_reply` 与 `messages`（`OWNER`/`MEMBER`/`COLLABORATOR` 标记为 `is_staff: true`）。
+     - 若线上网关尚未部署批量同步端点（返回 404/405），客户端 `FeedbackHttpClient` 自动优雅降级为既有 `GET /api/v1/feedback/ticket/:id`，仍可依据 `status` 与 `updated_at` 检测更新并点亮未读提示。
+     - 宿主 `createFeedbackService` 统一拥有轮询冷却、并发去重、所有 GitHub 编号工单（不仅限「已提交」）的远端同步、已读水位落盘（`markRead`）以及 `onDidChangeUnread` 广播；本机无反馈记录时零网络请求。
    - **跳转功能**：每条反馈记录提供「在 GitHub 打开」跳转按钮，经 `IPlatformService.openExternal` 打开该条反馈关联的 `external_url`（历史无 `external_url` 记录若 ID 为 `#<数字>` 则推导至 `https://github.com/lemon-casino/LemonCode/issues/<数字>`，否则回退仓库 Issues 首页）。
-   - **本地删除功能**：`IFeedbackService` 新增 `deleteLocal(id: string): Promise<void>`，仅从本机 `FeedbackLocalTicketStore` 移除该记录，不调用远端删除、不影响 GitHub 上已创建的 Issue；删除失败时保留原列表行并展示错误提示。
+   - **本地删除功能**：`IFeedbackService` 新增 `deleteLocal(id: string): Promise<void>`，仅从本机 `FeedbackLocalTicketStore` 移除该记录，不调用远端删除、不影响 GitHub 上已创建的 Issue；删除未读记录时同步更新未读计数，删除失败时保留原列表行并展示错误提示。
 
 ## 状态所有者与时序
 

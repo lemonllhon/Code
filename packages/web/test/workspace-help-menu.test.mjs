@@ -10,12 +10,33 @@ test(
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
 
-    for (const [locale, help, suggestion, docs, community, resourceManager, update, about] of [
-      ["zh-CN", "帮助", "优化建议", "产品文档", "用户社群", "资源管理器", "检查更新", "关于 LCode"],
+    for (const [
+      locale,
+      help,
+      suggestion,
+      myFeedback,
+      docs,
+      community,
+      resourceManager,
+      update,
+      about,
+    ] of [
+      [
+        "zh-CN",
+        "帮助",
+        "优化建议",
+        "我的反馈",
+        "产品文档",
+        "用户社群",
+        "资源管理器",
+        "检查更新",
+        "关于 LCode",
+      ],
       [
         "en-US",
         "Help",
         "Suggest an improvement",
+        "My feedback",
         "Product docs",
         "User community",
         "Resource manager",
@@ -41,13 +62,14 @@ test(
             platform === "desktop"
               ? [
                   suggestion,
+                  myFeedback,
                   "",
                   resourceManager,
                   ...(flavor === "production" ? [update] : []),
                   about,
                 ]
-              : [suggestion];
-          // 连同分隔线一起核对，防止建议落在资源管理器下方或 Web 留下空横线。
+              : [suggestion, myFeedback];
+          // 连同分隔线一起核对，防止「我的反馈」落在分隔线下方或 Web 留下空横线。
           assert.deepEqual(
             await menu.locator('[role="menuitem"], [role="separator"]').allTextContents(),
             items,
@@ -231,6 +253,106 @@ test(
         const bug = await page.evaluate(() => globalThis.__feedbackFixture.created[1]);
         assert.equal(bug.type, "bug");
         if (desktop) assert.equal(bug.device.agentModel, "unrelated-model");
+        assert.deepEqual(errors, []);
+      });
+    }
+  },
+);
+
+test(
+  "help menu shows unread feedback green dots, reply notice, direct navigation to My feedback, and clears dots after viewing",
+  { timeout: 180_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const [width, locale, platform, unreadBadgeText, officialReplyLabel] of [
+      [1280, "zh-CN", "desktop", "1 条新回复", "官方回复"],
+      [390, "en-US", "web", "1 new reply", "Official reply"],
+    ]) {
+      await t.test(`${locale} ${platform} ${width}px`, async (scenario) => {
+        const desktop = platform === "desktop";
+        const page = await browser.newPage({
+          viewport: { width, height: 844 },
+          isMobile: !desktop,
+          hasTouch: !desktop,
+        });
+        scenario.after(() => page.close());
+        page.setDefaultTimeout(12_000);
+        page.setDefaultNavigationTimeout(45_000);
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        const activate = (node) => (desktop ? node.click() : node.tap());
+
+        const query = new URLSearchParams({ locale, help: platform });
+        await page.goto(`http://127.0.0.1:${port}/test/fixtures/feedback-center.html?${query}`);
+
+        const helpTrigger = page.getByTestId("workspace-help-menu-trigger");
+        const helpUnreadDot = page.getByTestId("workspace-help-menu-unread-dot");
+        await helpTrigger.waitFor();
+        assert.equal(await helpUnreadDot.count(), 0);
+
+        // 模拟后台同步收到维护者对 #128 的最新回复与已解决状态
+        await page.evaluate(() => {
+          globalThis.__feedbackFixture.pushRemoteUpdate({
+            id: "#128",
+            status: "已解决",
+            comment_count: 1,
+            unread_reason: "reply",
+            latest_reply: {
+              message_id: "8282693560",
+              author: "lemon-casino",
+              is_staff: true,
+              body: "已经修复，请升级到最新版本验证。",
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            },
+          });
+        });
+
+        // 帮助按钮底部出现通知绿点
+        await helpUnreadDot.waitFor();
+
+        // 提交反馈弹窗左下角的「我的反馈」按钮底部同样出现通知绿点
+        await page.evaluate(() => globalThis.__feedbackFixture.openSubmit());
+        const dialog = page.getByRole("dialog");
+        await dialog.waitFor();
+        await dialog.getByTestId("feedback-my-feedback-unread-dot").waitFor();
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+
+        // 打开帮助下拉菜单，「我的反馈」项图标底部有绿点且显示新回复提示
+        await activate(helpTrigger);
+        const menu = page.getByRole("menu");
+        await menu.waitFor();
+        const myFeedbackItem = menu.getByTestId("workspace-help-menu-my-feedback");
+        await myFeedbackItem.waitFor();
+        await myFeedbackItem.getByTestId("feedback-my-feedback-unread-dot").waitFor();
+        const menuBadge = myFeedbackItem.getByTestId("feedback-menu-unread-badge");
+        await menuBadge.waitFor();
+        assert.match(await menuBadge.innerText(), new RegExp(unreadBadgeText, "u"));
+
+        // 点击直达「我的反馈」查看回复后，列表展示官方回复与本次高亮，同时外部通知绿点立即消失
+        await activate(myFeedbackItem);
+        await menu.waitFor({ state: "hidden" });
+        await dialog.waitFor();
+        const replyPreview = dialog.getByTestId("feedback-ticket-reply-preview");
+        await replyPreview.waitFor();
+        assert.match(await replyPreview.innerText(), new RegExp(officialReplyLabel, "u"));
+        assert.match(await replyPreview.innerText(), /已经修复，请升级到最新版本验证。/u);
+        await dialog.getByTestId("feedback-ticket-unread-badge").waitFor();
+
+        // 等待已读标记落定并验证帮助按钮底部绿点消失
+        await page.waitForFunction(
+          () => !document.querySelector('[data-testid="workspace-help-menu-unread-dot"]'),
+        );
+        assert.equal(await helpUnreadDot.count(), 0);
+
+        // 关闭弹窗后重新打开帮助下拉菜单，绿点与未读提示均已消除
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        await activate(helpTrigger);
+        await menu.waitFor();
+        assert.equal(await menu.getByTestId("feedback-my-feedback-unread-dot").count(), 0);
+        assert.equal(await menu.getByTestId("feedback-menu-unread-badge").count(), 0);
         assert.deepEqual(errors, []);
       });
     }

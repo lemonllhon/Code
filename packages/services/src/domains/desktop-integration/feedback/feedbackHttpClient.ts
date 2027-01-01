@@ -10,17 +10,10 @@ import type {
   FeedbackAttachment,
   FeedbackAttachmentKind,
   FeedbackComment,
-  FeedbackCommentAttachment,
-  FeedbackDeviceInfo,
   FeedbackListQuery,
   FeedbackListResult,
   FeedbackTicketDetail,
-  FeedbackTicketEvent,
-  FeedbackTicketFramework,
-  FeedbackTicketSeverity,
-  FeedbackTicketStatus,
   FeedbackTicketSummary,
-  FeedbackTicketType,
 } from "@lcode/shared";
 import { createServiceLogger, type ServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 import { withRequestIdHeaderRecord } from "#src/domains/providers/builtin-providers/api/requestIdHeaders.js";
@@ -35,6 +28,17 @@ import {
   type FeedbackUploadCredentialResponse,
   type FeedbackUploadProgressEvent,
 } from "./feedbackAttachmentUploader.js";
+import {
+  mapCreatedTicket,
+  mapMessageToComment,
+  mapTicketDetail,
+  mapTicketSummary,
+  readString,
+  toStableNumericId,
+  type FeedbackMessageResponse,
+  type FeedbackTicketDetailResponse,
+  type FeedbackTicketSummaryResponse,
+} from "./feedbackHttpMappers.js";
 
 export { FeedbackUploadCanceledError };
 
@@ -62,49 +66,14 @@ interface FeedbackApiEnvelope<T> {
   data: T;
 }
 
-interface FeedbackTicketSummaryResponse {
-  ticket_id: string;
-  device_mid?: string;
-  title?: string | null;
-  status?: string | null;
-  external_url?: string | null;
-  upload_token?: string | null;
-  attachments_enabled?: boolean | null;
-  created_at?: number | string | null;
-  updated_at?: number | string | null;
-}
-
-interface FeedbackTicketDetailResponse extends FeedbackTicketSummaryResponse {
-  content?: {
-    description?: string | null;
-    category?: string | null;
-    function?: string | null;
-    severity?: string | null;
-  } | null;
-  environment?: Record<string, unknown> | null;
-  attachments?: FeedbackAttachmentResponse[] | null;
-  messages?: FeedbackMessageResponse[] | null;
-}
-
-interface FeedbackMessageResponse {
-  message_id: string;
-  ticket_id?: string;
-  sender_type?: string | null;
-  content?: { text?: string | null } | null;
-  attachments?: FeedbackAttachmentResponse[] | null;
-  created_at?: number | string | null;
-}
-
-interface FeedbackAttachmentResponse {
-  attachment_id?: string | number | null;
-  id?: string | number | null;
-  file_name?: string | null;
-  filename?: string | null;
-  size?: number | null;
-  content_type?: string | null;
-  download_url?: string | null;
-  preview_url?: string | null;
-  created_at?: number | string | null;
+class FeedbackHttpStatusError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "FeedbackHttpStatusError";
+  }
 }
 
 const defaultLogger = createServiceLogger("feedback-http");
@@ -362,7 +331,7 @@ export class FeedbackHttpClient {
         statusText: response.statusText,
         msg: message,
       });
-      throw new Error(message);
+      throw new FeedbackHttpStatusError(message, response.status);
     }
     if (response.status === 204) {
       this.logger.info(undefined, "反馈 HTTP 请求成功", {
@@ -467,6 +436,49 @@ export class FeedbackHttpClient {
       `/feedback/ticket/${encodeURIComponent(id)}`,
     );
     return mapTicketDetail(ticket);
+  }
+
+  /**
+   * 批量拉取工单最新状态与回复摘要（走 cfworker-remote 边缘节点，国内用户稳定可达）。
+   * 若线上网关尚未升级该路由（返回 404/405），自动降级为逐条 GET /feedback/ticket/:id。
+   */
+  async syncTickets(ticketIds: readonly string[]): Promise<FeedbackTicketSummary[]> {
+    const uniqueIds = Array.from(new Set(ticketIds.map((id) => id.trim()).filter(Boolean))).slice(
+      0,
+      20,
+    );
+    if (uniqueIds.length === 0) {
+      return [];
+    }
+    try {
+      const result = await this.request<{ items?: FeedbackTicketSummaryResponse[] }>(
+        "/feedback/tickets/sync",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          timeoutMs: 15_000,
+          body: JSON.stringify({ ticket_ids: uniqueIds }),
+        },
+      );
+      return (result.items ?? []).map((item) => mapTicketSummary(item));
+    } catch (error) {
+      if (
+        error instanceof FeedbackHttpStatusError &&
+        (error.status === 404 || error.status === 405)
+      ) {
+        const settled = await Promise.all(
+          uniqueIds.slice(0, 10).map(async (id) => {
+            try {
+              return await this.get(id);
+            } catch {
+              return null;
+            }
+          }),
+        );
+        return settled.filter((item): item is FeedbackTicketDetail => item !== null);
+      }
+      throw error;
+    }
   }
 
   async comment(id: string, body: string): Promise<FeedbackComment> {
@@ -607,305 +619,6 @@ function assignDefined(target: Record<string, unknown>, key: string, value: unkn
     return;
   }
   target[key] = typeof value === "string" ? redactFeedbackText(value) : value;
-}
-
-function mapCreatedTicket(
-  ticket: FeedbackTicketSummaryResponse,
-  input: CreateFeedbackTicketInput,
-): FeedbackTicketDetail {
-  const createdAt = normalizeFeedbackTime(ticket.created_at);
-  const detail: FeedbackTicketDetail = {
-    id: ticket.ticket_id,
-    title: input.title,
-    type: input.type,
-    status: mapFeedbackStatus(ticket.status),
-    ...(readString(ticket.external_url) ? { external_url: readString(ticket.external_url) } : {}),
-    created_at: createdAt,
-    updated_at: normalizeFeedbackTime(ticket.updated_at, createdAt),
-    description: input.description,
-    attachments: [],
-    comments: [],
-    events: [],
-  };
-  assignOptionalTicketFields(detail, {
-    severity: input.severity,
-    module: input.module,
-    framework: input.framework,
-    reporter: input.reporter ?? null,
-    device: input.device ?? null,
-  });
-  return detail;
-}
-
-function mapTicketSummary(ticket: FeedbackTicketSummaryResponse): FeedbackTicketSummary {
-  const createdAt = normalizeFeedbackTime(ticket.created_at);
-  return {
-    id: ticket.ticket_id,
-    title: readString(ticket.title) ?? ticket.ticket_id,
-    type: "bug",
-    status: mapFeedbackStatus(ticket.status),
-    ...(readString(ticket.external_url) ? { external_url: readString(ticket.external_url) } : {}),
-    created_at: createdAt,
-    updated_at: normalizeFeedbackTime(ticket.updated_at, createdAt),
-  };
-}
-
-function mapTicketDetail(ticket: FeedbackTicketDetailResponse): FeedbackTicketDetail {
-  const summary = mapTicketSummary(ticket);
-  const type = parseFeedbackTicketType(ticket.content?.category, summary.type);
-  const severity = parseFeedbackTicketSeverity(ticket.content?.severity);
-  const device = environmentToDeviceInfo(ticket.environment);
-  const comments = (ticket.messages ?? []).map((message, index) =>
-    mapMessageToComment(message, index + 1),
-  );
-  const detail: FeedbackTicketDetail = {
-    ...summary,
-    type,
-    description: readString(ticket.content?.description) ?? "",
-    attachments: (ticket.attachments ?? []).map((attachment, index) =>
-      mapAttachment(attachment, index + 1),
-    ),
-    comments,
-    events: buildDetailEvents(summary.created_at, comments),
-  };
-  assignOptionalTicketFields(detail, { severity, device });
-  return detail;
-}
-
-function assignOptionalTicketFields(
-  target: FeedbackTicketDetail,
-  fields: {
-    severity?: FeedbackTicketSeverity;
-    module?: FeedbackTicketDetail["module"];
-    framework?: FeedbackTicketFramework;
-    reporter?: FeedbackTicketDetail["reporter"];
-    device?: FeedbackDeviceInfo | null;
-  },
-): void {
-  if (fields.severity) target.severity = fields.severity;
-  if (fields.module) target.module = fields.module;
-  if (fields.framework) target.framework = fields.framework;
-  if (fields.reporter !== undefined) target.reporter = fields.reporter;
-  if (fields.device !== undefined) target.device = fields.device;
-}
-
-function buildDetailEvents(createdAt: string, comments: FeedbackComment[]): FeedbackTicketEvent[] {
-  const events: FeedbackTicketEvent[] = [
-    {
-      id: 1,
-      type: "created",
-      summary: "已提交",
-      created_at: createdAt,
-    },
-  ];
-  comments.forEach((comment, index) => {
-    events.push({
-      id: index + 2,
-      type: comment.is_staff ? "staff_replied" : "user_replied",
-      summary: comment.is_staff ? "客服已回复" : "用户补充了反馈",
-      payload: { comment_id: comment.id },
-      created_at: comment.created_at,
-    });
-  });
-  return events;
-}
-
-function mapMessageToComment(
-  message: FeedbackMessageResponse,
-  fallbackId: number,
-): FeedbackComment {
-  const senderType = readString(message.sender_type);
-  return {
-    id: toStableNumericId(message.message_id, fallbackId),
-    // 补充消息附件必须使用原始 message_id 请求上传凭证，数字展示 id 不能反推后端 ID。
-    message_id: message.message_id,
-    body: readString(message.content?.text) ?? "",
-    is_staff: senderType === "staff" || senderType === "admin",
-    attachments: (message.attachments ?? []).map((attachment, index) =>
-      mapAttachmentToCommentAttachment(attachment, index + 1),
-    ),
-    created_at: normalizeFeedbackTime(message.created_at),
-  };
-}
-
-function mapAttachment(
-  attachment: FeedbackAttachmentResponse,
-  fallbackId: number,
-): FeedbackAttachment {
-  const filename =
-    readString(attachment.file_name) ?? readString(attachment.filename) ?? "attachment";
-  const contentType = readString(attachment.content_type);
-  return {
-    id: toStableNumericId(attachment.attachment_id ?? attachment.id, fallbackId),
-    kind: inferAttachmentKind(filename, contentType),
-    filename,
-    size: typeof attachment.size === "number" ? attachment.size : 0,
-    redacted: false,
-    content_type: contentType ?? null,
-    download_url: readString(attachment.download_url) ?? null,
-    preview_url: readString(attachment.preview_url) ?? null,
-    created_at: normalizeFeedbackTime(attachment.created_at),
-  };
-}
-
-function mapAttachmentToCommentAttachment(
-  attachment: FeedbackAttachmentResponse,
-  fallbackId: number,
-): FeedbackCommentAttachment {
-  const mapped = mapAttachment(attachment, fallbackId);
-  return {
-    id: mapped.id,
-    filename: mapped.filename,
-    size: mapped.size,
-    content_type: mapped.content_type,
-    download_url: mapped.download_url,
-    preview_url: mapped.preview_url,
-  };
-}
-
-function inferAttachmentKind(
-  filename: string,
-  contentType?: string | null,
-): FeedbackAttachmentKind {
-  if (contentType?.startsWith("image/")) {
-    return "image";
-  }
-  if (/\.zip$/i.test(filename)) {
-    return "log";
-  }
-  if (/\.(?:png|jpe?g|gif|webp|bmp)$/i.test(filename)) {
-    return "image";
-  }
-  return "other";
-}
-
-function mapFeedbackStatus(status: unknown): FeedbackTicketStatus {
-  switch (readString(status)) {
-    case "resolved":
-    case "已解决":
-      return "已解决";
-    case "closed":
-    case "已归档":
-      return "已归档";
-    case "submitted":
-    // 兼容后端或历史缓存里仍返回旧中文状态的工单。
-    case "待评估":
-    case "已提交":
-    default:
-      return "已提交";
-  }
-}
-
-function parseFeedbackTicketType(value: unknown, fallback: FeedbackTicketType): FeedbackTicketType {
-  switch (readString(value)) {
-    case "usage":
-      return "usage";
-    case "feature":
-      return "feature";
-    case "performance":
-      return "performance";
-    case "bug":
-      return "bug";
-    default:
-      return fallback;
-  }
-}
-
-function parseFeedbackTicketSeverity(value: unknown): FeedbackTicketSeverity | undefined {
-  switch (readString(value)) {
-    case "P1-高":
-      return "P1-高";
-    case "P2-中":
-      return "P2-中";
-    case "P3-低":
-      return "P3-低";
-    default:
-      return undefined;
-  }
-}
-
-function environmentToDeviceInfo(
-  environment: Record<string, unknown> | null | undefined,
-): FeedbackDeviceInfo | null {
-  if (!environment) {
-    return null;
-  }
-  const device: FeedbackDeviceInfo = {};
-  assignDeviceString(device, "appVersion", environment.app_version);
-  assignDeviceString(device, "buildCommitId", environment.build_commit_id);
-  assignDeviceString(device, "buildTime", environment.build_time);
-  assignDeviceString(device, "electronVersion", environment.electron_version);
-  assignDeviceString(device, "nodeVersion", environment.node_version);
-  assignDeviceString(device, "osType", environment.os_type);
-  assignDeviceString(device, "osPlatform", environment.os_platform ?? environment.os_category);
-  assignDeviceString(device, "osRelease", environment.os_release);
-  assignDeviceString(device, "osVersion", environment.os_version);
-  assignDeviceString(device, "osArch", environment.os_arch);
-  assignDeviceString(device, "agentProvider", environment.agent_provider);
-  assignDeviceString(device, "agentFramework", environment.agent_framework);
-  assignDeviceString(device, "agentModel", environment.agent_model);
-  assignDeviceString(device, "agentModelDisplay", environment.agent_model_display);
-  const optionCount = environment.agent_model_option_count;
-  if (typeof optionCount === "number") {
-    device.agentModelOptionCount = optionCount;
-  }
-  const preview = environment.agent_model_options_preview;
-  if (Array.isArray(preview)) {
-    device.agentModelOptionsPreview = preview.filter(
-      (item): item is string => typeof item === "string",
-    );
-  }
-  return Object.keys(device).length > 0 ? device : null;
-}
-
-function assignDeviceString(
-  target: FeedbackDeviceInfo,
-  key: keyof FeedbackDeviceInfo,
-  value: unknown,
-): void {
-  const stringValue = readString(value);
-  if (stringValue) {
-    (target as Record<string, unknown>)[key] = stringValue;
-  }
-}
-
-function normalizeFeedbackTime(
-  value: number | string | null | undefined,
-  fallback?: string,
-): string {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return new Date(value * 1000).toISOString();
-  }
-  const stringValue = readString(value);
-  if (!stringValue) {
-    return fallback ?? new Date().toISOString();
-  }
-  if (/^\d+$/.test(stringValue)) {
-    return new Date(Number(stringValue) * 1000).toISOString();
-  }
-  if (/^\d{4}-\d{2}-\d{2}T/.test(stringValue) && !/(?:Z|[+-]\d{2}:?\d{2})$/.test(stringValue)) {
-    return `${stringValue}Z`;
-  }
-  return stringValue;
-}
-
-function toStableNumericId(value: unknown, fallbackId: number): number {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  const text = readString(value);
-  if (!text) {
-    return fallbackId;
-  }
-  let hash = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    hash = (hash * 31 + text.charCodeAt(index)) >>> 0;
-  }
-  return hash || fallbackId;
-}
-
-function readString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {

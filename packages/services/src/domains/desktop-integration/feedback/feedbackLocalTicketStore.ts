@@ -1,12 +1,21 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import type { FeedbackListQuery, FeedbackTicketStatus, FeedbackTicketSummary } from "@lcode/shared";
+import type {
+  FeedbackListQuery,
+  FeedbackTicketSummary,
+  FeedbackUnreadSummary,
+} from "@lcode/shared";
 import { getFeedbackRootDir } from "#src/foundation/paths.js";
-
-interface StoredFeedbackTicket extends FeedbackTicketSummary {
-  deviceMid: string;
-}
+import {
+  buildFeedbackUnreadSummary,
+  isObjectRecord,
+  isStoredFeedbackTicket,
+  mergeRemoteFeedbackTicket,
+  migrateStoredFeedbackTicket,
+  toPublicFeedbackTicketSummary,
+  type StoredFeedbackTicket,
+} from "./feedbackTicketState.js";
 
 interface FeedbackTicketStoreFile {
   tickets: StoredFeedbackTicket[];
@@ -14,6 +23,7 @@ interface FeedbackTicketStoreFile {
 
 export class FeedbackLocalTicketStore {
   private readonly filePath: string;
+  private writeChain: Promise<void> = Promise.resolve();
 
   constructor(rootDir = getFeedbackRootDir()) {
     this.filePath = join(rootDir, "tickets.json");
@@ -30,38 +40,147 @@ export class FeedbackLocalTicketStore {
       .sort((left, right) => right.updated_at.localeCompare(left.updated_at));
     const offset = Math.max(0, query.offset ?? 0);
     const limit = query.limit !== undefined && query.limit >= 0 ? query.limit : tickets.length;
-    return tickets
-      .slice(offset, offset + limit)
-      .map(({ deviceMid: _deviceMid, ...ticket }) => ticket);
+    return tickets.slice(offset, offset + limit).map(toPublicFeedbackTicketSummary);
+  }
+
+  async getUnreadSummary(deviceMid: string): Promise<FeedbackUnreadSummary> {
+    const tickets = (await this.read()).tickets.filter((ticket) => ticket.deviceMid === deviceMid);
+    return buildFeedbackUnreadSummary(tickets);
   }
 
   async upsert(deviceMid: string, ticket: FeedbackTicketSummary): Promise<void> {
-    const file = await this.read();
-    const next: StoredFeedbackTicket = {
-      ...ticket,
-      ...(ticket.external_url ? { external_url: ticket.external_url } : {}),
-      deviceMid,
-    };
-    const rest = file.tickets.filter(
-      (current) => current.deviceMid !== deviceMid || current.id !== ticket.id,
-    );
-    await this.write({ tickets: [next, ...rest].slice(0, 200) });
+    await this.enqueueWrite(async () => {
+      const file = await this.read();
+      const next: StoredFeedbackTicket = {
+        ...ticket,
+        ...(ticket.external_url ? { external_url: ticket.external_url } : {}),
+        unread: false,
+        unread_reason: null,
+        seen_status: ticket.status,
+        seen_updated_at: ticket.updated_at,
+        seen_comment_count: ticket.comment_count ?? 0,
+        seen_latest_reply_id: ticket.latest_reply?.message_id ?? null,
+        deviceMid,
+      };
+      const rest = file.tickets.filter(
+        (current) => current.deviceMid !== deviceMid || current.id !== ticket.id,
+      );
+      await this.write({ tickets: [next, ...rest].slice(0, 200) });
+    });
+  }
+
+  async applyRemoteUpdates(
+    deviceMid: string,
+    remoteItems: readonly FeedbackTicketSummary[],
+  ): Promise<{ changed: boolean; unreadSummary: FeedbackUnreadSummary }> {
+    return this.enqueueWrite(async () => {
+      const file = await this.read();
+      const remoteById = new Map(remoteItems.map((item) => [item.id, item]));
+      let changed = false;
+
+      const nextTickets = file.tickets.map((current) => {
+        if (current.deviceMid !== deviceMid) {
+          return current;
+        }
+        const remote = remoteById.get(current.id);
+        if (!remote) {
+          return current;
+        }
+        const merged = mergeRemoteFeedbackTicket(current, remote);
+        if (merged.changed) {
+          changed = true;
+          return merged.ticket;
+        }
+        return current;
+      });
+
+      if (changed) {
+        await this.write({ tickets: nextTickets });
+      }
+      return {
+        changed,
+        unreadSummary: buildFeedbackUnreadSummary(
+          nextTickets.filter((ticket) => ticket.deviceMid === deviceMid),
+        ),
+      };
+    });
+  }
+
+  async markRead(
+    deviceMid: string,
+    ticketIds?: readonly string[],
+  ): Promise<{ changed: boolean; unreadSummary: FeedbackUnreadSummary }> {
+    return this.enqueueWrite(async () => {
+      const file = await this.read();
+      const targetIds =
+        ticketIds && ticketIds.length > 0
+          ? new Set(ticketIds.map((id) => id.trim()).filter(Boolean))
+          : null;
+      let changed = false;
+
+      const nextTickets = file.tickets.map((current) => {
+        if (current.deviceMid !== deviceMid) return current;
+        if (targetIds && !targetIds.has(current.id)) return current;
+        const nextSeenCommentCount = current.comment_count ?? current.seen_comment_count ?? 0;
+        const nextSeenReplyId =
+          current.latest_reply?.message_id ?? current.seen_latest_reply_id ?? null;
+        const needsUpdate =
+          Boolean(current.unread) ||
+          current.unread_reason != null ||
+          current.seen_status !== current.status ||
+          current.seen_updated_at !== current.updated_at ||
+          current.seen_comment_count !== nextSeenCommentCount ||
+          (current.seen_latest_reply_id ?? null) !== nextSeenReplyId;
+        if (!needsUpdate) return current;
+        changed = true;
+        return {
+          ...current,
+          unread: false,
+          unread_reason: null,
+          seen_status: current.status,
+          seen_updated_at: current.updated_at,
+          seen_comment_count: nextSeenCommentCount,
+          seen_latest_reply_id: nextSeenReplyId,
+        };
+      });
+
+      if (changed) {
+        await this.write({ tickets: nextTickets });
+      }
+      return {
+        changed,
+        unreadSummary: buildFeedbackUnreadSummary(
+          nextTickets.filter((ticket) => ticket.deviceMid === deviceMid),
+        ),
+      };
+    });
   }
 
   async delete(deviceMid: string, ticketId: string): Promise<boolean> {
-    const normalizedId = ticketId.trim();
-    if (!normalizedId) {
-      return false;
-    }
-    const file = await this.read();
-    const nextTickets = file.tickets.filter(
-      (current) => !(current.deviceMid === deviceMid && current.id === normalizedId),
+    return this.enqueueWrite(async () => {
+      const normalizedId = ticketId.trim();
+      if (!normalizedId) {
+        return false;
+      }
+      const file = await this.read();
+      const nextTickets = file.tickets.filter(
+        (current) => !(current.deviceMid === deviceMid && current.id === normalizedId),
+      );
+      if (nextTickets.length === file.tickets.length) {
+        return false;
+      }
+      await this.write({ tickets: nextTickets });
+      return true;
+    });
+  }
+
+  private enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.writeChain.then(task, task);
+    this.writeChain = run.then(
+      () => undefined,
+      () => undefined,
     );
-    if (nextTickets.length === file.tickets.length) {
-      return false;
-    }
-    await this.write({ tickets: nextTickets });
-    return true;
+    return run;
   }
 
   private async read(): Promise<FeedbackTicketStoreFile> {
@@ -86,53 +205,4 @@ export class FeedbackLocalTicketStore {
     await mkdir(dirname(this.filePath), { recursive: true });
     await writeFile(this.filePath, `${JSON.stringify(file, null, 2)}\n`, "utf8");
   }
-}
-
-function migrateStoredFeedbackTicket(ticket: StoredFeedbackTicket): StoredFeedbackTicket {
-  // 3.3.5 将「待评估」重命名为「已提交」，旧版匿名反馈仍会把旧值留在 tickets.json；
-  // 读取时不迁移或放行未知值会让状态元数据查找返回 undefined，点击「我的反馈」后渲染崩溃。
-  const status = String(ticket.status);
-  if (status === "待评估" || !isFeedbackTicketStatus(status)) {
-    return { ...ticket, status: "已提交" };
-  }
-  return ticket;
-}
-
-function isFeedbackTicketStatus(status: string): status is FeedbackTicketStatus {
-  switch (status) {
-    case "已提交":
-    case "信息不足":
-    case "已采纳":
-    case "答复关闭":
-    case "已归档":
-    case "已拒绝":
-    case "开发中":
-    case "已解决":
-    case "已上线":
-      return true;
-    default:
-      return false;
-  }
-}
-
-function isStoredFeedbackTicket(value: unknown): value is StoredFeedbackTicket {
-  if (!isObjectRecord(value)) {
-    return false;
-  }
-  return (
-    typeof value.deviceMid === "string" &&
-    typeof value.id === "string" &&
-    typeof value.title === "string" &&
-    typeof value.type === "string" &&
-    typeof value.status === "string" &&
-    (value.external_url === undefined ||
-      value.external_url === null ||
-      typeof value.external_url === "string") &&
-    typeof value.created_at === "string" &&
-    typeof value.updated_at === "string"
-  );
-}
-
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

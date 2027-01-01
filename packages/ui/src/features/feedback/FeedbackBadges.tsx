@@ -32,6 +32,40 @@ export function StatusIndicator({
   );
 }
 
+export function FeedbackNotificationDot({
+  className,
+  ringClassName = "ring-background",
+  size = "md",
+  "data-testid": testId,
+}: {
+  className?: string;
+  ringClassName?: string;
+  size?: "sm" | "md";
+  "data-testid"?: string;
+}) {
+  const dotSize = size === "sm" ? "size-1.5" : "size-2";
+  return (
+    <span
+      data-testid={testId}
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute inline-flex items-center justify-center",
+        dotSize,
+        className,
+      )}
+    >
+      <span className="motion-safe:animate-ping absolute inline-flex size-full rounded-full bg-emerald-400 opacity-90" />
+      <span
+        className={cn(
+          "relative inline-flex rounded-full bg-emerald-500 ring-[1.5px] shadow-[0_0_8px_rgba(16,185,129,0.9)]",
+          dotSize,
+          ringClassName,
+        )}
+      />
+    </span>
+  );
+}
+
 export function FeedbackErrorTip({ message }: { message: string }) {
   return (
     <div

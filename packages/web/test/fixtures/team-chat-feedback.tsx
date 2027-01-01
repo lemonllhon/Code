@@ -43,6 +43,25 @@ const service: IFeedbackService = {
     };
   },
   list: async () => ({ items: [], total: 0 }),
+  getUnreadSummary: async () => ({
+    unreadCount: 0,
+    unreadTicketIds: [],
+    latestTicketId: null,
+    latestUnreadReason: null,
+  }),
+  syncUpdates: async () => ({
+    unreadCount: 0,
+    unreadTicketIds: [],
+    latestTicketId: null,
+    latestUnreadReason: null,
+  }),
+  markRead: async () => ({
+    unreadCount: 0,
+    unreadTicketIds: [],
+    latestTicketId: null,
+    latestUnreadReason: null,
+  }),
+  onDidChangeUnread: () => ({ dispose() {} }),
   cancelCreate: unexpectedCall,
   deleteLocal: unexpectedCall,
   get: unexpectedCall,

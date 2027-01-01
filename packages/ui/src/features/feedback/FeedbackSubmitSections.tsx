@@ -1,10 +1,16 @@
-import { TID_FEEDBACK_LOGS_OPT_IN, TID_FEEDBACK_OPEN_GITHUB } from "@lcode/shared";
+import {
+  TID_FEEDBACK_LOGS_OPT_IN,
+  TID_FEEDBACK_MY_FEEDBACK_UNREAD_DOT,
+  TID_FEEDBACK_OPEN_GITHUB,
+} from "@lcode/shared";
 import { useId, type ReactNode } from "react";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Switch } from "@/components/ui/switch.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { cn } from "@/shared/lib/utils.js";
+import { FeedbackNotificationDot } from "./FeedbackBadges.js";
+import { useFeedbackStore } from "./feedbackStore.js";
 import { SubmitProgressView } from "./FeedbackSubmitProgressView.js";
 import { rememberFeedbackContactInput } from "./feedbackContactPreference.js";
 import type { FeedbackSubmissionProgressState } from "./feedbackSubmissionJob.js";
@@ -148,6 +154,8 @@ export function SubmitFooter({
   onSubmit: () => void;
   formatMessage: (id: string) => string;
 }) {
+  const unreadCount = useFeedbackStore((state) => state.unreadSummary.unreadCount);
+  const hasUnread = unreadCount > 0;
   return (
     <div className="shrink-0 px-6 pb-6 pt-2">
       {submitting && submitProgress ? (
@@ -169,10 +177,26 @@ export function SubmitFooter({
             size="lg"
             onClick={onViewTickets}
             disabled={submitting}
-            className="min-w-0 justify-start rounded-lg text-foreground-subtle hover:text-foreground"
+            className={cn(
+              "relative min-w-0 justify-start rounded-lg text-foreground-subtle hover:text-foreground",
+              hasUnread && "border-emerald-500/45 text-foreground",
+            )}
           >
             <InboxIcon className="size-4 shrink-0" />
             <span className="truncate">{formatMessage("feedback.center.ticketsTitle")}</span>
+            {hasUnread ? (
+              <>
+                <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-ui-xs font-semibold leading-4 text-white">
+                  {unreadCount}
+                </span>
+                <FeedbackNotificationDot
+                  data-testid={TID_FEEDBACK_MY_FEEDBACK_UNREAD_DOT}
+                  className="-bottom-1 left-1/2 -translate-x-1/2"
+                  ringClassName="ring-popover"
+                  size="md"
+                />
+              </>
+            ) : null}
           </Button>
           <Button
             type="button"

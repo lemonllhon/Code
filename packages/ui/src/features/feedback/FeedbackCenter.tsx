@@ -2,6 +2,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Tabs, TabsContent } from "@/components/ui/tabs.js";
 import { Button } from "@/components/ui/button.js";
 import { useFeedbackStore } from "./feedbackStore.js";
+import { useFeedbackUnreadSync } from "./useFeedbackUnreadSync.js";
 import { getFeedbackSubmissionJob } from "./feedbackSubmissionJob.js";
 import { FeedbackSubmitForm } from "./FeedbackSubmitForm.js";
 import { TicketsView } from "./TicketsView.js";
@@ -30,6 +31,7 @@ export const FeedbackCenter = memo(function FeedbackCenterComponent({
   const setTab = useFeedbackStore((state) => state.setTab);
   const close = useFeedbackStore((state) => state.close);
   const openTickets = useFeedbackStore((state) => state.openTickets);
+  useFeedbackUnreadSync(feedbackService);
   const { intl } = useLCodeIntl();
   const titleId =
     tab === "tickets"

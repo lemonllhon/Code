@@ -100,6 +100,24 @@ export interface CreateFeedbackTicketInput {
   locale?: "zh-CN" | "en-US";
 }
 
+export interface FeedbackTicketLatestReply {
+  message_id: string;
+  author?: string | null;
+  is_staff: boolean;
+  body: string;
+  created_at: string;
+  updated_at?: string | null;
+}
+
+export type FeedbackTicketUnreadReason = "status" | "reply" | "updated";
+
+export interface FeedbackUnreadSummary {
+  unreadCount: number;
+  unreadTicketIds: string[];
+  latestTicketId?: string | null;
+  latestUnreadReason?: FeedbackTicketUnreadReason | null;
+}
+
 export interface FeedbackTicketSummary {
   id: string;
   title: string;
@@ -114,6 +132,12 @@ export interface FeedbackTicketSummary {
   reporter_display?: string | null;
   /** 自上次查看以来是否有新动作 */
   unread?: boolean;
+  /** 触发未读的原因（用于 UI 展示新回复或状态更新提示） */
+  unread_reason?: FeedbackTicketUnreadReason | null;
+  /** 关联 GitHub Issue 的公开评论总数 */
+  comment_count?: number;
+  /** 最新一条公开回复摘要（官方回复或社区评论） */
+  latest_reply?: FeedbackTicketLatestReply | null;
   /** 最近一次用户动作时间 */
   last_user_activity_at?: string | null;
   /** 关联的外部公开跟踪链接（例如 lemon-casino/LemonCode GitHub Issue URL）。 */

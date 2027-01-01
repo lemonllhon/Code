@@ -40,6 +40,14 @@ export const feedbackEnhancementsZhCN: Record<string, string> = {
   "feedback.tickets.deleteLocal": "删除本地记录",
   "feedback.tickets.deleteLocalSuccess": "已移除本地反馈记录",
   "feedback.tickets.deleteLocalFailed": "删除本地记录失败",
+  "workspaceHeader.help.menuWithUnread": "帮助（有 {count} 条反馈新动态）",
+  "feedback.menu.unreadReply": "{count} 条新回复",
+  "feedback.menu.unreadStatus": "{count} 条新进展",
+  "feedback.menu.unreadGeneric": "{count} 条新消息",
+  "feedback.tickets.unreadBadge": "新动态",
+  "feedback.tickets.officialReply": "官方回复",
+  "feedback.tickets.communityReply": "新评论",
+  "feedback.tickets.replyCount": "共 {count} 条回复",
 };
 
 export const feedbackEnhancementsEnUS: Record<string, string> = {
@@ -69,4 +77,12 @@ export const feedbackEnhancementsEnUS: Record<string, string> = {
   "feedback.tickets.deleteLocal": "Delete local record",
   "feedback.tickets.deleteLocalSuccess": "Removed local feedback record",
   "feedback.tickets.deleteLocalFailed": "Failed to remove local record",
+  "workspaceHeader.help.menuWithUnread": "Help ({count} feedback updates)",
+  "feedback.menu.unreadReply": "{count} new reply",
+  "feedback.menu.unreadStatus": "{count} update",
+  "feedback.menu.unreadGeneric": "{count} new",
+  "feedback.tickets.unreadBadge": "New",
+  "feedback.tickets.officialReply": "Official reply",
+  "feedback.tickets.communityReply": "Reply",
+  "feedback.tickets.replyCount": "{count} replies",
 };

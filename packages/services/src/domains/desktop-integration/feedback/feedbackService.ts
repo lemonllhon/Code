@@ -1,7 +1,12 @@
 import { basename, join } from "node:path";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 
-import type { ApiClient, FeedbackDeviceInfo, FeedbackLogArchive } from "@lcode/shared";
+import type {
+  ApiClient,
+  FeedbackDeviceInfo,
+  FeedbackLogArchive,
+  FeedbackUnreadSummary,
+} from "@lcode/shared";
 import {
   LCODE_BUILD_TIME,
   LCODE_COMMIT,
@@ -20,6 +25,9 @@ import { getFeedbackAttachmentDir } from "#src/foundation/paths.js";
 import { FeedbackLocalTicketStore } from "./feedbackLocalTicketStore.js";
 
 const LCODE_JWT_TOKEN_KEY = "lcodejwttoken";
+const DEFAULT_SYNC_COOLDOWN_MS = 25_000;
+const MAX_SYNC_CANDIDATES = 20;
+const GITHUB_ISSUE_ID_PATTERN = /^(?:#|GH-)?\d+$/iu;
 
 export interface CreateFeedbackServiceOptions {
   credentialService: ICredentialService;
@@ -27,6 +35,8 @@ export interface CreateFeedbackServiceOptions {
   apiClient: ApiClient;
   getDeviceMid?: () => string | undefined;
   apiBaseUrl?: string;
+  /** 后台自动同步最小冷却时间（毫秒），默认 25 秒，可在测试中覆盖。 */
+  syncCooldownMs?: number;
   createFullLogArchive?: (
     sourceDir: string,
     options?: {
@@ -100,6 +110,71 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
   const uploadProgressEmitters = new Map<string, Emitter<FeedbackUploadProgress>>();
   const activeUploadControllers = new Map<string, AbortController>();
   const activeCreateControllers = new Map<string, AbortController>();
+  const unreadEmitter = new Emitter<FeedbackUnreadSummary>();
+  const lastSyncAtByDevice = new Map<string, number>();
+  const inFlightSyncByDevice = new Map<string, Promise<FeedbackUnreadSummary>>();
+  const syncCooldownMs = Math.max(0, options.syncCooldownMs ?? DEFAULT_SYNC_COOLDOWN_MS);
+  let lastEmittedUnreadKey: string | null = null;
+
+  function serializeUnreadSummary(summary: FeedbackUnreadSummary): string {
+    return `${summary.unreadCount}|${summary.unreadTicketIds.join(",")}|${summary.latestTicketId ?? ""}|${summary.latestUnreadReason ?? ""}`;
+  }
+
+  function emitUnreadIfChanged(summary: FeedbackUnreadSummary): void {
+    const key = serializeUnreadSummary(summary);
+    if (key === lastEmittedUnreadKey) return;
+    lastEmittedUnreadKey = key;
+    unreadEmitter.fire(summary);
+  }
+
+  async function syncDeviceUpdates(
+    deviceMid: string,
+    force = false,
+  ): Promise<FeedbackUnreadSummary> {
+    const existingInFlight = inFlightSyncByDevice.get(deviceMid);
+    if (existingInFlight) {
+      return existingInFlight;
+    }
+
+    const run = (async (): Promise<FeedbackUnreadSummary> => {
+      const localItems = await localTicketStore.list(deviceMid, { limit: MAX_SYNC_CANDIDATES });
+      const candidates = localItems.filter((item) => GITHUB_ISSUE_ID_PATTERN.test(item.id));
+      if (candidates.length === 0) {
+        const summary = await localTicketStore.getUnreadSummary(deviceMid);
+        emitUnreadIfChanged(summary);
+        return summary;
+      }
+
+      const now = Date.now();
+      const lastSyncAt = lastSyncAtByDevice.get(deviceMid) ?? 0;
+      if (!force && syncCooldownMs > 0 && now - lastSyncAt < syncCooldownMs) {
+        const summary = await localTicketStore.getUnreadSummary(deviceMid);
+        emitUnreadIfChanged(summary);
+        return summary;
+      }
+
+      lastSyncAtByDevice.set(deviceMid, now);
+      try {
+        const remoteItems = await httpClient.syncTickets(candidates.map((item) => item.id));
+        const { unreadSummary } = await localTicketStore.applyRemoteUpdates(deviceMid, remoteItems);
+        emitUnreadIfChanged(unreadSummary);
+        return unreadSummary;
+      } catch (_err) {
+        // 远端同步失败时保留本机已有记录与未读状态，不阻断页面交互。
+        void _err;
+        return localTicketStore.getUnreadSummary(deviceMid);
+      }
+    })();
+
+    inFlightSyncByDevice.set(deviceMid, run);
+    try {
+      return await run;
+    } finally {
+      if (inFlightSyncByDevice.get(deviceMid) === run) {
+        inFlightSyncByDevice.delete(deviceMid);
+      }
+    }
+  }
 
   function getUploadProgressEmitter(id: string): Emitter<FeedbackUploadProgress> {
     const current = uploadProgressEmitters.get(id);
@@ -137,7 +212,9 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
         );
         // 无论是否持有历史账号令牌，本机提交的反馈均写入本地 tickets.json，
         // 供「我的反馈」离线查看、一键跳转 GitHub Issue 以及仅本地删除。
-        await localTicketStore.upsert(requireHostDeviceMid(), ticket);
+        const deviceMid = requireHostDeviceMid();
+        await localTicketStore.upsert(deviceMid, ticket);
+        emitUnreadIfChanged(await localTicketStore.getUnreadSummary(deviceMid));
         return ticket;
       } finally {
         if (operationId && activeCreateControllers.get(operationId) === controller) {
@@ -152,37 +229,57 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
     },
     list: async (query) => {
       const deviceMid = requireHostDeviceMid();
-      let items = await localTicketStore.list(deviceMid, query);
-      if (query?.refreshStatuses && items.length > 0) {
-        const candidates = items
-          .filter((item) => item.status === "已提交" && /^(?:#|GH-)?\d+$/iu.test(item.id))
-          .slice(0, 10);
-        if (candidates.length > 0) {
-          await Promise.all(
-            candidates.map(async (candidate) => {
-              try {
-                const remote = await httpClient.get(candidate.id);
-                if (remote.status !== candidate.status || remote.external_url) {
-                  await localTicketStore.upsert(deviceMid, {
-                    ...candidate,
-                    status: remote.status,
-                    external_url: remote.external_url ?? candidate.external_url,
-                    updated_at: remote.updated_at || candidate.updated_at,
-                  });
-                }
-              } catch (_err) {
-                // 刷新单条远端 Issue 状态失败时保留本机已有记录，不阻断列表展示。
-                void _err;
-              }
-            }),
-          );
-          items = await localTicketStore.list(deviceMid, query);
-        }
+      if (query?.refreshStatuses) {
+        await syncDeviceUpdates(deviceMid, true);
       }
+      const items = await localTicketStore.list(deviceMid, query);
       return { items, total: items.length };
     },
+    getUnreadSummary: async () => {
+      const deviceMid = getHostDeviceMid();
+      if (!deviceMid) {
+        return {
+          unreadCount: 0,
+          unreadTicketIds: [],
+          latestTicketId: null,
+          latestUnreadReason: null,
+        };
+      }
+      const summary = await localTicketStore.getUnreadSummary(deviceMid);
+      emitUnreadIfChanged(summary);
+      return summary;
+    },
+    syncUpdates: async (syncOptions) => {
+      const deviceMid = getHostDeviceMid();
+      if (!deviceMid) {
+        return {
+          unreadCount: 0,
+          unreadTicketIds: [],
+          latestTicketId: null,
+          latestUnreadReason: null,
+        };
+      }
+      return syncDeviceUpdates(deviceMid, Boolean(syncOptions?.force));
+    },
+    markRead: async (ticketIds) => {
+      const deviceMid = getHostDeviceMid();
+      if (!deviceMid) {
+        return {
+          unreadCount: 0,
+          unreadTicketIds: [],
+          latestTicketId: null,
+          latestUnreadReason: null,
+        };
+      }
+      const { unreadSummary } = await localTicketStore.markRead(deviceMid, ticketIds);
+      emitUnreadIfChanged(unreadSummary);
+      return unreadSummary;
+    },
+    onDidChangeUnread: unreadEmitter.event,
     deleteLocal: async (id) => {
-      await localTicketStore.delete(requireHostDeviceMid(), id);
+      const deviceMid = requireHostDeviceMid();
+      await localTicketStore.delete(deviceMid, id);
+      emitUnreadIfChanged(await localTicketStore.getUnreadSummary(deviceMid));
     },
     get: (id) => httpClient.get(id),
     comment: (id, body) => httpClient.comment(id, body),
