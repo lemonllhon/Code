@@ -81,6 +81,13 @@ sequenceDiagram
 - 默认工具沿用 electron-builder 的宿主架构、校验和与镜像下载机制。保留自定义工具入口。每次 `dmgbuild` 自身的卸载退避结束后，若仍占用，清理最多尝试三次，间隔 1、2 秒；再次制盘前等待 5 秒。非占用错误、无法确认清理、再次制盘失败或校验失败均阻断交付，不能走外层下载重试。
 - 验收覆盖直接成功、占用后恢复、已卸载、其他卷及设备复用、诊断受限、持续占用、非目标错误和校验失败。跨平台模拟不替代两种 macOS Runner 的真实制盘和更新产物验收。
 
+### v7.1.2 SSH 代理与连接草稿、远控设备路由、折叠视口补齐与 FunASR 令牌鉴权（2027-01-01）
+
+- 桌面版本从 `7.1.1` 更新至 `7.1.2`，发行源码基线为 `7202918e`（自 v7.1.1 以来 5 个修复提交，107 文件变更，6547 插入/1409 删除，本轮无独立前置修复）。`c42825060` 为桌面 SSH 增加 Cloudflare Access 代理（`cloudflareAccessSocket.ts` 与云朵隧道别名解析），暂停代理握手交接并保留 SOCKS5/HTTP CONNECT 首包与顺序，取消时回收握手连接；SSH 别名按 Host 匹配顺序与 Include 作用域解析，对 ProxyJump/非标准 ProxyCommand 仅提示未支持、不执行自定义命令，并同步重建内置 OAuth Worker 与库存。`3a589af03` 修复窄窗执行卡顶栏重叠：标题放不下时整段视觉隐藏、保留状态图标与右侧警告/时刻，次级元信息按容器宽度收起；新增有界视口历史补齐（单会话最多 3 页、窗口至多 760 行）与活跃窗口至少保留 4 个完整轮次、960 行硬上限，`keepWarm` 回收策略不变。`e3c91a6d9` 让 SSH 连接表单以单次流程持有草稿，目标/端口/账号变化时丢弃旧凭据，失败返回保留本次修改；SSHBackend 仅在明确退出码 0 时判定命令成功并保留输出与退出码，HOME 只缓存成功结果，文件/部署/WSL/Docker 探测校验退出状态。`cd8e37ae6` 隔离远控设备路由，按工作区身份合并并发历史记录，成功后再回收未被引用的凭据，同目录已有不同路由连接时不覆盖旧绑定。`7202918e7` 为自建 FunASR WSS 支持令牌鉴权，令牌与接收方/通道/存储分离，保存前校验并保持敏感值不回显；同步更新 `specs/ssh-settings-proxy-mode.md`、`specs/remote-device-management.md`、`specs/conversation-live-activity-and-folded-status.md` 与 `specs/voice-input.md`。
+- 内置 OAuth Worker 本版随 `c42825060` 重建：连续两次重建均 `unchanged`（内嵌构建产物 3280634 字节，`worker-source.ts` 文件 3322136 字节，git blob `b1a081e6923f113f1e3f007b34493e96e6a45d23`，SHA-256 `9e1f0be94d1ad538324416385ce97f4b44248627c25d1479f3af75b4eb75e08c`），库存摘要一致；发行输入 3128 项，提交前以 `--source=index`、提交后以 `--source=HEAD` 核验，并用附注标签 `v7.1.2` 复核发行态。按标签源码连续两次构建生产版移动 Web，逐项比较路径及 SHA-256，禁止包含 source map。
+- 产物仓库保留 `8232cbd81`（v7.1.1 产物刷新提交），只在其上追加本版 `public/` 刷新提交。按完整三路顺序依次推送 `origin` `main`、`code` 的 `v7.1.2` 附注标签与 `cfworker-remote` `main`，推送后分别核对主分支、标签对象、解引用提交与产物分支，并校验标签节点下本地工作区与各远端引用的 Git 哈希一致（`code` 与 `origin` 远端均无 `v7.1.2` 冲突，本轮只新增本版标签，不改动 `code` 分支或恢复历史标签）。
+- 提交内验证：本轮定向回归中非 UI 测试 95/95、UI 测试 70/70、独立 Chromium 浏览器 E2E 41/41（SSH 代理模式、连接草稿、远控设备、语音输入与折叠视口历史补齐，使用已安装的 `chromium_headless_shell-1255` 顺序执行）通过；6 项常规发行门禁全部通过（`pnpm fmt:check` 7624 文件通过、`node scripts/licenses.mjs check` 1700 个实装包通过且 18 项已登记材料缺口不阻断、`pnpm verify:pre-push` 含 `--source=HEAD` 3128 输入、`desktop-agent-sync` 8/8、4 项静态门禁 0 新增、lint 0/0、架构检查 7/25 受管模块 / 414 历史限额 / 0 新增违规、`pnpm test:release` 268 项中 265 通过 / 3 跳过 / 0 失败、`pnpm test:remote-assets` 45/45、`pnpm typecheck` 24/24 全缓存命中）；新增 diff 公开内容扫描无凭据、内部地址或真实用户路径（仅含合成测试凭据）。
+
 ### v7.1.1 Dive 桌面助手、电脑控制与会话恢复（2027-01-01）
 
 - 自 v7.1.0 至 `cfa345970` 共 40 个提交。桌面构建接入 Dive 0.4.0 与 Helper 1.0.12；独立助手会话支持取消已被新命令取代的工作。冷恢复时显式处理检出分支变化，不自动重发草稿；从项目树运行本地 Windows 程序前要求确认。
