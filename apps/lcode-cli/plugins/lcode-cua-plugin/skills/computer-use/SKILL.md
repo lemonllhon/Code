@@ -15,7 +15,11 @@ Read or operate the UI of native apps on the user's computer.
   intended foreground window and keep the user's active tab selected. Bind the
   exact PID and window ID. In the bootstrap cell call
   `await app.closeOtherTabs(expectedWindowTitle)` once with the observed window title.
-  It uses managed left clicks and verifies each result. Do not press the shortcut
+  Only for an explicitly requested background browser on Windows, bind the uniquely identified
+  window via `getApp({pid, window_id})` and use `await app.closeOtherTabs(expectedWindowTitle, {background:true})`.
+  This requires a compatible Helper and native press support. Chrome may bring itself to the
+  front after a press. If the user forbids any focus change, stop and explain.
+  The foreground action uses managed left clicks. Both actions check every result. Do not press the shortcut
   for closing the active tab, switch tabs, or retry uncertain or partial results.
   For multiple windows, pinned tabs, ambiguous titles, save prompts or lost focus,
   stop and explain what remains. Keep confirmation and approval requirements.
@@ -179,7 +183,7 @@ type PressKeyOptions = { holdSeconds?: number; strategy?: Strategy };
 
 interface Target {
   // External browser only. Keep the current tab and verify each sibling closure.
-  closeOtherTabs(expectedWindowTitle: string): Promise<{ closed: number; remaining: number }>;
+  closeOtherTabs(expectedWindowTitle: string, options?: {background: boolean}): Promise<{ closed: number; remaining: number }>;
   getState(): Promise<{app: AppRef; window: {window_id: number; focused: boolean}; elements: Array<{index:number; role:string; name?:string | null; editable?:boolean; focused?:boolean; visible?:boolean; enabled?:boolean; sensitive?:boolean;actions?:string[]}>; text: string}>;
   readonly background: {
     click(index: number): Promise<void>;

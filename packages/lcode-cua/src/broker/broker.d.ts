@@ -311,6 +311,8 @@ export interface CuaTargetWindowSummary {
   appDisplayName: string;
   windowTitle: string;
   focused: boolean;
+  /** 只在后台浏览器专用枚举中返回。候选标记不授予操作权限。 */
+  backgroundTabCandidate?: boolean;
 }
 
 export type CuaTargetWindowListResult =
@@ -357,7 +359,7 @@ export interface ICuaPermissionService {
   listTargetWindows?(
     workspacePath: string,
     workspaceIdentity?: string,
-    options?: { foregroundOnly?: boolean },
+    options?: { foregroundOnly?: boolean; backgroundBrowserOnly?: boolean },
   ): Promise<CuaTargetWindowListResult>;
   readConfirmedTargetScope?(
     workspacePath: string,

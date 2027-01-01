@@ -166,6 +166,8 @@ export function createWindowDiagnostics(options: {
       query,
     ): Promise<CuaTargetWindowListResult> {
       try {
+        const backgroundBrowserOnly = query?.backgroundBrowserOnly === true;
+        if (backgroundBrowserOnly && query?.foregroundOnly !== false) return unavailable;
         const ctx = await prepareLocalHelperContext({ workspacePath, workspaceIdentity });
         if (!ctx) return { ok: false, reason: "unavailable" };
         if (!ctx.permissionsReady) return { ok: false, reason: "permission-required" };
@@ -175,6 +177,7 @@ export function createWindowDiagnostics(options: {
           workspaceIdentity,
           pointerContextAvailable: ctx.pointerContextAvailable,
           foregroundOnly: query?.foregroundOnly === true,
+          backgroundBrowserOnly,
         });
       } catch (_listErr) {
         void _listErr;

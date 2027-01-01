@@ -1,6 +1,6 @@
 {
   "name": "computer-use",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Computer Use: automate desktop apps with mouse, keyboard, and UI element control.",
   "author": {
     "name": "Lemon"

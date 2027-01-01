@@ -48,7 +48,7 @@ test("真实插件根、索引与安装缓存统一使用 lcode-plugins-official
     join(storageRoot, "cache", "personal", "computer-use", "1.0.0"),
   );
   for (const name of ["computer-use", "browser-use", "node-repl-host"]) {
-    const version = name === "computer-use" ? "0.1.3" : "0.1.0";
+    const version = name === "computer-use" ? "0.1.4" : "0.1.0";
     const plugin = outcome.plugins.find((p) => p.name === name);
     assert.equal(
       plugin.rootPath,

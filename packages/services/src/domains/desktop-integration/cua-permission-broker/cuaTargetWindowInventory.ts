@@ -3,6 +3,10 @@ import type { CuaTargetWindowSummary } from "@lcode/lcode-cua/broker";
 
 const ASSISTANT_SELF_NAME_RE =
   /^lcode(?:[ _-]?(?:dev|preview|dive|desktop[ _-]?assistant))?(?:\.exe|\.app)?$/iu;
+const BROWSER_APP =
+  /^(?:google chrome|chrome|msedge|microsoft edge|edge|brave(?: browser)?|firefox|mozilla firefox|vivaldi|opera)(?:\.exe)?$/iu;
+const MAX_WINDOW_TITLE = 256;
+const MINIMIZED_WINDOW_POSITION = -32000;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -64,16 +68,53 @@ function normalizeWindowEntry(raw: unknown, app: TargetApp): CuaTargetWindowSumm
     pid: app.pid,
     windowId,
     appDisplayName: app.appDisplayName,
-    windowTitle: rawTitle.slice(0, 256),
+    windowTitle: rawTitle.slice(0, MAX_WINDOW_TITLE),
     focused: app.active && (raw.focused === true || raw.is_focused === true),
   };
+}
+
+// Windows 浏览器可能同时报告 onscreen 的页面窗口和无边界的辅助窗口。
+// 明确无几何的窗口不能被选中，证据缺失或相互冲突时则不能把其余窗口推断为唯一。
+function browserWindowStatus(raw: unknown) {
+  if (!isRecord(raw)) return "invalid";
+  const { bounds } = raw;
+  if (
+    raw.onscreen === false ||
+    raw.minimized === true ||
+    raw.is_minimized === true ||
+    bounds === null
+  )
+    return "skip";
+  if (
+    !Array.isArray(bounds) ||
+    bounds.length !== 4 ||
+    !bounds.every(Number.isFinite) ||
+    bounds[2] <= 0 ||
+    bounds[3] <= 0
+  )
+    return "invalid";
+  if (bounds[0] === MINIMIZED_WINDOW_POSITION && bounds[1] === MINIMIZED_WINDOW_POSITION)
+    return "skip";
+  if (
+    raw.onscreen !== true ||
+    raw.focused !== false ||
+    raw.is_focused === true ||
+    typeof raw.title !== "string" ||
+    !raw.title.trim() ||
+    raw.title.trim().length > MAX_WINDOW_TITLE
+  )
+    return "invalid";
+  return "candidate";
 }
 
 export async function readTargetApps(
   runtime: ComputerUseRuntime,
   context: ComputerUseRuntimeContext,
   excluded: { launcherPid?: number; assistantPid?: number },
-  foregroundOnly = false,
+  {
+    foregroundOnly,
+    backgroundBrowserOnly,
+  }: { foregroundOnly?: boolean; backgroundBrowserOnly?: boolean },
 ): Promise<TargetApp[] | "ambiguous_target_window" | "window-list-failed"> {
   const apps = extractList(
     await runtime.execute({ toolName: "list_apps", arguments: {}, context }),
@@ -83,8 +124,17 @@ export async function readTargetApps(
   const candidates = new Map<number, TargetApp>();
   let activeSeen = false;
   for (const raw of apps) {
-    if (!isRecord(raw)) continue;
+    if (!isRecord(raw)) {
+      if (backgroundBrowserOnly) return "window-list-failed";
+      continue;
+    }
     const pid = readOptionalPid(raw.pid);
+    if (backgroundBrowserOnly) {
+      if (typeof raw.name !== "string" || !BROWSER_APP.test(raw.name.trim()) || raw.active === true)
+        continue;
+      if (pid === undefined || candidates.has(pid) || raw.active !== false)
+        return "window-list-failed";
+    }
     if (foregroundOnly) {
       if (raw.active !== true) continue;
       // 排除自身之前先核对活动应用，避免把小窗与外部应用同时报告活动误判成唯一前台。
@@ -109,6 +159,7 @@ export async function readTargetWindows(
   runtime: ComputerUseRuntime,
   context: ComputerUseRuntimeContext,
   app: TargetApp,
+  backgroundBrowserOnly = false,
 ) {
   // Helper 的 list_windows 必须带 app_ref，返回的每个窗口只含窗口属性，身份来自 list_apps。
   const entries = extractList(
@@ -123,8 +174,17 @@ export async function readTargetWindows(
   const windows: CuaTargetWindowSummary[] = [];
   const ids = new Set<number>();
   for (const raw of entries) {
+    if (backgroundBrowserOnly) {
+      const status = browserWindowStatus(raw);
+      if (status === "skip") continue;
+      if (status === "invalid") return undefined;
+    }
     const win = normalizeWindowEntry(raw, app);
-    if (!win || ids.has(win.windowId)) continue;
+    if (!win || ids.has(win.windowId) || (backgroundBrowserOnly && !win.windowId)) {
+      if (backgroundBrowserOnly) return undefined;
+      continue;
+    }
+    if (backgroundBrowserOnly) win.backgroundTabCandidate = true;
     ids.add(win.windowId);
     windows.push(win);
   }

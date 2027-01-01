@@ -126,7 +126,7 @@ type AXElement = {
 
 interface Target {
   // External browser only. Keep the current tab and verify each sibling closure.
-  closeOtherTabs(expectedWindowTitle: string): Promise<{ closed: number; remaining: number }>;
+  closeOtherTabs(expectedWindowTitle: string, options?: {background: boolean}): Promise<{ closed: number; remaining: number }>;
   getState(): Promise<{app: AppRef; window: {window_id: number; focused: boolean}; elements: AXElement[]; text: string}>;
   readonly background: {
     click(index: number): Promise<void>;
@@ -659,4 +659,4 @@ resolve.
 
 ## Native browser tabs
 
-For an explicit request to close other tabs, use the foreground external browser window and pass its observed title to `await app.closeOtherTabs(expectedWindowTitle)`. The Windows Helper must support renewing native tab handles. The selected tab is preserved. A changed title, repeated tab title, pinned sibling, overlay, manual takeover, or unclear result stops the operation. When an error reports `details.confirmedClosed`, that count covers only verified removals. Never repeat the sequence or send a close shortcut to compensate.
+For an explicit request to close other tabs, use the foreground external browser window and pass its observed title to `await app.closeOtherTabs(expectedWindowTitle)`. Only when the user explicitly requests the background browser, bind the unique window with `getApp({pid, window_id})` and call `await app.closeOtherTabs(expectedWindowTitle, {background:true})`. This uses only native button presses on a compatible Windows Helper. The browser may activate itself. Do not proceed if the user forbids focus changes. Never silently switch a failed foreground call to a background one. The Windows Helper must support renewing native tab handles. The selected tab is preserved. A changed title, repeated tab title, pinned sibling, overlay, manual takeover, or unclear result stops the operation. When an error reports `details.confirmedClosed`, that count covers only verified removals. Never repeat the sequence or send a close shortcut to compensate.

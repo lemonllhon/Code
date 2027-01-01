@@ -192,7 +192,7 @@ const officialSeaPlugins = [
       "skills/computer-use/SKILL.md",
     ],
     rootPath: join("plugins", "lcode-cua-plugin"),
-    version: "0.1.3",
+    version: "0.1.4",
   },
 ];
 

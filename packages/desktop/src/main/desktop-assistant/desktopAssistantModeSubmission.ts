@@ -9,7 +9,6 @@ import type {
   HostToAssistantMessage,
 } from "@lcode/shared/desktop-assistant";
 import {
-  asksToCloseOtherTabs,
   classifyAutoAssistantIntent,
   managedInputHint,
   resolveSmoothTargetContext,
@@ -169,7 +168,6 @@ export async function dispatchAssistantModeSubmission(params: {
   let finalText = params.text;
   let toolDisallowlist: string[] | undefined;
   let acting = false;
-  const closeOtherTabs = asksToCloseOtherTabs(params.text);
   const caps = params.modeCapabilities ?? { ask: true, look: true, act: true };
   const intent = classifyAutoAssistantIntent(
     params.text,
@@ -206,7 +204,7 @@ export async function dispatchAssistantModeSubmission(params: {
         cuaPermissionService: params.cuaPermissionService,
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
-        closeOtherTabs: closeOtherTabs && decision.effectiveMode === "act",
+        closeOtherTabs: intent.closeOtherTabs,
         effectiveMode: decision.effectiveMode,
         preferPointer: decision.preferPointer,
         targetPolicy: decision.targetPolicy,
@@ -270,7 +268,7 @@ export async function dispatchAssistantModeSubmission(params: {
         preferPointer: intent.preferPointer,
         targetPolicy: intent.targetPolicy === "background" ? "background" : "foreground",
         confirmedTarget: target,
-        closeOtherTabs,
+        closeOtherTabs: intent.closeOtherTabs,
       });
       if (!resolved.ok) return { status: "rejected", reasonCode: resolved.reasonCode };
       finalText = [params.text, "", resolved.contextAppendix].join("\n");

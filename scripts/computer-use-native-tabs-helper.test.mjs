@@ -19,9 +19,16 @@ const node = (role, bounds, options = {}) => ({
   children: async () => [],
   ...options,
 });
-for (const interrupt of [false, true]) {
+for (const { background, interrupt } of [
+  { background: false, interrupt: false },
+  { background: false, interrupt: true },
+  { background: true, interrupt: false },
+  { background: true, interrupt: true },
+]) {
   test(
-    "external Chrome native tab strip uses managed mouse and releases each loan (interrupt=" +
+    "external Chrome native tab strip uses " +
+      (background ? "native press" : "managed mouse") +
+      " (interrupt=" +
       interrupt +
       ")",
     { skip: !root },
@@ -34,9 +41,24 @@ for (const interrupt of [false, true]) {
       let sdk;
       const win = node("window", box(61, -11, 2510, 1462), {
         name: title,
-        active: true,
-        raw: { window_id: 920 },
+        active: !background,
+        raw: { window_id: 920, class_name: "Chrome_WidgetWin_1" },
         children: async () => [
+          ...(background
+            ? [
+                node("toolbar", box(61, 62, 2510, 40), {
+                  children: async () => [
+                    node("group", null, {
+                      children: async () => [
+                        node("alert", null, {
+                          raw: { class_name: "AXVirtualView", control_type_id: 50020 },
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+              ]
+            : []),
           node("tab_group", box(114, 0, 1098, 62), {
             children: async () =>
               names.map((name, i) => {
@@ -51,6 +73,14 @@ for (const interrupt of [false, true]) {
                       name: "关闭",
                       actions: ["focus", "press"],
                       owner: name,
+                      press: async () => {
+                        assert.equal(background, true);
+                        assert.notEqual(name, "Kept");
+                        steps.push(name);
+                        names.splice(names.indexOf(name), 1);
+                        // Windows Chrome 可能在 UIA 调用后自行获得焦点。
+                        win.active = true;
+                      },
                     }),
                   ],
                 });
@@ -63,11 +93,12 @@ for (const interrupt of [false, true]) {
         loadXa11y: async () => ({
           App: {
             list: async () => [
-              { pid: 410, name: "Chrome", isForeground: true, windows: async () => [win] },
+              { pid: 410, name: "Chrome", isForeground: win.active, windows: async () => [win] },
             ],
           },
           inputSim: async () => ({
             click: async (target) => {
+              assert.equal(background, false);
               assert.notEqual(target.owner, "Kept");
               steps.push(target.owner);
               names.splice(names.indexOf(target.owner), 1);
@@ -80,28 +111,32 @@ for (const interrupt of [false, true]) {
         brokerSocketPath: "test",
         brokerCapability: "fixture",
         brokerGeneration: 1,
-        nativeV2Client: {
-          async guardPointerAction(method, args, point, runAction, options) {
-            assert.equal(method, "left_click");
-            assert.equal(args.strategy, "event");
-            assert.deepEqual(point, [names.length === 3 ? 1172 : 458, 31]);
-            steps.push("borrow");
-            try {
-              return {
-                yieldedToHuman: false,
-                dispatched: true,
-                result: await runAction(options.signal),
-              };
-            } finally {
-              steps.push("return");
-            }
-          },
-          async dispose() {},
-        },
+        nativeV2Client: background
+          ? undefined
+          : {
+              async guardPointerAction(method, args, point, runAction, options) {
+                assert.equal(method, "left_click");
+                assert.equal(args.strategy, "event");
+                assert.deepEqual(point, [names.length === 3 ? 1172 : 458, 31]);
+                steps.push("borrow");
+                try {
+                  return {
+                    yieldedToHuman: false,
+                    dispatched: true,
+                    result: await runAction(options.signal),
+                  };
+                } finally {
+                  steps.push("return");
+                }
+              },
+              async dispose() {},
+            },
         async callBrokerMethod(req) {
           if (req.method === "broker_info") return backend.broker_info();
-          if (req.params.method === "left_click")
-            assert.equal(req.params.context.requireForeground, true);
+          if (req.params.method === "left_click") {
+            assert.equal(req.params.context.requireForeground === true, win.active);
+            assert.equal(req.params.input.strategy, background ? "a11y" : "event");
+          }
           try {
             return (await backend.execute(req.params, { connectionSignal: req.signal })).result;
           } catch (error) {
@@ -137,16 +172,23 @@ for (const interrupt of [false, true]) {
       };
       sdk = await setupComputerUseRuntime({ globals });
       const app = await sdk.getApp(ref);
+      const close = () => app.closeOtherTabs(title, background ? { background: true } : undefined);
       if (interrupt) {
-        await assert.rejects(app.closeOtherTabs(title), {
+        await assert.rejects(close(), {
           code: "CONTROL_STOPPED",
           actionSent: true,
         });
-        assert.deepEqual(steps, ["borrow", "Last", "return"]);
+        assert.deepEqual(steps, background ? ["Last"] : ["borrow", "Last", "return"]);
+        assert.deepEqual(names, ["First", "Kept"]);
       } else {
-        assert.deepEqual(await app.closeOtherTabs(title), { closed: 2, remaining: 1 });
+        assert.deepEqual(await close(), { closed: 2, remaining: 1 });
         assert.deepEqual(names, ["Kept"]);
-        assert.deepEqual(steps, ["borrow", "Last", "return", "borrow", "First", "return"]);
+        assert.deepEqual(
+          steps,
+          background
+            ? ["Last", "First"]
+            : ["borrow", "Last", "return", "borrow", "First", "return"],
+        );
       }
     },
   );

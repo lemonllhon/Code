@@ -63,7 +63,7 @@ test("computer-use is a repository-owned content plugin with the public identity
   );
   const runtimePackage = JSON.parse(await readRepoFile("packages/lcode-cua/package.json"));
   assert.equal(manifest.name, "computer-use");
-  assert.equal(manifest.version, "0.1.3");
+  assert.equal(manifest.version, "0.1.4");
   assert.deepEqual(manifest.author, { name: "Lemon" });
   assert.equal(manifest.skills, "skills");
   assert.equal(contentPackage.version, manifest.version);
@@ -253,7 +253,7 @@ test("bootstrap resolver seeds computer-use from the repository instead of a pre
   const storageRoot = await mkdtemp(join(tmpdir(), "lcode-cua-resolver-"));
   try {
     resolveOfficialPluginRoots({ env: {}, storageRoot });
-    const seededRoot = join(storageRoot, "cache/lcode-plugins-official/computer-use/0.1.3");
+    const seededRoot = join(storageRoot, "cache/lcode-plugins-official/computer-use/0.1.4");
     for (const relativePath of requiredPluginAssets) {
       assert.equal(
         (await stat(join(seededRoot, ...relativePath.split("/")))).isFile(),
@@ -264,7 +264,7 @@ test("bootstrap resolver seeds computer-use from the repository instead of a pre
     const marker = JSON.parse(await readFile(join(seededRoot, ".lcode-plugin-seed.json"), "utf8"));
     assert.equal(marker.source, "filesystem");
     assert.equal(marker.plugin, "computer-use");
-    assert.equal(marker.pluginVersion, "0.1.3");
+    assert.equal(marker.pluginVersion, "0.1.4");
   } finally {
     await rm(storageRoot, { force: true, recursive: true });
   }
@@ -355,7 +355,7 @@ test("SEA embeds every computer-use seed asset in its hashed manifest", async ()
       stagingDirectory,
     });
     const computerUse = manifest.plugins.find((plugin) => plugin.name === "computer-use");
-    assert.equal(computerUse?.version, "0.1.3");
+    assert.equal(computerUse?.version, "0.1.4");
     assert.match(manifest.hash, /^[a-f0-9]{64}$/u);
     for (const relativePath of requiredPluginAssets) {
       assert.equal(
@@ -367,7 +367,7 @@ test("SEA embeds every computer-use seed asset in its hashed manifest", async ()
       );
       assert.ok(
         assets[
-          `${seaOfficialPluginAssetPrefix}lcode-plugins-official/computer-use/0.1.3/${relativePath}`
+          `${seaOfficialPluginAssetPrefix}lcode-plugins-official/computer-use/0.1.4/${relativePath}`
         ],
       );
     }

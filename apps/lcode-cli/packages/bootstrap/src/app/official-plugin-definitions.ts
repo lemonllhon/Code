@@ -256,7 +256,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     ],
     requiredSeedPaths: OFFICIAL_CUA_REQUIRED_SEED_PATHS,
     runtimeTopLevelPaths: [],
-    version: "0.1.3",
+    version: "0.1.4",
   },
 ];
 

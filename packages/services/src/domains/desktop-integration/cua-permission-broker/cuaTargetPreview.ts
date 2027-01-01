@@ -45,25 +45,33 @@ export async function listTargetWindowsWithRuntime(
     workspaceIdentity?: string;
     pointerContextAvailable: boolean;
     foregroundOnly?: boolean;
+    backgroundBrowserOnly?: boolean;
     launcherPid?: number;
     assistantPid?: number;
   },
+  platform: NodeJS.Platform = process.platform,
 ): Promise<CuaTargetWindowListResult> {
   const context = buildLocalReadContext(params.workspacePath, params.workspaceIdentity);
   try {
+    const background = params.backgroundBrowserOnly === true;
+    if (background && (platform !== "win32" || params.foregroundOnly !== false))
+      return { ok: false, reason: "unavailable" };
     const excluded = {
       launcherPid: params.launcherPid ?? readOptionalPid(process.env.LCODE_CUA_LAUNCHER_PID),
       assistantPid: params.assistantPid ?? readOptionalPid(process.env.LCODE_DIVE_ASSISTANT_PID),
     };
     const failed = { ok: false, reason: "window-list-failed" } as const;
-    const ordered = await readTargetApps(runtime, context, excluded, params.foregroundOnly);
+    const ordered = await readTargetApps(runtime, context, excluded, params);
     if (typeof ordered === "string") return { ok: false, reason: ordered };
+    // 手动预览只展示前 16 个窗口。自动选窗必须验证候选集完整，部分结果不能证明唯一。
+    if (background && ordered.length > MAX_CANDIDATE_WINDOWS)
+      return { ok: false, reason: "ambiguous_target_window" };
     const windows: CuaTargetWindowSummary[] = [];
     for (const app of ordered.slice(0, MAX_CANDIDATE_WINDOWS)) {
-      const entries = await readTargetWindows(runtime, context, app);
+      const entries = await readTargetWindows(runtime, context, app, background);
       if (!entries) {
         // 手动选窗时某个后台应用可能恰好退出，前台查询失败则不再继续。
-        if (app.active) return failed;
+        if (background || app.active) return failed;
         continue;
       }
       // 编辑层交还焦点时，应用活动标记可能先于窗口焦点更新。只复核一次原应用，
@@ -73,7 +81,7 @@ export async function listTargetWindowsWithRuntime(
         (entries.empty || entries.windows.length > 0) &&
         !entries.windows.some((win) => win.focused)
       ) {
-        const checked = await readTargetApps(runtime, context, excluded, true);
+        const checked = await readTargetApps(runtime, context, excluded, { foregroundOnly: true });
         if (typeof checked === "string") return { ok: false, reason: checked };
         const current = checked[0];
         if (
@@ -100,7 +108,9 @@ export async function listTargetWindowsWithRuntime(
       } else {
         for (const win of entries.windows) windows.push(win);
       }
-      if (windows.length >= MAX_CANDIDATE_WINDOWS) break;
+      if (background && windows.length > MAX_CANDIDATE_WINDOWS)
+        return { ok: false, reason: "ambiguous_target_window" };
+      if (!background && windows.length >= MAX_CANDIDATE_WINDOWS) break;
     }
     if (params.foregroundOnly && windows.filter((win) => win.focused).length > 1)
       return { ok: false, reason: "ambiguous_target_window" };

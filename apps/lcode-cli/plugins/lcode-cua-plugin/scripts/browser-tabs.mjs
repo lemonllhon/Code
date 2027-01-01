@@ -26,15 +26,89 @@ function nativeStrip(group, byIndex) {
   }
 }
 
-function inspect(state, ref, title) {
+export function tabWindowOf(state) {
+  return {
+    app: state.app,
+    window: state.window,
+    tree_complete: state.tree_complete,
+    tree_truncated: state.tree_truncated,
+    tree_unavailable_reason: state.tree_unavailable_reason,
+    native_tab_background_press: state.native_tab_background_press,
+  };
+}
+
+// Windows Chromium 工具栏会创建可见但无内容的播报占位符。只容许原生工具栏下这种
+// 空叶子，且仍由 Helper 独立核对 UIA 原始类型、窗口类、弹窗标记与控件归属。
+function emptyAnnouncement(row, byIndex, parents) {
+  const emptyFields = [
+    "name",
+    "value",
+    "description",
+    "stable_id",
+    "bounds",
+    "checked",
+    "expanded",
+  ];
+  if (
+    row.role !== "alert" ||
+    row.modal ||
+    row.sensitive ||
+    row.editable ||
+    row.focused ||
+    row.active ||
+    row.focusable ||
+    row.selected ||
+    parents.has(row.index) ||
+    !Array.isArray(row.actions) ||
+    row.actions.length ||
+    emptyFields.some((key) => row[key] !== null)
+  )
+    return false;
+  let ancestor = byIndex.get(row.parent_index);
+  if (!["button", "group"].includes(ancestor?.role)) return false;
+  let toolbar = false;
+  const seen = new Set();
+  while (ancestor) {
+    if (
+      seen.has(ancestor) ||
+      ancestor.modal ||
+      ancestor.popup ||
+      ancestor.editable ||
+      ancestor.sensitive ||
+      web.test(role(ancestor)) ||
+      overlay.test(role(ancestor)) ||
+      ancestor.name === "ArcWebContents"
+    )
+      return false;
+    seen.add(ancestor);
+    if (ancestor.role === "window") return toolbar && ancestor.depth === 0;
+    if (/^toolbar$/iu.test(role(ancestor))) toolbar = true;
+    ancestor = byIndex.get(ancestor.parent_index);
+  }
+  return false;
+}
+const memoryUsage = / - (?:内存用量|Memory usage) - [0-9]+(?:[.,][0-9]+)? (?:KB|MB|GB)$/iu;
+// Chromium 会给保留页追加变化的内存用量，只有窗口标题也能独立证明原名时才允许归一。
+function tabName(tab, title, chromium) {
+  if (!chromium || !tab.selected || tab.stable_id !== "view_20" || typeof tab.name !== "string")
+    return tab.name;
+  const base = tab.name.replace(memoryUsage, "");
+  return base && title.startsWith(base + " - ") ? base : tab.name;
+}
+
+function inspect(state, ref, title, unfocused, background = false) {
   const { app, window, elements } = state;
   if (
     app.pid !== ref.pid ||
     window.window_id !== ref.window_id ||
     window.window_id_fallback ||
-    window.focused !== true ||
-    window.onscreen === false ||
-    app.active === false ||
+    window.focused !== !unfocused ||
+    (background
+      ? app.active !== window.focused ||
+        window.onscreen !== true ||
+        state.tree_complete !== true ||
+        state.native_tab_background_press !== true
+      : window.onscreen === false || app.active === false) ||
     !browser.test(app.name) ||
     !valid(window.bounds) ||
     !title?.trim() ||
@@ -45,10 +119,22 @@ function inspect(state, ref, title) {
     state.tree_complete === false
   )
     return;
-  if (elements.some((row) => row.visible && (row.modal || row.popup || overlay.test(role(row)))))
-    return;
   const byIndex = new Map(elements.map((row) => [row.index, row]));
   if (byIndex.size !== elements.length) return;
+  const parents = new Set(elements.map((row) => row.parent_index));
+  const nativeAlerts =
+    state.native_tab_background_press === true &&
+    state.tree_complete === true &&
+    !/firefox/iu.test(app.name);
+  if (
+    elements.some(
+      (row) =>
+        row.visible &&
+        (row.modal || row.popup || overlay.test(role(row))) &&
+        !(nativeAlerts && emptyAnnouncement(row, byIndex, parents)),
+    )
+  )
+    return;
   const groups = elements.filter(
     (row) =>
       row.role === "tab_group" &&
@@ -59,9 +145,11 @@ function inspect(state, ref, title) {
   if (groups.length !== 1) return;
   const group = groups[0];
   const tabs = elements.filter((row) => row.parent_index === group.index && row.role === "tab");
+  const names = tabs.map((tab) => tabName(tab, title, nativeAlerts));
   if (
     tabs.filter((row) => row.selected === true).length !== 1 ||
-    new Set(tabs.map((row) => row.name)).size !== tabs.length
+    new Set(tabs.map((tab) => tab.name)).size !== tabs.length ||
+    new Set(names).size !== tabs.length
   )
     return;
   const buttons = [];
@@ -108,7 +196,7 @@ function inspect(state, ref, title) {
     buttons.push({ index: b.index, tab: tab.name, bounds: b.bounds });
   }
   return {
-    tabs: tabs.map((t) => [t.name, t.selected]),
+    tabs: tabs.map((t, i) => [names[i], t.selected]),
     buttons,
     positions: tabs.map((t) => [t.index, t.bounds]),
     path: nativeStrip(group, byIndex),
@@ -151,7 +239,11 @@ export async function closeOtherTabs({
   assertOk,
   ErrorType,
   single,
+  options,
 }) {
+  const background = options?.background === true;
+  let stage = "binding";
+  let unfocused = background;
   let closed = 0;
   let dispatched = false;
   const fail = () => {
@@ -162,24 +254,56 @@ export async function closeOtherTabs({
   const check = () => {
     if (signal.aborted) throw new ErrorType("Computer Use stopped.", { code: "CONTROL_STOPPED" });
   };
+  const matches = (candidate, prior, tabs = prior.tabs) =>
+    candidate.app === prior.app &&
+    equal(candidate.window, prior.window) &&
+    equal(candidate.tabs, tabs);
   async function refresh() {
     check();
     const state = await observe();
     check();
-    const current = inspect(state, ref, title);
+    // 后台原生 press 可能让 Chrome 自行激活。只在已派发后的结果核对阶段接受，
+    // 后续仍走原生 press，并要求同一窗口持续在前台。预读阶段不得自行改变策略。
+    if (
+      stage === "result" &&
+      unfocused &&
+      state.window.focused === true &&
+      state.app.active === true
+    )
+      unfocused = false;
+    const current = inspect(state, ref, title, unfocused, background);
     if (!current) fail();
     return current;
   }
   try {
     if (
+      options !== undefined &&
+      (typeof options?.background !== "boolean" ||
+        Object.keys(options).some((k) => k !== "background"))
+    )
+      fail();
+    if (
+      background &&
+      (single ||
+        !ref ||
+        binding.requestedWindow?.pid !== ref.pid ||
+        binding.requestedWindow?.window_id !== ref.window_id)
+    )
+      fail();
+    if (background && binding.tabWindow?.native_tab_background_press !== true)
+      throw new ErrorType("Native background tab support requires an updated Windows Helper.", {
+        code: "ACTION_UNAVAILABLE",
+      });
+    if (
       !ref ||
       typeof title !== "string" ||
       binding.needsObservation ||
-      binding.windowFocused !== true
+      binding.windowFocused !== !background
     )
       fail();
+    stage = "observation";
     let strip = single
-      ? inspect({ ...binding.tabWindow, elements: binding.elements }, ref, title)
+      ? inspect({ ...binding.tabWindow, elements: binding.elements }, ref, title, background)
       : await refresh();
     if (
       !strip ||
@@ -192,17 +316,19 @@ export async function closeOtherTabs({
         : strip.buttons.at(-1);
       const original = binding.stateId;
       const preflight = async () => {
+        stage = "preflight";
         check();
         const fresh = await read(ref);
         check();
         if (
           binding.stateId !== original ||
           fresh.state_id === original ||
-          !equal(strip, inspect(fresh, ref, title))
+          !equal(strip, inspect(fresh, ref, title, unfocused, background))
         )
           fail();
+        stage = "dispatch";
       };
-      // 逐个核实原生按钮后交给现有受管左键路径，沿用审批、指针租约、接管与可信动作反馈。
+      // 后台只用已复验的原生 press，禁止借用鼠标、激活窗口或回退到事件点击。
       const result = await ordinaryCall(
         "left_click",
         {
@@ -210,12 +336,12 @@ export async function closeOtherTabs({
           target: { type: "element", index: next.index },
           mouse_button: "left",
           click_count: 1,
-          strategy: single?.strategy ?? "event",
+          strategy: background ? "a11y" : (single?.strategy ?? "event"),
         },
         false,
         signal,
         preflight,
-        true,
+        !unfocused,
       );
       const receipt = assertOk("left_click", result);
       if (receipt.action_sent === false || receipt.dispatch_status === "not_sent") fail();
@@ -223,16 +349,21 @@ export async function closeOtherTabs({
       if (receipt.action_sent !== true) fail();
       check();
       if (single) return result;
+      stage = "result";
       const after = await refresh();
-      if (
-        !equal(
-          after.tabs,
-          strip.tabs.filter(([name]) => name !== next.tab),
-        )
-      )
-        fail();
+      const remaining = strip.tabs.filter(([name]) => name !== next.tab);
+      if (!matches(after, strip, remaining)) fail();
       closed++;
       strip = after;
+      // 关页后 Chrome 会短暂重排标签。只读取已确认的新集合，连续两帧一致才允许
+      // 下一轮预读。不能重发动作，也不能用固定延时猜测动画是否已结束。
+      for (let i = 0; strip.buttons.length; i++) {
+        if (i === 3) fail();
+        const frame = await refresh();
+        if (equal(frame, strip)) break;
+        if (!matches(frame, strip)) fail();
+        strip = frame;
+      }
     }
     return { closed, remaining: strip.tabs.length };
   } catch (error) {
@@ -241,16 +372,26 @@ export async function closeOtherTabs({
     if (actionSent) binding.needsObservation = true;
     const reason = signal.aborted
       ? "Computer Use stopped."
-      : error?.code === "ELEMENT_UNAVAILABLE"
-        ? "Helper could not verify the native tab button. Check the foreground tab and Helper version."
-        : error?.code === "STALE_STATE"
-          ? "The native tab strip or active selection could not be verified."
-          : "Stopped closing other tabs.";
+      : error?.code === "ACTION_UNAVAILABLE"
+        ? "Native tab action unavailable. Check browser and Helper support."
+        : error?.code === "ELEMENT_UNAVAILABLE"
+          ? "Helper could not verify the native tab button. Check the selected tab and Helper version."
+          : error?.code === "STALE_STATE"
+            ? stage === "binding"
+              ? "Browser window binding or foreground/background focus did not match."
+              : "The native tab strip or active selection could not be verified during " +
+                stage +
+                "."
+            : "Stopped closing other tabs.";
     throw new ErrorType(reason + " Do not retry or close the selected tab.", {
       code: signal.aborted ? "CONTROL_STOPPED" : (error?.code ?? "STALE_STATE"),
       actionSent,
       dispatchStatus: error?.dispatchStatus,
-      details: { ...error?.details, confirmedClosed: closed },
+      details: {
+        ...error?.details,
+        ...(error?.code === "STALE_STATE" ? { stage } : {}),
+        confirmedClosed: closed,
+      },
     });
   }
 }

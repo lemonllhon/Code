@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeOtherTabs, tabButtonRequest } from "./browser-tabs.mjs";
+import { closeOtherTabs, tabButtonRequest, tabWindowOf } from "./browser-tabs.mjs";
 
 const overlayRoles =
   /^(?:ax)?(?:menu|popupmenu|contextmenu|dialog|alert|alertdialog|modal|modaldialog|modalpanel|systemdialog|sheet|popover|popup)$/u;
@@ -214,7 +214,8 @@ export function attachFieldActions(app, binding, getState, input, ErrorType) {
       },
     },
     closeOtherTabs: {
-      value: (title) => input(binding, "close_other_tabs", { title, observe: getState }),
+      value: (title, options) =>
+        input(binding, "close_other_tabs", { title, options, observe: getState }),
     },
     clickAndType: { value: (index, text) => write(index, text, true) },
     typeAtFocus: {
@@ -272,6 +273,7 @@ export function createGuardedInput({ verification, read, ordinaryCall, ErrorType
             ref: pinned ? ref : undefined,
             single,
             title: single ? binding.tabWindow.window.title?.trim() : args.title,
+            options: single ? undefined : args.options,
             observe: args.observe,
             signal,
             read,
@@ -304,7 +306,7 @@ export function createGuardedInput({ verification, read, ordinaryCall, ErrorType
           const reason =
             binding.stateId !== original || state.state_id === original
               ? "stale_observation"
-              : guardContext(binding, method, args, state, true) ?? checkElement?.(state);
+              : (guardContext(binding, method, args, state, true) ?? checkElement?.(state));
           // 点击预期会改变焦点。只接受同一窗口、同一可编辑目标上的这一次变化，不向别处补发输入。
           if (
             reason ||
@@ -386,13 +388,7 @@ export function rememberObservation(binding, state, tree = true) {
   binding.explicitTree = tree;
   if (!tree) return;
   // 只保存本次观察的窗口元数据，不复制网页正文、截图或其他窗口的索引。
-  binding.tabWindow = {
-    app: state.app,
-    window: state.window,
-    tree_complete: state.tree_complete,
-    tree_truncated: state.tree_truncated,
-    tree_unavailable_reason: state.tree_unavailable_reason,
-  };
+  binding.tabWindow = tabWindowOf(state);
   binding.elements = state.elements;
   binding.needsObservation = false;
   binding.contextInvalid = false;
