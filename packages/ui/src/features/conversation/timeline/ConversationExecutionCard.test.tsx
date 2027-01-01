@@ -26,6 +26,7 @@ const { DEFAULT_CODE_PREVIEW_SETTINGS } =
   await import("@/features/preview/model/codePreviewSettings.js");
 const { LCodeIntlProvider } = await import("@/shared/i18n/IntlProvider.js");
 const { ConversationExecutionCard } = await import("./ConversationExecutionCard.js");
+const { resolveCardHeaderFit } = await import("./conversationCardHeaderFit.js");
 const { ConversationHistoryTrigger, AssistantHistoryStatus } =
   await import("./ConversationHistoryTrigger.js");
 
@@ -221,4 +222,142 @@ test("L15: card header keeps moment picker as direct flex child and hides redund
 
   const deferred = renderTrigger({ totalSteps: 2, status: "deferred" });
   assert.match(deferred, /本次未执行/);
+});
+
+test("L16: card header keeps overflow-hidden single-row breakpoints and resolveCardHeaderFit hides title cleanly before truncating", () => {
+  const html = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <TooltipProvider>
+        <Collapsible open={false}>
+          <ConversationHistoryTrigger
+            label="正在执行任务"
+            overview={undefined}
+            open={false}
+            running
+            variant="card"
+            summary={{
+              totalSteps: 135,
+              completedSteps: 135,
+              categories: [
+                { key: "search", count: 117 },
+                { key: "command", count: 17 },
+                { key: "edit", count: 1 },
+              ],
+              planSteps: [],
+            }}
+            durationLabel="17 分 47 秒"
+            momentPicker={<div data-testid="moment-picker-stub">时刻</div>}
+          />
+        </Collapsible>
+      </TooltipProvider>
+    </LCodeIntlProvider>,
+  );
+
+  // 单行按钮具备 overflow-hidden，标题为首个直接子 <span>；步数仅 @lg 可见，分类仅 @2xl 可见。
+  assert.match(html, /<button[^>]*data-history-open="false"[^>]*overflow-hidden/);
+  assert.match(
+    html,
+    /<button[^>]*data-history-open="false"[^>]*><svg[\s\S]*?<\/svg><span[^>]*whitespace-nowrap[^>]*>正在执行任务<\/span>/,
+  );
+  assert.match(html, /@lg\/work-card:flex[^>]*>[\s\S]*data-testid="conversation-work-card-steps"/);
+  assert.match(
+    html,
+    /@2xl\/work-card:inline-flex[^>]*>[\s\S]*data-testid="conversation-work-card-category-search"/,
+  );
+  assert.match(
+    html,
+    /data-testid="conversation-work-card-duration"[^>]*whitespace-nowrap[^>]*>[\s\S]*用时 17 分 47 秒/,
+  );
+
+  // 宽屏全部放得下
+  assert.deepEqual(
+    resolveCardHeaderFit({
+      buttonContentWidth: 640,
+      iconWidth: 16,
+      chevronWidth: 16,
+      durationWidth: 112,
+      gapPx: 8,
+      labelFullWidth: 84,
+      stepsFullWidth: 82,
+      categoriesFullWidth: 180,
+      metaGapPx: 6,
+    }),
+    { hideTitle: false, hideSteps: false, hideCategories: false, hideDuration: false },
+  );
+
+  // 中等宽度：放下标题和步数，放不下分类胶囊时整组隐藏分类（避免半截裁切）
+  assert.deepEqual(
+    resolveCardHeaderFit({
+      buttonContentWidth: 360,
+      iconWidth: 16,
+      chevronWidth: 16,
+      durationWidth: 112,
+      gapPx: 8,
+      labelFullWidth: 84,
+      stepsFullWidth: 82,
+      categoriesFullWidth: 180,
+      metaGapPx: 6,
+    }),
+    { hideTitle: false, hideSteps: false, hideCategories: true, hideDuration: false },
+  );
+
+  // 更窄宽度：仅够标题与用时，隐藏步数和分类
+  assert.deepEqual(
+    resolveCardHeaderFit({
+      buttonContentWidth: 260,
+      iconWidth: 16,
+      chevronWidth: 16,
+      durationWidth: 112,
+      gapPx: 8,
+      labelFullWidth: 84,
+      stepsFullWidth: 82,
+      categoriesFullWidth: 0,
+    }),
+    { hideTitle: false, hideSteps: true, hideCategories: false, hideDuration: false },
+  );
+
+  // 390px 窄屏带 ⚠️ + 时刻：标题放不下完整宽度时整段隐藏（仅留旋转图标 + 完整用时），不显示「正在…」
+  assert.deepEqual(
+    resolveCardHeaderFit({
+      buttonContentWidth: 218,
+      iconWidth: 16,
+      chevronWidth: 16,
+      durationWidth: 112,
+      gapPx: 8,
+      labelFullWidth: 84,
+      stepsFullWidth: 0,
+      categoriesFullWidth: 0,
+    }),
+    { hideTitle: true, hideSteps: true, hideCategories: true, hideDuration: false },
+  );
+
+  // 极窄态（如 320px/390px 选中长「时刻」后按钮仅剩 ~90px）：连用时也无法完整放下时隐藏用时，零溢出
+  assert.deepEqual(
+    resolveCardHeaderFit({
+      buttonContentWidth: 96,
+      iconWidth: 16,
+      chevronWidth: 16,
+      durationWidth: 112,
+      gapPx: 8,
+      labelFullWidth: 84,
+      stepsFullWidth: 0,
+      categoriesFullWidth: 0,
+    }),
+    { hideTitle: true, hideSteps: true, hideCategories: true, hideDuration: true },
+  );
+
+  // 未挂载或隐藏容器安全回退为默认展示
+  assert.deepEqual(
+    resolveCardHeaderFit({
+      buttonContentWidth: 0,
+      iconWidth: 16,
+      chevronWidth: 16,
+      durationWidth: 112,
+      gapPx: 8,
+      labelFullWidth: 84,
+      stepsFullWidth: 82,
+      categoriesFullWidth: 180,
+    }),
+    { hideTitle: false, hideSteps: false, hideCategories: false, hideDuration: false },
+  );
 });

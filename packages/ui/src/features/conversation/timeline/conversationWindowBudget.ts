@@ -12,10 +12,28 @@ export const LEADING_TURN_COMPLETE_MAX_PAGES = 2;
 /** 活跃视图贴底（无历史保留租约）时触发头部裁剪的高水位与目标行数。 */
 export const ACTIVE_WINDOW_TRIM_HIGH_WATER_ROWS = 360;
 export const ACTIVE_WINDOW_TRIM_TARGET_ROWS = 180;
+/**
+ * 活跃可见视图内至少保留的完整轮次数与安全硬上限。
+ * 根因：折叠多步执行卡后单轮 200+ 行仅占约 216px 视觉高度，旧纯行数裁剪会把全部前置轮次裁光导致半屏空白。
+ * 硬上限高于视口补齐预算（760 行），彻底避免「视口补齐 ↔ 实时增量裁剪」震荡。
+ */
+export const ACTIVE_WINDOW_TRIM_MIN_TURNS = 4;
+export const ACTIVE_WINDOW_TRIM_HARD_CAP_ROWS = 960;
+
+/** 折叠态首屏不足一屏时，按真实 DOM 高度触发的视口历史补齐上限（单 session/epoch）。 */
+export const VIEWPORT_BACKFILL_MAX_PAGES = 3;
+export const VIEWPORT_BACKFILL_MAX_WINDOW_ROWS = 760;
 
 /** 会话切走进入 keepWarm（无活跃视图且无待确认命令）时的头部收缩阈值与目标行数。 */
 export const KEEP_WARM_WINDOW_MAX_ROWS = 180;
 export const KEEP_WARM_WINDOW_TARGET_ROWS = 120;
+
+export interface TrimWindowHeadOptions {
+  /** 活跃可见视图内至少保留的完整轮次数（含当前尾轮）。 */
+  minKeepTurns?: number;
+  /** minKeepTurns 的安全硬上限；超出后优先按硬上限回收，仍绝不截断最后 1 轮。 */
+  hardCapRows?: number;
+}
 
 const TERMINAL_PLAN_STATUSES: ReadonlySet<ToolCallRow["status"]> = new Set([
   "success",
@@ -163,6 +181,7 @@ export function trimWindowHeadToBudget(
   window: readonly ConversationRow[],
   targetRows: number,
   highWaterRows: number = targetRows,
+  options?: TrimWindowHeadOptions,
 ): ConversationRow[] | null {
   if (window.length <= highWaterRows) return null;
   const minKeepRows = PROTOCOL_V4_LIMITS.snapshotTailWindowRows;
@@ -180,19 +199,68 @@ export function trimWindowHeadToBudget(
   const maxAllowedCut = Math.min(lastTurnStart, window.length - minKeepRows);
   if (maxAllowedCut <= 0) return null;
 
-  // 收集所有位于 (0, maxAllowedCut] 区间内的完整轮起点。
-  const turnStarts: number[] = [];
-  for (let index = 0; index <= maxAllowedCut; index += 1) {
+  // 收集所有完整轮起点（含 0 与 lastTurnStart），供轮次下限与行预算联合裁决。
+  const allCompleteTurnStarts: number[] = [];
+  for (let index = 0; index < window.length; index += 1) {
     const row = window[index];
     if (!row || row.kind !== "turnHeader") continue;
     let start = index;
     while (start > 0 && isTurnLightBoundary(window[start - 1], row.turnId)) {
       start -= 1;
     }
-    if (start > 0 && start <= maxAllowedCut && turnStarts[turnStarts.length - 1] !== start) {
-      turnStarts.push(start);
+    if (allCompleteTurnStarts[allCompleteTurnStarts.length - 1] !== start) {
+      allCompleteTurnStarts.push(start);
     }
   }
+
+  const minKeepTurns = Math.max(1, Math.floor(options?.minKeepTurns ?? 1));
+  const hardCapRows =
+    options?.hardCapRows !== undefined && Number.isFinite(options.hardCapRows)
+      ? Math.max(effectiveTarget, Math.floor(options.hardCapRows))
+      : null;
+
+  if (minKeepTurns > 1 && allCompleteTurnStarts.length > 0) {
+    const protectedStartIndex = Math.max(0, allCompleteTurnStarts.length - minKeepTurns);
+    let floorCut = allCompleteTurnStarts[protectedStartIndex] ?? 0;
+    if (hardCapRows !== null && window.length - floorCut > hardCapRows) {
+      let candidateIndex = protectedStartIndex + 1;
+      while (
+        candidateIndex < allCompleteTurnStarts.length &&
+        allCompleteTurnStarts[candidateIndex]! <= maxAllowedCut &&
+        window.length - allCompleteTurnStarts[candidateIndex]! > hardCapRows
+      ) {
+        candidateIndex += 1;
+      }
+      floorCut =
+        candidateIndex < allCompleteTurnStarts.length
+          ? Math.min(allCompleteTurnStarts[candidateIndex]!, maxAllowedCut)
+          : maxAllowedCut;
+    }
+    if (floorCut <= 0) return null;
+
+    const effectiveDesiredStart = Math.min(desiredStart, floorCut);
+    const eligibleStarts = allCompleteTurnStarts.filter(
+      (start) => start > 0 && start <= maxAllowedCut,
+    );
+    if (eligibleStarts.length === 0) return null;
+
+    let cutIndex = 0;
+    for (const start of eligibleStarts) {
+      if (start <= effectiveDesiredStart) cutIndex = start;
+      else break;
+    }
+    if (cutIndex === 0) {
+      if (hardCapRows !== null && window.length > hardCapRows) {
+        cutIndex = Math.min(floorCut, maxAllowedCut);
+      } else {
+        return null;
+      }
+    }
+    return cutIndex > 0 ? window.slice(cutIndex) : null;
+  }
+
+  // 收集所有位于 (0, maxAllowedCut] 区间内的完整轮起点。
+  const turnStarts = allCompleteTurnStarts.filter((start) => start > 0 && start <= maxAllowedCut);
   if (turnStarts.length === 0) return null;
 
   // 优先选 <= desiredStart 的最晚起点（保留至少 effectiveTarget 行且起点完整）；
@@ -206,6 +274,26 @@ export function trimWindowHeadToBudget(
     cutIndex = turnStarts[0] ?? 0;
   }
   return cutIndex > 0 ? window.slice(cutIndex) : null;
+}
+
+/** 活跃可见会话头部裁剪：保留末尾多轮防折叠半屏空白，同时受硬上限约束。 */
+export function trimActiveWindowHead(window: readonly ConversationRow[]): ConversationRow[] | null {
+  return trimWindowHeadToBudget(
+    window,
+    ACTIVE_WINDOW_TRIM_TARGET_ROWS,
+    ACTIVE_WINDOW_TRIM_HIGH_WATER_ROWS,
+    {
+      minKeepTurns: ACTIVE_WINDOW_TRIM_MIN_TURNS,
+      hardCapRows: ACTIVE_WINDOW_TRIM_HARD_CAP_ROWS,
+    },
+  );
+}
+
+/** 切走进入 keepWarm 的后台会话头部裁剪：维持紧凑行数预算，不增加后台内存。 */
+export function trimKeepWarmWindowHead(
+  window: readonly ConversationRow[],
+): ConversationRow[] | null {
+  return trimWindowHeadToBudget(window, KEEP_WARM_WINDOW_TARGET_ROWS, KEEP_WARM_WINDOW_MAX_ROWS);
 }
 
 export function shouldInvalidatePlanDirectory(frame: ConversationTopicFrame): boolean {
@@ -261,10 +349,12 @@ export function trimSnapshotWindowOnAppend(
 ): ConversationSnapshot | null {
   if (!deltas.some((delta) => delta.op === "row.appended")) return null;
   if (!options.hasViewDemand && options.hasOptimisticCommands) return null;
-  const trimmed = trimWindowHeadToBudget(
-    snapshot.rows.window,
-    options.hasViewDemand ? ACTIVE_WINDOW_TRIM_TARGET_ROWS : KEEP_WARM_WINDOW_TARGET_ROWS,
-    options.hasViewDemand ? ACTIVE_WINDOW_TRIM_HIGH_WATER_ROWS : KEEP_WARM_WINDOW_MAX_ROWS,
-  );
+  const trimmed = options.hasViewDemand
+    ? trimActiveWindowHead(snapshot.rows.window)
+    : trimWindowHeadToBudget(
+        snapshot.rows.window,
+        KEEP_WARM_WINDOW_TARGET_ROWS,
+        KEEP_WARM_WINDOW_MAX_ROWS,
+      );
   return trimmed ? { ...snapshot, rows: { ...snapshot.rows, window: trimmed } } : null;
 }

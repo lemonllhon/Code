@@ -11,11 +11,14 @@ import {
 } from "@lcode/shared/lcode-protocol-v4";
 import { ConversationProjectionStore, hasOlderRows } from "./conversationProjectionStore.js";
 import {
+  ACTIVE_WINDOW_TRIM_HARD_CAP_ROWS,
   ACTIVE_WINDOW_TRIM_HIGH_WATER_ROWS,
   KEEP_WARM_WINDOW_MAX_ROWS,
   LEADING_TURN_COMPLETE_MAX_PAGES,
   applyOlderRowsPage,
   mergeLeadingTurnCompletionRows,
+  trimActiveWindowHead,
+  trimSnapshotWindowOnAppend,
   trimWindowHeadToBudget,
 } from "./conversationWindowBudget.js";
 import type { ConversationTransport } from "@/features/conversation/transport/transport.js";
@@ -382,4 +385,43 @@ test("applyOlderRowsPage converges firstRowId when tail-window paging exhausts o
   assert.ok(emptyExhausted);
   assert.equal(emptyExhausted.rows.firstRowId, 1001);
   assert.equal(hasOlderRows(emptyExhausted), false);
+});
+
+test("L16: trimActiveWindowHead preserves trailing collapsed turns within hard cap while keepWarm stays compact", () => {
+  // 复现 #46：2 轮历史（各 150 行）+ 当前 135 步运行轮（250 行）= 550 行，活跃态不得把前置轮裁光。
+  const turn1 = makeTurnRows("turn-1", 1, 150);
+  const turn2 = makeTurnRows("turn-2", 151, 150);
+  const runningTurn3 = makeTurnRows("turn-3", 301, 250, { state: "running" });
+  const threeTurns = [...turn1, ...turn2, ...runningTurn3];
+  assert.equal(trimActiveWindowHead(threeTurns), null);
+
+  // 追加增量时同样不把刚保留/补齐的前置轮裁掉，杜绝补齐与裁剪震荡。
+  const snap = makeSnapshot(threeTurns, threeTurns, 2);
+  assert.equal(
+    trimSnapshotWindowOnAppend(snap, [{ op: "row.appended", row: runningTurn3.at(-1)! }], {
+      hasViewDemand: true,
+      hasOptimisticCommands: false,
+    }),
+    null,
+  );
+
+  // 切走进入 keepWarm（hasViewDemand=false）后仍可按 180 行上限紧凑裁剪。
+  const warmTrimmed = trimSnapshotWindowOnAppend(
+    snap,
+    [{ op: "row.appended", row: runningTurn3.at(-1)! }],
+    { hasViewDemand: false, hasOptimisticCommands: false },
+  );
+  assert.ok(warmTrimmed);
+  assert.equal(warmTrimmed.rows.window[0]?.turnId, "turn-3");
+
+  // 超过 960 行硬上限时仍按完整轮边界回收最旧轮次，且尽量保留末尾多轮、绝不截断尾轮。
+  const big1 = makeTurnRows("big-1", 1, 450);
+  const big2 = makeTurnRows("big-2", 451, 300);
+  const big3 = makeTurnRows("big-3", 751, 350, { state: "running" });
+  const overCap = trimActiveWindowHead([...big1, ...big2, ...big3]);
+  assert.ok(overCap);
+  assert.ok(overCap.length <= ACTIVE_WINDOW_TRIM_HARD_CAP_ROWS);
+  assert.equal(overCap[0]?.turnId, "big-2");
+  assert.equal(overCap[0]?.kind, "turnHeader");
+  assert.equal(overCap.length, 650);
 });

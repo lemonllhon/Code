@@ -30,10 +30,6 @@ import {
   roundedDuration,
 } from "./conversationProjectionHelpers.js";
 import {
-  ACTIVE_WINDOW_TRIM_HIGH_WATER_ROWS,
-  ACTIVE_WINDOW_TRIM_TARGET_ROWS,
-  KEEP_WARM_WINDOW_MAX_ROWS,
-  KEEP_WARM_WINDOW_TARGET_ROWS,
   LEADING_TURN_COMPLETE_MAX_PAGES,
   applyOlderRowsPage,
   hasOlderRows,
@@ -43,8 +39,9 @@ import {
   shouldInvalidateFileChangesScope,
   shouldInvalidatePlanDirectory,
   shouldInvalidateTurnNavigatorDirectory,
+  trimActiveWindowHead,
+  trimKeepWarmWindowHead,
   trimSnapshotWindowOnAppend,
-  trimWindowHeadToBudget,
 } from "./conversationWindowBudget.js";
 
 export { hasOlderRows, shouldAutoLoadIncompleteLeadingTurn };
@@ -523,7 +520,7 @@ export class ConversationProjectionStore {
     }
     this.historyRetentionConsumers.delete(consumerId);
     if (this.historyRetentionConsumers.size === 0 && !this.state.loadingOlder) {
-      this.trimWindowHead(ACTIVE_WINDOW_TRIM_TARGET_ROWS, ACTIVE_WINDOW_TRIM_HIGH_WATER_ROWS);
+      this.trimWindowHead(trimActiveWindowHead);
     }
   }
 
@@ -531,10 +528,12 @@ export class ConversationProjectionStore {
     this.setHistoryRetention(consumerId, false);
   }
 
-  private trimWindowHead(targetRows: number, highWaterRows: number): void {
+  private trimWindowHead(
+    trim: (rows: readonly ConversationRow[]) => ConversationRow[] | null,
+  ): void {
     const current = this.state.snapshot;
     if (!current) return;
-    const trimmed = trimWindowHeadToBudget(current.rows.window, targetRows, highWaterRows);
+    const trimmed = trim(current.rows.window);
     if (!trimmed) return;
     this.turnNavigatorHydrationTerminal = null;
     this.setState({ snapshot: { ...current, rows: { ...current.rows, window: trimmed } } });
@@ -1463,7 +1462,7 @@ export class ConversationProjectionStore {
   private trimKeepWarmWindowIfEligible(): void {
     if (this.hasViewDemand || this.state.loadingOlder || this.state.optimisticCommands.length > 0)
       return;
-    this.trimWindowHead(KEEP_WARM_WINDOW_TARGET_ROWS, KEEP_WARM_WINDOW_MAX_ROWS);
+    this.trimWindowHead(trimKeepWarmWindowHead);
   }
 
   private reconcileAcceptedInputProjection(snapshot: ConversationSnapshot): void {

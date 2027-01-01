@@ -635,6 +635,7 @@ function WorkflowOwnerRecoveryFixture() {
       | "onAssemblyFault"
       | "onRuntimeRestart"
       | "plans"
+      | "rowsRange"
     > = {
       subscribe: async ({ topic, retryWorkflowExecution }) => {
         const targetSessionId = topic.slice("conversation/".length);
@@ -958,6 +959,28 @@ function WorkflowOwnerRecoveryFixture() {
       onAssemblyFault: () => () => {},
       onRuntimeRestart: () => () => {},
       plans: async () => ({ plans: [], atSeq: 1, atLogEpoch: logEpoch }),
+      rowsRange: async (params) => {
+        const allRows = Reflect.get(globalThis, "__projectedHistoryRows") as
+          | ConversationRow[]
+          | undefined;
+        const log = Reflect.get(globalThis, "__projectedRowsRangeRequests") as
+          | unknown[]
+          | undefined;
+        log?.push(params);
+        if (!allRows) {
+          return { rows: [], atSeq: 1, atRevision: 1, atLogEpoch: logEpoch, hasMore: false };
+        }
+        const beforeRowId = params.beforeRowId ?? Number.POSITIVE_INFINITY;
+        const eligible = allRows.filter((row) => row.rowId < beforeRowId);
+        const start = Math.max(0, eligible.length - params.limit);
+        return {
+          rows: eligible.slice(start),
+          atSeq: 1,
+          atRevision: 1,
+          atLogEpoch: logEpoch,
+          hasMore: start > 0,
+        };
+      },
     };
     const layer = new SessionDataLayer({ transport: transport as ConversationTransport });
     return {

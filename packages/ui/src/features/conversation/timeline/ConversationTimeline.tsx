@@ -111,6 +111,10 @@ import {
   TimelineWheelDampingController,
 } from "./timelineWheelScroll.js";
 import { useConversationTimelineFind } from "./useConversationTimelineFind.js";
+import {
+  useSingleFlightLoadOlder,
+  useTimelineViewportHistoryBackfill,
+} from "./useTimelineViewportHistoryBackfill.js";
 import { ConversationSelectionTooltip } from "./ConversationSelectionTooltip.js";
 import {
   buildTimelineVirtualItemKey,
@@ -167,8 +171,8 @@ interface ConversationTimelineProps {
   canLoadOlder?: boolean;
   /** loadOlder 在途，抑制重复触发。 */
   loadingOlder?: boolean;
-  /** 拉取更早一窗历史（接近顶部时自动预取）。 */
-  onLoadOlder?: () => Promise<void> | void;
+  /** 拉取更早一窗历史（接近顶部预取或折叠态视口不足一屏时有界补齐）。 */
+  onLoadOlder?: (limit?: number) => Promise<void> | void;
   /** 与旧 ChatView 对齐：composer dock 属于同一个滚动视口，sticky 到滚动容器底部。 */
   bottomDock?: ReactNode;
   /** 分享选择面板所在的共享父容器；用于把 dock 的真实位置写入同一坐标系。 */
@@ -364,37 +368,12 @@ function ConversationTimelineImpl({
         currentContentWidth !== stableContentWidth)
     );
   }, []);
-  // loadOlder 相关值经 ref 读取，保持 handleScroll 稳定引用。
-  const loadOlderRef = useRef({ canLoadOlder, loadingOlder, onLoadOlder });
-  loadOlderRef.current = { canLoadOlder, loadingOlder, onLoadOlder };
-  // 根因：单次大滚轮或 wheel/scroll 同帧连续事件会在 React 提交父组件 loadingOlder=true 前
-  // 再次进入预取分支，导致单飞契约被同帧并发击穿；同步锁住本次调用直至 Promise 结束或切会话。
-  const loadOlderInFlightRef = useRef(false);
-  const loadOlderFlightTokenRef = useRef(0);
-  const triggerLoadOlder = useCallback(() => {
-    const {
-      canLoadOlder: canLoad,
-      loadingOlder: loading,
-      onLoadOlder: load,
-    } = loadOlderRef.current;
-    if (!canLoad || loading || loadOlderInFlightRef.current || !load) return;
-    loadOlderInFlightRef.current = true;
-    const token = loadOlderFlightTokenRef.current + 1;
-    loadOlderFlightTokenRef.current = token;
-    try {
-      const pending = load();
-      void Promise.resolve(pending).finally(() => {
-        if (loadOlderFlightTokenRef.current === token) {
-          loadOlderInFlightRef.current = false;
-        }
-      });
-    } catch (error) {
-      if (loadOlderFlightTokenRef.current === token) {
-        loadOlderInFlightRef.current = false;
-      }
-      throw error;
-    }
-  }, []);
+  const {
+    latestRef: loadOlderRef,
+    inFlightRef: loadOlderInFlightRef,
+    trigger: triggerLoadOlder,
+    reset: resetLoadOlderFlight,
+  } = useSingleFlightLoadOlder({ canLoadOlder, loadingOlder, onLoadOlder });
   const backgroundScrollLockedRef = useRef(backgroundScrollLocked);
   backgroundScrollLockedRef.current = backgroundScrollLocked;
   const followingRef = useRef(initialFollowing());
@@ -1334,8 +1313,7 @@ function ConversationTimelineImpl({
   // 恢复；首个 layout 立即写入防闪动，下一帧再校正异步测高，但必须把滚动权让给用户。
   useLayoutEffect(() => {
     clearUserScrollIntent();
-    loadOlderFlightTokenRef.current += 1;
-    loadOlderInFlightRef.current = false;
+    resetLoadOlderFlight();
     resetStickToBottomConvergence(stickToBottomConvergenceRef.current);
     heightCacheRef.current?.clear();
     // prepend 锚定基线一并重置：rowId 跨会话可重复，禁止拿旧会话首行比较。
@@ -1403,6 +1381,7 @@ function ConversationTimelineImpl({
   }, [
     clearUserScrollIntent,
     commitFollowing,
+    resetLoadOlderFlight,
     restoreScrollMemory,
     scrollMemoryKey,
     scrollToBottom,
@@ -1571,13 +1550,31 @@ function ConversationTimelineImpl({
     }
   }, [pendingGuideKey, rowCount, syncTurnNavigatorViewport, totalSize]);
 
-  // 行清空（如 editUserQuery 大范围 rewind）：重置为跟随并收起按钮，
-  // 后续重新出现的行走上面的锚定 effect 贴底。
+  useTimelineViewportHistoryBackfill({
+    sessionKey,
+    logEpoch: rowContext.logEpoch,
+    canLoadOlder,
+    loadingOlder,
+    switching,
+    backgroundScrollLocked,
+    centeredEmptyLayout,
+    rowCount,
+    windowRowLength: rows.length,
+    firstRowId: rows[0]?.rowId ?? null,
+    totalSize,
+    scrollRef,
+    messageLayerRef,
+    liveTailRef,
+    followingRef,
+    hasPendingDetachedRestoreRef: pendingDetachedScrollRestoreRef,
+    isLoadOlderInFlightRef: loadOlderInFlightRef,
+    hasOnLoadOlder: Boolean(onLoadOlder),
+    onBackfillPage: triggerLoadOlder,
+  });
+
   useEffect(() => {
     if (rowCount === 0) {
-      if (pendingDetachedScrollRestoreRef.current?.key === scrollMemoryKey) {
-        return;
-      }
+      if (pendingDetachedScrollRestoreRef.current?.key === scrollMemoryKey) return;
       commitFollowing(initialFollowing());
       if (backToBottomVisible) setBackToBottomVisible(false);
     }
@@ -1597,8 +1594,8 @@ function ConversationTimelineImpl({
     if (backgroundScrollLocked) wheelDampingRef.current?.cancel();
   }, [backgroundScrollLocked]);
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       wheelDampingRef.current?.cancel();
       if (programmaticScrollFrameRef.current !== null) {
         window.cancelAnimationFrame(programmaticScrollFrameRef.current);
@@ -1608,8 +1605,9 @@ function ConversationTimelineImpl({
         window.cancelAnimationFrame(scrollObserverSyncFrameRef.current);
         scrollObserverSyncFrameRef.current = null;
       }
-    };
-  }, []);
+    },
+    [],
+  );
 
   // raw projection row 与按 turn 合并后的 render unit 不是同一计量单位；
   // 分开暴露才能让恢复/分页验证不再把可见 unit 误当成持久 row。

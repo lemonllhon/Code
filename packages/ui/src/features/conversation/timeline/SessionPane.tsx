@@ -4810,10 +4810,8 @@ export function SessionPane({
     void lease?.store.retry();
   }, [lease]);
 
-  // loadOlder 触发（接近顶部自动预取）。store 内部单飞防重入。
-  const handleLoadOlder = useCallback(() => {
-    return lease?.store.loadOlder();
-  }, [lease]);
+  // loadOlder 触发（接近顶部预取或折叠态视口补齐）。store 内部单飞防重入。
+  const handleLoadOlder = useCallback((limit?: number) => lease?.store.loadOlder(limit), [lease]);
 
   const handleLoadAllOlder = useCallback(() => {
     return lease

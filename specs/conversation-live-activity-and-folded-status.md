@@ -603,3 +603,57 @@ cold: reasoning part(time.start, time.end) ────────┴→ Produc
     - `conversationAssistantWorkItems` 单测：带旁白的已完成思考、首条思考、`streaming`/`interrupted` 思考及 CUA 思考保留；夹在工具间的无旁白已完成过渡思考隐藏；
     - `transcript-hydration-reasoning.test.ts` 与实时投影单测：有 `time.start/end` 的思考在 `desktop-continuous` 与 `web-remote-replayable` 两条链路产出一致 `durationMs`，缺少 `time` 的旧数据保持原 `createdAt`。
   - 浏览器 Playwright E2E 验证：`conversation-history-diagnostics.test.mjs` 及新建/扩展断言验证桌面与 390px 窄屏下「时刻」按钮完整展示（`width` 足以容纳完整文本无截断）、无误报警告、单条 `Bash` 展示 `description`、构建/测试命令不误合并为 `查阅`。
+
+## 2027-01-01（续十一）：执行卡顶栏单行防碰撞与折叠态有界视口历史补齐（#46）
+
+用户工单 `#46` 现场截图（`599×868` 窄桌面窗，1542.2万 tokens、当前轮「继续」已执行 135 步）复盘确认两项桌面窄窗与移动端共用布局缺陷：
+
+1. **执行卡顶栏窄窗/移动端溢出重叠**：`ConversationHistoryTrigger`（`variant="card"`）的 `<button>` 缺少 `overflow-hidden`，却在 `@sm/work-card`（`384px`）起锁定标题与步数胶囊 `shrink-0`、在 `@md/work-card`（`448px`）起全显所有分类胶囊（`检索`/`命令`/`编辑`/`Git`/`子代理`）且全部 `shrink-0`，导致 `384px–671px` 窄桌面/分屏/手机及 `320px` 极窄屏带告警/选中时刻时，用时胶囊与展开箭头直接溢出盖到 `HistoryWarning`（`⚠️`）与 `ConversationMomentPicker`（`时刻`）之上。按用户确认：窄屏保持**单行紧凑顶栏**，隐藏次级分类/步数胶囊；标题若无法完整显示则整段视觉隐藏（仅保留旋转/状态图标 + 用时 + 箭头 + 右侧警告/时刻，不出现「正在…」半截省略号），不折成两行撑高折叠卡片。
+2. **折叠态高压缩比导致视口下半屏大片空白**：多步运行轮（如 135 步、200+ 行）折叠为统一执行卡后仅约 216px 高，但现有活跃窗口裁剪（`ACTIVE_WINDOW_TRIM_HIGH_WATER_ROWS = 360` / `TARGET = 180`）仅按行数裁切会一次性把前置全部历史轮次裁光，冷加载/重连的 `snapshotTailWindowRows = 60` + `completeIncompleteLeadingTurn` 也只保留当前 1 轮。整页内容高度远低于视口时，`messageLayerRef` 的 `flex-1` 将当前轮顶在最上方，下方空出约 340px 且无滚动条提示上方仍有历史。
+
+### 规则与所有权
+
+```text
+首屏 / 首轮补齐完成 / 用户折叠大轮次导致高度收缩
+  └─> ConversationTimeline (useTimelineViewportHistoryBackfill, 只读 DOM 观察)
+        ├─ 仅 following=true && canLoadOlder && !loadingOlder && !switching && !locked 时触发
+        ├─ scrollHeight > clientHeight + 24px ──> 已填满视口，停止（0 额外请求）
+        └─ scrollHeight <= clientHeight + 24px ─> 复用现有 onLoadOlder(rowsRangeMaxLimit)
+              └─> ConversationProjectionStore（唯一窗口行所有者）前插历史并保持贴底
+                    （单 sessionKey+logEpoch 上限 3 页，窗口 ≥ 760 行或无进展即停）
+
+实时流式增量 row.appended / 历史保留租约释放（desktop-continuous 与 web-remote-replayable 共用）
+  ├─ 活跃可见（hasViewDemand = true）：
+  │    trimWindowHeadToBudget 保留至少 4 个完整轮次（在 960 行硬上限内；硬上限 > 补齐 760 行预算，
+  │    杜绝「补齐 ↔ 裁剪」震荡；超 960 行仍按行数优先回收且绝不截断最后 1 轮）
+  └─ 切走后台（keepWarm）：
+       沿用 180 → 120 行紧凑回收（无轮次下限），不增加后台内存
+```
+
+- **执行卡顶栏单行防碰撞所有者**（`packages/ui/src/features/conversation/timeline/ConversationHistoryTrigger.tsx`）：
+  - `variant="card"` 维持全断点单行（`min-h-10`），不引入第二行折行或重复 DOM 节点；`HistoryWarning` 与 `momentPicker` 维持 `data-conversation-history-header` 直接子项，标题 `<span>` 维持 `button[data-history-open] > span` 首个子元素。
+  - `<button data-history-open>` 始终具备 `relative min-w-0 flex-1 overflow-hidden`，物理杜绝任何子项溢出覆盖 `HistoryWarning` 与 `ConversationMomentPicker`。
+  - **标题完整显示优先、放不下即隐藏（只留状态图标）**：标题 `<span>` 保持 `whitespace-nowrap` 与 `button[data-history-open] > span` 首个直接子项契约；通过纯计算函数 `shouldHideCardHeaderTitle` 与无回环 `ResizeObserver` 实测 `<button>` 减去图标、用时胶囊与展开箭头后的可用宽度：当标题完整宽度（`scrollWidth`）无法在可用宽度内完整放下时，为标题施加 `sr-only`（视觉上完全隐藏，仅留旋转/状态图标，不展示「正在…」截断残字，同时保留屏幕阅读器可访问名称、悬停 `title` 与 DOM 结构稳定）。
+  - 中段次级元信息（`stepsText`、`categories`、`toolAction`）统一收入单一可收缩容器（`hidden min-w-0 flex-[0_999_auto] items-center gap-1.5 overflow-hidden @lg/work-card:flex`）：
+    - 卡宽 `< 512px`（`< @lg/work-card`，覆盖 `320px / 390px / 430px` 手机与窄分屏）：隐藏步数、分类胶囊与尾部操作摘要，单行只保留 `[状态图标] [完整标题（放不下则隐藏）] [用时胶囊] [>]` | `[⚠️]` | `[时刻]`；
+    - 卡宽 `512px–671px`（`@lg/work-card` 至 `< @2xl/work-card`，覆盖 `599px` 窄桌面窗）：展示步数胶囊与截断操作摘要，隐藏分类胶囊；
+    - 卡宽 `>= 672px`（`@2xl/work-card`，宽屏桌面）：展示步数、分类胶囊（`@2xl/work-card:inline-flex`）与操作摘要；若选中长标题「时刻」收窄 `<button>`，中段容器按 `flex-[0_999_auto]` 优先让出空间，始终保护用时与右侧按钮不碰撞。
+  - 用时胶囊保持完整 `shrink-0 whitespace-nowrap` 展示；当极窄态（如 320px/390px 选中长「时刻」后按钮宽度已无法完整容纳 `[图标 + 用时 + 箭头]`）下仍放不下时，一并由 `resolveCardHeaderFit` 以 `sr-only` 隐藏，杜绝半截截断或溢出覆盖右侧按钮。
+- **窗口预算与防震荡裁剪所有者**（`packages/ui/src/features/conversation/timeline/conversationWindowBudget.ts`、`conversationProjectionStore.ts`）：
+  - 新增纯常量：`VIEWPORT_BACKFILL_MAX_PAGES = 3`、`VIEWPORT_BACKFILL_MAX_WINDOW_ROWS = 760`、`ACTIVE_WINDOW_TRIM_MIN_TURNS = 4`、`ACTIVE_WINDOW_TRIM_HARD_CAP_ROWS = 960`。
+  - `trimWindowHeadToBudget` 支持可选 `{ minKeepTurns, hardCapRows }`：缺省保持旧单行预算契约（`keepWarm` 与既有单测不变）；活跃视图（`hasViewDemand === true`，含 `trimSnapshotWindowOnAppend` 与 `setHistoryRetention(false)` 回收）传入 `{ minKeepTurns: 4, hardCapRows: 960 }`，在不超过 960 行硬上限的前提下至少保留末尾 4 个完整轮次，避免折叠多步轮把前置历史裁光或与视口补齐震荡。
+- **视口历史有界补齐所有者**（`packages/ui/src/features/conversation/timeline/useTimelineViewportHistoryBackfill.ts`、`ConversationTimeline.tsx`、`SessionPane.tsx`）：
+  - `ConversationTimeline` 的 `onLoadOlder` 接受可选 `limit?: number`，透传至 `ConversationProjectionStore.loadOlder(limit)`（默认仍为 `snapshotTailWindowRows = 60`）。
+  - `useTimelineViewportHistoryBackfill` 为只读 DOM 观察者，通过纯判定函数 `shouldRequestViewportHistoryBackfill` 与 rAF + `ResizeObserver`（监听 `scrollElement`、`messageLayerRef`、`liveTailRef`）检查：当处于贴底跟随态、存在更早历史、非加载中/非切会话/非锁滚动/非草稿空态、窗口行数 `< 760`、当前 `(sessionKey, logEpoch)` 补齐页数 `< 3` 且 `scrollHeight <= clientHeight + 24px` 时，触发一次 `onLoadOlder(PROTOCOL_V4_LIMITS.rowsRangeMaxLimit)`；无进展（`firstRowId` 未减小）即停，防止空响应或失败死循环。
+  - 纯单轮会话（`canLoadOlder === false`）不发请求，维持顶部对齐；离底阅读态（`following === false`）不抢滚动权。桌面 `desktop-continuous` 与手机 `web-remote-replayable` 共用同一链路。
+
+### 验收
+
+- **L16**：
+  - 单元单测：
+    - `ConversationExecutionCard.test.tsx`：验证卡片 `<button>` 具备 `overflow-hidden`、`shouldHideCardHeaderTitle` 在标题放得下返回 `false` / 放不下返回 `true`、步数胶囊仅 `@lg/work-card` 可见、分类胶囊仅 `@2xl/work-card` 可见，且 `HistoryWarning` 与 `momentPicker` 直接子项契约与 `button[data-history-open] > span` 保持不变；
+    - `conversationWindowBudget.test.ts`：验证活跃视图裁剪在 960 行硬上限内保留末尾多轮（单轮 250 行 + 2 轮已折叠前置轮不裁光）、超 960 行硬上限按轮次边界兜底回收、且不截断最后 1 轮、`keepWarm` 仍紧凑回收至 `<= 180` 行；
+    - `useTimelineViewportHistoryBackfill.test.ts`：验证纯函数 `shouldRequestViewportHistoryBackfill` 在 `scrollHeight <= clientHeight + 24`、达到 3 页上限、达到 760 行上限、离底（`following=false`）、无进展（`firstRowId` 不变）、隐藏视口（`clientHeight=0`）等边界下的严格判定。
+  - 浏览器 Playwright E2E 验证（覆盖 `1280px`、`599px`、`390px`、`320px`，中英文，带告警 `⚠️` 与选中长时刻）：
+    - 在全部宽度下，`conversation-work-card-duration`、`HistoryWarning`、`conversation-moment-picker` 彼此零像素重叠、`<button>` 零水平溢出（`scrollWidth <= clientWidth + 1`）；`599px` 不显示分类胶囊、`390px / 320px` 仅单行展示且不显示步数与分类胶囊、标题放不下时视觉隐藏为 `sr-only`（仅留图标，不出现「正在…」截断）、`1280px` 完整展示步数与分类胶囊；
+    - 多轮折叠会话（当前运行轮 135 步折叠为卡片，初始仅装入该轮且 `canLoadOlder=true`）在 `599px` 与 `390px` 下自动有界补齐前置折叠轮次，直至填满视口（`scrollHeight > clientHeight` 且卡片下方无大块空白），当前「继续」与运行卡片稳定贴于底部输入框上方；纯单轮会话（`canLoadOlder=false`）发 0 次 `rowsRange` 请求。
