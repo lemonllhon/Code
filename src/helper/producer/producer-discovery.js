@@ -265,18 +265,23 @@ export function createProducerDiscovery({
     // 平台未给 stableId/window_id 时仍允许读取树并返回 window_id:null；内部 selection key
     // 只用于保存本次观察，绝不冒充可回传的窗口身份。此类 snapshot 的动作会在复核时拒绝。
     const identity = stableIdentity ?? `selection:${selection}`;
+    // 后台浏览器可能有未聚焦的原生保存提示，标签操作需要单独识别这类兄弟弹窗。
+    let siblingPopup = false,
+      siblingForeground = false;
+    for (const candidate of windows) {
+      if (candidate === window || !candidate.record.onscreen) continue;
+      const dialog =
+        popupRole(readProperty(candidate.handle, "role")) || popupRole(candidate.record.subrole);
+      const raw = readProperty(candidate.handle, "raw");
+      siblingPopup ||= dialog || raw?.modal === true || raw?.ax_modal === true;
+      // 保留其他动作对前台兄弟弹窗的现有判断。
+      siblingForeground ||= dialog && candidate.record.focused;
+    }
     return {
       app,
       window,
-      // 常规多窗口可能都标成 active。语义动作只需额外拦截前台弹窗，事件输入仍检查本窗焦点。
-      siblingForeground: windows.some(
-        (candidate) =>
-          candidate !== window &&
-          candidate.record.focused &&
-          candidate.record.onscreen &&
-          (popupRole(readProperty(candidate.handle, "role")) ||
-            popupRole(candidate.record.subrole)),
-      ),
+      siblingPopup,
+      siblingForeground,
       targetKey: `${pid}\u0000${identity}`,
       windowIdentityStable: stableIdentity !== null,
     };

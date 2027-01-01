@@ -126,6 +126,7 @@ export interface Xa11yScreenshotData {
 
 export interface Xa11yAppState {
   tree_complete: boolean;
+  native_tab_background_press?: true;
   state_id: string;
   mode: "full" | "incremental";
   base_state_id: string | null;

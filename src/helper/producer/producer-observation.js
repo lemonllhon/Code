@@ -205,6 +205,9 @@ export function createProducerObserver({
     return {
       state_id: stateId,
       tree_complete: tree.complete,
+      ...(platform === "win32" && tree.complete && supportedBrowser(app)
+        ? { native_tab_background_press: true }
+        : {}),
       mode: full ? "full" : "incremental",
       base_state_id: full ? null : baseline.stateId,
       app,
@@ -280,16 +283,21 @@ export function createProducerObserver({
       // 静默预读可能重建 Chromium 全部 UIA 句柄。关闭非当前标签需要对齐展示树与最新树，
       // 并将同一份证据带到派发前的最后一次检查。其余控件沿用原来的原生身份校验。
       const tabClose =
-        checkTab &&
         platform === "win32" &&
         (supportedBrowser(shown?.app) || supportedBrowser(snapshot.app)) &&
-        appRef?.pid === snapshot.app.pid &&
-        appRef?.window_id === snapshot.window.window_id &&
         (isBrowserTabButton(shown?.entries, target.index) ||
           isBrowserTabButton(snapshot.entries, target.index));
+      // Chrome 重新创建 UIA 关闭按钮时，无稳定 ID 的普通控件比对会拒绝后台语义按压。
+      // 仅显式绑定且已展示的单击使用标签签名，其他调用不能靠复用同一原生句柄跳过校验。
+      const backgroundTab = tabClose && semantic && !context.requireForeground;
       const tabSignature =
-        tabClose && shown
-          ? browserTabSignature(shown, target.index, shown.app, shown.window)
+        tabClose &&
+        checkTab &&
+        shown &&
+        appRef?.pid === snapshot.app.pid &&
+        Number.isSafeInteger(appRef.window_id) &&
+        appRef.window_id === snapshot.window.window_id
+          ? browserTabSignature(shown, target.index, shown.app, shown.window, backgroundTab)
           : undefined;
       // 无稳定标识时只在明确后台语义操作中做严格整树比对。原事件和自动输入策略不变。
       const compareTree =
@@ -311,7 +319,13 @@ export function createProducerObserver({
         (tabClose
           ? !tabSignature ||
             tabSignature !==
-              browserTabSignature(snapshot, target.index, snapshot.app, snapshot.window)
+              browserTabSignature(
+                snapshot,
+                target.index,
+                snapshot.app,
+                snapshot.window,
+                backgroundTab,
+              )
           : compareTree
             ? !sameBackgroundControl(shown, snapshot, target.index)
             : !sameObservedElement(previous, entry, shown.entries, snapshot.entries))
@@ -327,6 +341,7 @@ export function createProducerObserver({
         snapshot,
         resolved,
         tabSignature,
+        backgroundTab,
         compareTree,
       };
     }

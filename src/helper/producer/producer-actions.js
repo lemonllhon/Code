@@ -125,7 +125,8 @@ export function createProducerActions({
     const singleLeft =
       params.mouseButton === "left" && params.clickCount === 1 && params.modifiers.length === 0;
     const checkTab =
-      context.requireForeground && singleLeft && ["event", "a11y"].includes(params.strategy);
+      singleLeft &&
+      (params.strategy === "a11y" || (context.requireForeground && params.strategy === "event"));
     const target = await resolveActionTarget(params, context, checkTab);
     const canPress =
       target.kind === "element" && singleLeft && target.entry.row.actions.includes("press");

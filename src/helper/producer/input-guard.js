@@ -98,7 +98,13 @@ function liveTarget(target, tree) {
     (entry.row.enabled && !current.row.enabled) ||
     (target.tabSignature
       ? target.tabSignature !==
-        browserTabSignature(tree, entry.row.index, target.snapshot.app, target.snapshot.window)
+        browserTabSignature(
+          tree,
+          entry.row.index,
+          target.snapshot.app,
+          target.snapshot.window,
+          target.backgroundTab,
+        )
       : target.compareTree
         ? !sameBackgroundControl(target.snapshot, tree, entry.row.index)
         : !sameObservedElement(entry, current, target.snapshot.entries, tree.entries))
@@ -196,21 +202,22 @@ export function createInputGuard({
     const baseline = frame?.guard ?? baselines.get(context.key)?.get(key);
     const revalidate = async () => {
       const current =
-        semantic && !tabTarget && !context.requireForeground
+        semantic && !context.requireForeground && (!tabTarget || tabTarget.backgroundTab)
           ? await resolveAppAndWindow(canonicalAppRef(resolved.app.record, resolved.window.record))
           : await verifyStillForeground(context, resolved, frame);
       checkActive(context);
       checkWindowForInput(current);
       if (
         tabTarget &&
-        (current.app.record.name !== tabTarget.snapshot.app.name ||
+        (current.siblingPopup ||
+          current.app.record.name !== tabTarget.snapshot.app.name ||
           !current.window.record.onscreen ||
           current.window.record.title !== tabTarget.snapshot.window.title ||
           !sameWindowGeometry(current.window.record.bounds, tabTarget.snapshot.window.bounds))
       )
         stale();
       if (!current.windowIdentityStable || key !== current.targetKey) stale();
-      if (strictAction) {
+      if (strictAction || tabTarget?.backgroundTab) {
         checkSemanticWindow(current, baseline);
         checkSemanticWindow(current, targets[0].snapshot);
       }
@@ -224,7 +231,9 @@ export function createInputGuard({
     const current = await revalidate();
     const tree = await captureElementTree(current.window.handle, maxElements, context);
     checkActive(context);
-    checkOverlays(baseline, tree);
+    // 标签签名在展示、预读、临发三棵树上逐次拒绝所有真实弹窗。通用弹窗比对会把
+    // 无坐标、重建了句柄的空工具栏播报当成新弹窗，仅普通动作继续使用通用比对。
+    if (!tabTarget) checkOverlays(baseline, tree);
     for (const target of targets) {
       if (target.snapshot !== snapshots.get(context.key)?.get(key)) stale();
       if (target.kind === "element") {
