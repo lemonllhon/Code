@@ -37,13 +37,16 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
             assert.ok(names.includes("Glob"));
             assert.ok(names.includes("Grep"));
             assert.ok(names.includes("ToolSearch"));
+            // 搜索和同批被拒的调用不能展开同服工具。成功调用后才会预选小型服务，
+            // 稳定后续请求的工具目录，同时仍需隔离其他服务。
+            assert.equal(names.includes("mcp__fixture__unused"), external && steps >= 3);
+            assert.ok(!names.includes("mcp__unrelated__other"));
             if (steps === 1) {
               assert.ok(!names.includes(hiddenTool));
               if (!child) assert.ok(!names.includes("CronCreate"));
             } else {
               assert.ok(names.includes(hiddenTool));
               if (!child) assert.equal(names.includes("CronCreate"), !external);
-              assert.ok(!names.includes("mcp__fixture__unused"));
             }
             if (steps === 1)
               return {
@@ -126,7 +129,7 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
                 "CronUpdate",
                 "CronDelete",
                 "CronList",
-                ...(external ? [hiddenTool, "mcp__fixture__unused"] : []),
+                ...(external ? [hiddenTool, "mcp__fixture__unused", "mcp__unrelated__other"] : []),
               ],
               nativeSearchEnhancementsEnabled: false,
             },
@@ -166,8 +169,8 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
                   return { content: [{ type: "text", text: "fixture result" }] };
                 },
               } as unknown as McpPort,
-              ["inspect", "unused"].map((toolName) => ({
-                serverName: "fixture",
+              ["inspect", "unused", "other"].map((toolName) => ({
+                serverName: toolName === "other" ? "unrelated" : "fixture",
                 toolName,
                 inputSchema: { type: "object", properties: {} },
                 annotations: { readOnlyHint: true },

@@ -5,8 +5,8 @@
 状态：已实现并完成本地验证；不代表安装版已经更新或真实供应商效果已验证。
 
 - grouped 请求中，具有注册表 `mcpPresentation` 来源的 MCP 工具进入发现目录；未使用的完整 schema 不再常驻。现有 repl 分组保持原规则，未知非 MCP 扩展不改变行为，不凭名称前缀识别来源。
-- ToolRegistry 唯一拥有完整契约和权限；CapabilityExposure 只拥有当前 turn 的派生选集。外部 MCP 按命中工具展开，不能因一个命中展开整个 server。搜索覆盖 canonical 名称、原始 tool 名、server 名和描述，沿用最多 8 项/160 字符摘要预算；输出新增 `mcp` 分组。
-- 精确 canonical 工具名及最近成功调用可预选该工具；宽泛任务文本、server 名及结果正文不展开整服。新 turn 重算，恢复仅接受当前契约指纹匹配的结构化 hint。
+- ToolRegistry 唯一拥有完整契约和权限；CapabilityExposure 只拥有当前 turn 的派生选集。ToolSearch 只展开命中的工具。搜索覆盖 canonical 名称、原始 tool 名、server 名和描述，沿用最多 8 项/160 字符摘要预算；输出新增 `mcp` 分组。
+- 精确 canonical 工具名及最近成功调用可预选该工具。为减少有状态会话反复扩容，当前可选工具不超过 24 项的 MCP 服务在被明确点名或近期已有成功调用时预选同服工具。点名依据为完整命名空间、带连字符或下划线的服务名、带 MCP 语义的服务名。搜索命中、被拒调用和结果正文不会触发同服预选，其他未命中服务仍隐藏。新 turn 重算，恢复仅接受当前契约指纹匹配的结构化 hint。
 - 结果持久化成功后展开下一请求；同批越界无副作用。allow/deny、别名、注册变更、取消和 retry 门禁保持。full/shadow 和缺少 ToolSearch 时保留完整路径。
 - grouped 父会话派生的 subagent/workflow child 也按工具发现外部 MCP；子代理继承父策略。子任务原内置工具集合保持 full，只隐藏有可信注册来源的外部 MCP，不把主会话的 workflow/协作分组策略强加给 child。显式禁用 ToolSearch 的 allow/deny 仍优先；内部 model-only/摘要请求和自定义主提示的原路径不改变。
 - 首发容量预检与实际请求共用同一经过原禁用过滤的工具投影，不再估算完整 registry 的隐藏 MCP schema，避免裁剪后仍被误判需要前台压缩。
