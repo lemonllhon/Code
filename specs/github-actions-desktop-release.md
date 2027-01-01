@@ -81,6 +81,13 @@ sequenceDiagram
 - 默认工具沿用 electron-builder 的宿主架构、校验和与镜像下载机制。保留自定义工具入口。每次 `dmgbuild` 自身的卸载退避结束后，若仍占用，清理最多尝试三次，间隔 1、2 秒；再次制盘前等待 5 秒。非占用错误、无法确认清理、再次制盘失败或校验失败均阻断交付，不能走外层下载重试。
 - 验收覆盖直接成功、占用后恢复、已卸载、其他卷及设备复用、诊断受限、持续占用、非目标错误和校验失败。跨平台模拟不替代两种 macOS Runner 的真实制盘和更新产物验收。
 
+### v7.1.5 待办检查期间稳定工具目录与小型 MCP 预选回归（2027-01-01）
+
+- 桌面版本从 `7.1.4` 更新至 `7.1.5`，发行源码基线为 `c34ae05c7`（自 v7.1.4 以来 2 个提交，12 文件变更，318 插入/20 删除，本轮无独立前置修复）。`d07fda35e` 补充小型 MCP 服务工具预选的生效时机与跨服务隔离测试，并更新 `specs/on-demand-capability-recall-plan.md`。`c34ae05c7`（#55、#56）修复待办检查期间 Antigravity CLI 客户端工具目录漂移：适配器在 `ModelCapabilityExposure` 中标明有状态工具目录，模型请求保留当前工具声明与任务提示前缀，待办检查步骤继续只允许 `TodoWrite`；下一次普通请求依据当时权限重新提示可用工具，不重播任何工作调用。测试覆盖连续三次检查、混合调用以及 `desktop-continuous` / `web-remote-replayable` 两条交付路径，同步更新 `specs/agent-execution-efficiency.md` 与 `specs/on-demand-capability-recall-plan.md`。
+- 内置 OAuth Worker 本版无改动：连续两次重建均 `unchanged`，与 HEAD 产物及库存一致（内嵌构建产物 3280634 字节，`worker-source.ts` 文件 3322136 字节，git blob `b1a081e6923f113f1e3f007b34493e96e6a45d23`，SHA-256 `9e1f0be94d1ad538324416385ce97f4b44248627c25d1479f3af75b4eb75e08c`），无需另提生成物。发行输入 3128 项，提交前以 `--source=index`、提交后以 `--source=HEAD` 核验，并用附注标签 `v7.1.5` 复核发行态。按标签源码连续两次构建生产版移动 Web，逐项比较路径及 SHA-256，禁止包含 source map。
+- 产物仓库保留 `d63956d58`（v7.1.4 产物刷新提交），只在其上追加本版 `public/` 刷新提交。按完整三路顺序依次推送 `origin` `main`、`code` 的 `v7.1.5` 附注标签与 `cfworker-remote` `main`，推送后分别核对主分支、标签对象、解引用提交与产物分支，并校验标签节点下本地工作区与各远端引用的 Git 哈希一致（`code` 与 `origin` 远端均无 `v7.1.5` 冲突，本轮只新增本版标签，不改动 `code` 分支或恢复历史标签）。
+- 提交内验证：本轮定向回归中工具目录稳定与 MCP 预选测试 37/37 通过；6 项常规发行门禁全部通过（`pnpm fmt:check` 7636 文件通过、`node scripts/licenses.mjs check` 1700 个实装包通过且 18 项已登记材料缺口不阻断、`pnpm verify:pre-push` 含 `--source=HEAD` 3128 输入、`desktop-agent-sync` 8/8、4 项静态门禁 0 新增、lint 0/0、架构检查 7/25 受管模块 / 414 历史限额 / 0 新增违规、`pnpm test:release` 268 项中 265 通过 / 3 跳过 / 0 失败、`pnpm test:remote-assets` 45/45、`pnpm typecheck` 24/24 通过）；新增 diff 公开内容扫描无凭据、内部地址或真实用户路径（仅含合成测试凭据标识）。
+
 ### v7.1.4 后台浏览器目标复核、Helper 1.0.13 与反馈回复通知（2027-01-01）
 
 - 桌面版本从 `7.1.3` 更新至 `7.1.4`，发行源码基线为 `49329055b`（自 v7.1.3 以来 3 个提交，57 文件变更，3301 插入/782 删除，本轮无独立前置修复）。`d248a2e92` 复核后台浏览器目标并保留选中标签页：`browser-tabs.mjs` 与 `desktopAssistantBrowserTabs.ts` 维护选中标签页快照，目标窗口清单与预览在后台复核时保持既有标签选择；同步更新 CUA 插件文档、技能、自动路由与模式提交、测试及 `specs/computer-use-browser-window-inventory.md`、`specs/computer-use-context-guard.md`、`specs/computer-use-plugin-identity.md`、`specs/desktop-assistant-v2-fast-copilot.md`。`12551fe36` 将桌面构建的 Computer Use Helper 固定为 `1.0.13`，并同步发布导入、注册表测试与 `specs/cua-helper-decoupled-branch-and-multiplatform-release.md` 等规格。`49329055b` 为帮助菜单增加反馈快捷键与未读回复通知：拆分反馈 HTTP 映射与归一化、票据状态与本地存储，服务轮询同步未读回复与票据状态；帮助菜单显示未读绿点、回复提示并直达「我的反馈」，查看后清除提示，补充中英文文案及反馈中心 E2E。
