@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { selectRemoteWorkspaceProjectFromDialog } from "./selectRemoteWorkspaceProjectFromDialog.js";
 import {
   appSettingsSchema,
   buildRemoteWorkspaceIdentity,
@@ -17,6 +18,74 @@ const remoteTarget = {
   port: 22,
 };
 const remoteIdentity = buildRemoteWorkspaceIdentity("/data/home/alice/app", remoteTarget);
+
+test("choosing an SSH folder never activates or relabels an old session on a different route", async () => {
+  const path = "/data/home/alice/app";
+  for (const localProjectId of [undefined, projectCombinationId("combo")]) {
+    for (const changedDuringNavigation of [false, true]) {
+      const effects: string[] = [];
+      const tunnel = { ...remoteTarget, cloudflareAccess: true as const };
+      let live = changedDuringNavigation ? tunnel : remoteTarget;
+      const input: Parameters<typeof selectRemoteWorkspaceProjectFromDialog>[0] = {
+        canUseRemoteWorkspace: true,
+        sessionId: "new",
+        path,
+        localProjectId,
+        loadingMessage: "loading",
+        routeConflictMessage: "route conflict",
+        getRemoteWorkspaceSession: (sessionId) => ({
+          sessionId,
+          target: sessionId === "new" ? tunnel : live,
+          services: {} as never,
+        }),
+        getWorkspaceTabs: () => [
+          {
+            kind: "workspace",
+            id: "old",
+            label: "old",
+            workspacePath: path,
+            workspaceIdentity: remoteIdentity,
+            remoteSessionId: "old",
+            remoteTarget: tunnel,
+          } as ReturnType<typeof input.getWorkspaceTabs>[number],
+        ],
+        resolveRemoteWorkspaceCanonicalPath: async () => path,
+        activateTabByPath: () => {
+          effects.push("activate");
+          return true;
+        },
+        handleCancelRemoteProject: async () => {
+          effects.push("dispose");
+        },
+        bindRemoteWorkspaceSessionContext: async () => {
+          throw new Error("unexpected bind");
+        },
+        commitRemoteWorkspaceSessionMutation: async () => {
+          throw new Error("unexpected save");
+        },
+        getRemoteSessions: () => [],
+        bindRemoteWorkspacePath: () => effects.push("path"),
+        bindRemoteWorkspaceIdentity: () => effects.push("bind"),
+        addTab: () => effects.push("add"),
+        beforeWorkspaceActivated: async () => {
+          live = remoteTarget;
+          effects.push("prepare");
+        },
+        refreshPinnedTasks: async () => {},
+        refreshTimelineTasks: async () => {},
+      };
+      await assert.rejects(selectRemoteWorkspaceProjectFromDialog(input), /route conflict/);
+      assert.deepEqual(effects, changedDuringNavigation ? ["prepare"] : []);
+      effects.length = 0;
+      live = tunnel;
+      await selectRemoteWorkspaceProjectFromDialog({
+        ...input,
+        beforeWorkspaceActivated: undefined,
+      });
+      assert.deepEqual(effects, [localProjectId ? "add" : "activate", "dispose"]);
+    }
+  }
+});
 const baseSettings = appSettingsSchema.parse({
   remoteDevices: {
     version: 1,

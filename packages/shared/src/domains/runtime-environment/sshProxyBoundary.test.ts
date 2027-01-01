@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { buildSshConnectionKey, buildSshRouteKey } from "./remoteSshHostKey.js";
 import { remoteDeviceTargetSchema, remoteDeviceAuthorityKey } from "./remoteDeviceDefinitions.js";
 import {
   hostConnectRemoteWorkspaceMessageSchema,
@@ -13,6 +14,21 @@ import {
 } from "../ui-platform/windowWorkspace.js";
 
 const ssh = { kind: "ssh" as const, host: "fixture.invalid", username: "fixture" };
+
+test("desktop route matching works after secrets are stripped without changing connection identity", () => {
+  const choices = [
+    ssh,
+    { ...ssh, useProxy: true },
+    { ...ssh, useProxy: true, proxyProfileId: "cloudflare-access" },
+    { ...ssh, cloudflareAccess: true as const },
+  ];
+  assert.equal(new Set(choices.map(buildSshRouteKey)).size, 4);
+  for (const target of choices) {
+    const before = { ...target, password: "fixture" };
+    assert.equal(buildSshRouteKey(target), buildSshRouteKey(before));
+    assert.notEqual(buildSshConnectionKey(target), buildSshConnectionKey(before));
+  }
+});
 
 test("SSH proxy selection survives the shared connect and Host message boundaries", () => {
   for (const selection of [

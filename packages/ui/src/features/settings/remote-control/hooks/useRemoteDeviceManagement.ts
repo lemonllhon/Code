@@ -92,7 +92,7 @@ export function useRemoteDeviceManagement(options: {
   );
   const sessions = useRemoteWorkspaceSessionStore((state) => state.sessionsById);
   const services = useBaseWorkspaceServices();
-  const profiles = useRemoteDeviceProfiles();
+  const profiles = useRemoteDeviceProfiles(options.history);
   const devices = useMemo(
     () =>
       buildRemoteDevices(
@@ -143,7 +143,7 @@ export function useRemoteDeviceManagement(options: {
       deviceIntent: {
         deviceId: device.profile?.id ?? crypto.randomUUID(),
         profile: device.profile,
-        reconnectOnly: connectOnOpen,
+        reconnectTarget: connectOnOpen ? target : undefined,
       },
     });
   };
@@ -165,13 +165,7 @@ export function useRemoteDeviceManagement(options: {
     onDisconnect: disconnect,
     onRemove: async (device) => {
       if (!device.profile) throw new Error("Remote device profiles have not finished loading");
-      const result = await profiles.mutateRemoteDevice({
-        type: "remove",
-        operationId: crypto.randomUUID(),
-        deviceId: device.profile.id,
-        expectedRevision: device.profile.revision,
-      });
-      if (result.status !== "applied") throw new Error(result.reason || "Remote device changed");
+      await profiles.removeProfile(device.profile);
       // 移除配置不释放项目持有的 attachment，也不删除项目或文件；显式断开仍走原注册表。
     },
     onOpenProject: options.openProject,

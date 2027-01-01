@@ -100,8 +100,48 @@ test(
             .find((profile) => profile.id === "fixture-zero").revision,
       ),
       1,
-      "reconnecting never rewrites the profile",
+      "unchanged reconnect does not rewrite the profile",
     );
+    await page.evaluate(() => globalThis.__remoteDevicesFixture.saveFixtureDevice(true, "route"));
+    const updated = await page.evaluate(() =>
+      globalThis.__remoteDevicesFixture.savedProfiles().find((item) => item.id === "fixture-zero"),
+    );
+    assert.equal(updated.revision, 2);
+    assert.equal(updated.target.cloudflareAccess, true);
+    assert.equal(updated.target.passwordCredentialKey, profile.target.passwordCredentialKey);
+    assert.equal(await page.evaluate(() => globalThis.__remoteDevicesFixture.credentialCount()), 1);
+    assert.equal(updated.target.proxyProfileId, undefined);
+    await page.evaluate(() => globalThis.__remoteDevicesFixture.dropFixtureTunnel());
+    await card.getByRole("button", { name: "Disconnect", exact: true }).waitFor();
+    assert.equal(await card.locator('[data-device-state="connected"]').count(), 0);
+    await page.evaluate(() => globalThis.__remoteDevicesFixture.saveFixtureDevice(true, "host"));
+    const replacement = await page.evaluate(() =>
+      globalThis.__remoteDevicesFixture
+        .savedProfiles()
+        .find((item) => item.target.host === "replacement.invalid"),
+    );
+    assert.notEqual(replacement.id, "fixture-zero");
+    assert.equal(replacement.name, "fixture@replacement.invalid");
+    assert.equal(replacement.target.passwordCredentialKey, undefined);
+  },
+);
+
+test(
+  "remote folder picker ignores existing direct sessions when the device now uses a tunnel",
+  { timeout: 60000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/remote-devices.html?picker`);
+    await page.locator("#remote-project-device").click();
+    await page.getByRole("option", { name: /example\.invalid/ }).click();
+    await page.getByRole("button", { name: "Connect device", exact: true }).click();
+    await page.getByRole("button", { name: "Connected", exact: true }).waitFor();
+    const calls = await page.evaluate(() => globalThis.__remoteDevicesFixture.calls);
+    assert.equal(calls.filter((call) => call.auto && call.tunnel).length, 1);
+    assert.deepEqual(errors, []);
   },
 );
 

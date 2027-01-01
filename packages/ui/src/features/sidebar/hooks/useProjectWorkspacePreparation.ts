@@ -13,6 +13,9 @@ import {
   type RemoteTarget,
 } from "@lcode/shared";
 import { createRemoteTargetFromSnapshot } from "@/features/remote-connection/model/remoteWorkspaceHistory.js";
+import { matchesDeviceRoute } from "@/features/remote-connection/model/remoteDeviceRoute.js";
+import { useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
+import { isSameWorkspaceTab } from "@/features/app-shell/store/tabWorkspaceIdentity.js";
 import {
   bindRemoteWorkspaceIdentity,
   useRemoteWorkspaceSessionStore,
@@ -35,6 +38,7 @@ interface PreparationPorts {
   loadCredential(key: string): Promise<string | null>;
   sessions(): readonly Connection[];
   bindings(): Readonly<Record<string, string>>;
+  ownsTab?(target: ProjectWorkspaceTarget, sessionId: string): boolean;
   connect(
     target: RemoteTarget,
     requestId?: string,
@@ -52,7 +56,12 @@ interface PreparationPorts {
   isDesktop(): boolean;
 }
 class PreparationError extends Error {
-  constructor(readonly messageId: "project.open.deviceUnavailable" | "project.open.changed") {
+  constructor(
+    readonly messageId:
+      | "project.open.deviceUnavailable"
+      | "project.open.changed"
+      | "project.open.routeConflict",
+  ) {
     super(messageId);
   }
 }
@@ -67,7 +76,7 @@ const definition = (settings: AppSettings, target: ProjectWorkspaceTarget) =>
 
 /** 只合并用户显式打开期间的在途准备；连接和资源生命周期继续归 Root/Host，不保存业务队列。 */
 export function createProjectWorkspacePreparation(ports: PreparationPorts) {
-  const flights = new Map<string, Promise<void>>();
+  const flights = new Map<string, { projectId?: string; pending: Promise<void> }>();
   const bindingSessions = new Set<string>();
   const prepare = async (target: ProjectWorkspaceTarget) => {
     const settings = await ports.getSettings();
@@ -134,23 +143,29 @@ export function createProjectWorkspacePreparation(ports: PreparationPorts) {
           throw new PreparationError("project.open.deviceUnavailable");
         if (profile) deviceRevisions.set(profile.id, profile.revision);
         const isOrigin = scope.workspaceIdentity === target.workspaceIdentity;
+        // 桌面新绑定只认当前路由，已绑定项目保留原连接。手机目录不包含桌面代理参数。
+        const canReuse = (session: Connection) =>
+          !profile || !ports.isDesktop() || matchesDeviceRoute(session.target, profile.target);
         const find = () => {
           const sessions = ports.sessions().filter((session) => matchesDevice(session, key));
-          if (!isOrigin) return sessions[0];
+          if (!isOrigin) return sessions.find(canReuse);
           const bindings = ports.bindings();
           // 中文依据：真实 MessagePort 仅注册设备 target；项目绑定是索引事实，不是 session 的必填字段。
-          return (
-            sessions.find(
-              (session) =>
-                session.sessionId === bindings[scope.workspaceIdentity] ||
-                session.workspaceIdentity === scope.workspaceIdentity,
-            ) ??
-            sessions.find(
-              (session) =>
-                !session.workspaceIdentity &&
-                !Object.values(bindings).includes(session.sessionId) &&
-                !bindingSessions.has(session.sessionId),
-            )
+          const bound =
+            sessions.find((session) => session.sessionId === bindings[scope.workspaceIdentity]) ??
+            sessions.find((session) => session.workspaceIdentity === scope.workspaceIdentity);
+          if (bound) {
+            // 多个组合项目会共享主目录，只有已持有该连接的标签可继续使用旧路由。
+            if (!canReuse(bound) && !ports.ownsTab?.(target, bound.sessionId))
+              throw new PreparationError("project.open.routeConflict");
+            return bound;
+          }
+          return sessions.find(
+            (session) =>
+              !session.workspaceIdentity &&
+              canReuse(session) &&
+              !Object.values(bindings).includes(session.sessionId) &&
+              !bindingSessions.has(session.sessionId),
           );
         };
         let connection = find();
@@ -190,7 +205,7 @@ export function createProjectWorkspacePreparation(ports: PreparationPorts) {
             // connect 返回前原 Root 已等待 ready ACK；按实际 sessionId 取连接，不能再要求它自带 identity。
             connection = ports
               .sessions()
-              .find((session) => session.sessionId === id && matchesDevice(session, key));
+              .find((session) => session.sessionId === id && canReuse(session));
           }
         }
         if (!connection) throw new PreparationError("project.open.deviceUnavailable");
@@ -238,14 +253,21 @@ export function createProjectWorkspacePreparation(ports: PreparationPorts) {
       if (bindOriginContext && origin) bindingSessions.delete(origin.sessionId);
     }
   };
-  return (target: ProjectWorkspaceTarget): Promise<void> => {
+  return function open(target: ProjectWorkspaceTarget): Promise<void> {
     const key = resolveWorkspaceKey(target);
     const previous = flights.get(key);
-    if (previous) return previous;
+    // 同目录不同组合不能沿用上一项目的检查结果，仍需串行复核当前绑定。
+    if (previous)
+      return previous.projectId === target.localProjectId
+        ? previous.pending
+        : previous.pending.then(
+            () => open(target),
+            () => open(target),
+          );
     const operation = prepare(target).finally(() => {
       flights.delete(key);
     });
-    flights.set(key, operation);
+    flights.set(key, { projectId: target.localProjectId, pending: operation });
     return operation;
   };
 }
@@ -260,6 +282,7 @@ export function useProjectWorkspacePreparation(options: {
   isDesktop: boolean;
 }) {
   const { intl } = useLCodeIntl();
+  const tabs = useTabStoreApi();
   const latest = useRef(options);
   latest.current = options;
   const prepare = useMemo(
@@ -269,6 +292,15 @@ export function useProjectWorkspacePreparation(options: {
         loadCredential: (key) => latest.current.services.credentialService.load(key),
         sessions: () => Object.values(useRemoteWorkspaceSessionStore.getState().sessionsById),
         bindings: () => useRemoteWorkspaceSessionStore.getState().sessionIdByWorkspaceIdentity,
+        ownsTab: (target, sessionId) =>
+          tabs
+            .getState()
+            .tabs.some(
+              (tab) =>
+                tab.kind === "workspace" &&
+                tab.remoteSessionId === sessionId &&
+                isSameWorkspaceTab(tab, target.workspacePath, target),
+            ),
         connect: (...args) => latest.current.connect(...args),
         dispose: (id) => latest.current.dispose(id),
         retain: (id) => latest.current.retain(id),
@@ -277,7 +309,7 @@ export function useProjectWorkspacePreparation(options: {
         reconnect: (...args) => latest.current.reconnect(...args),
         isDesktop: () => latest.current.isDesktop,
       }),
-    [options.services],
+    [options.services, tabs],
   );
   return useMemo(
     () => async (target: ProjectWorkspaceTarget) => {

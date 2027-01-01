@@ -4,6 +4,7 @@ import {
   buildRemoteWorkspaceIdentity,
   stripRemoteTargetSecrets,
   type AppSettings,
+  type RemoteTarget,
 } from "@lcode/shared";
 import { createProjectWorkspacePreparation } from "./useProjectWorkspacePreparation.js";
 
@@ -62,7 +63,7 @@ function fixture(remoteOrigin = false) {
     projectDefinitions: { version: 1, projects: [project] },
     remoteDevices: { version: 1, devices: [{ id: "device", name: "Device", revision: 1, target }] },
   } as unknown as AppSettings;
-  const sessions: Array<{ sessionId: string; workspaceIdentity?: string; target: typeof target }> =
+  const sessions: Array<{ sessionId: string; workspaceIdentity?: string; target: RemoteTarget }> =
     [];
   const connected: unknown[] = [];
   const retained: string[] = [];
@@ -80,12 +81,13 @@ function fixture(remoteOrigin = false) {
     },
     sessions: () => sessions,
     bindings: () => bindings,
+    ownsTab: () => true,
     connect: async (options, _id, context) => {
       connected.push({ options, context });
       const sessionId = `session-${connected.length}`;
       sessions.push({
         sessionId,
-        target: stripRemoteTargetSecrets(options) as typeof target,
+        target: stripRemoteTargetSecrets(options),
       });
       return sessionId;
     },
@@ -144,6 +146,90 @@ for (const remoteOrigin of [false, true]) {
     assert.equal(JSON.stringify(f.settings).includes("fixture-password"), false);
   });
 }
+
+for (const remoteOrigin of [true, false]) {
+  test(`a ${remoteOrigin ? "remote" : "mixed"} project does not reuse a stale direct attachment for Cloudflare`, async () => {
+    const f = fixture(remoteOrigin);
+    f.settings.remoteDevices!.devices[0]!.target = { ...f.target, cloudflareAccess: true };
+    f.sessions.push({ sessionId: "old-direct", target: f.target });
+    await f.prepare(f.origin);
+    assert.equal(f.connected.length, 1);
+    const current = f.sessions.find((item) => item.sessionId === "session-1")?.target;
+    assert.ok(current?.kind === "ssh" && current.cloudflareAccess);
+    assert.equal("password" in current, false);
+    if (remoteOrigin) assert.equal(f.bindings[f.identity], "session-1");
+    await f.prepare(f.origin);
+    assert.equal(f.connected.length, 1, "reopening reuses the sanitized tunnel target");
+    assert.deepEqual(f.disposed, []);
+    assert.ok(f.sessions.some((item) => item.sessionId === "old-direct"));
+  });
+}
+
+test("the selected SSH route wins over earlier unbound connections for the same authority", async () => {
+  const routes = [
+    {},
+    { cloudflareAccess: true as const },
+    { useProxy: true },
+    { useProxy: true, proxyProfileId: "office" },
+    { useProxy: true, proxyProfileId: "home" },
+  ];
+  for (const selected of routes) {
+    const f = fixture(true);
+    f.settings.remoteDevices!.devices[0]!.target = { ...f.target, ...selected };
+    const host = { kind: f.target.kind, host: f.target.host, username: f.target.username };
+    for (const [index, route] of routes.entries()) {
+      if (route !== selected)
+        f.sessions.push({ sessionId: `old-${index}`, target: { ...host, ...route } });
+    }
+    f.sessions.push({ sessionId: "current", target: { ...host, ...selected } });
+    await f.prepare(f.origin);
+    assert.equal(f.bindings[f.identity], "current");
+    assert.deepEqual(f.connected, []);
+    assert.deepEqual(f.disposed, []);
+  }
+});
+
+test("changing a route does not steal the already bound project session", async () => {
+  const f = fixture(true);
+  f.settings.remoteDevices!.devices[0]!.target = { ...f.target, cloudflareAccess: true };
+  f.sessions.push({ sessionId: "in-use", target: f.target });
+  f.bindings[f.identity] = "in-use";
+  await f.prepare(f.origin);
+  assert.equal(f.bindings[f.identity], "in-use");
+  assert.equal(f.connected.length, 0);
+});
+
+test("a different project cannot inherit the old route from a tab with the same folder", async () => {
+  const f = fixture(true);
+  f.settings.remoteDevices!.devices[0]!.target = { ...f.target, cloudflareAccess: true };
+  f.sessions.push({ sessionId: "in-use", target: f.target });
+  f.bindings[f.identity] = "in-use";
+  f.ports.ownsTab = (target) => !target.localProjectId;
+  const existing = f.prepare(f.origin);
+  await assert.rejects(
+    f.prepare({ ...f.origin, localProjectId: "second" }),
+    /project.open.routeConflict/,
+  );
+  await existing;
+  assert.equal(f.bindings[f.identity], "in-use");
+  assert.deepEqual(f.disposed, []);
+});
+
+test("mobile reuses the desktop attachment even though the catalog omits the proxy route", async () => {
+  const f = fixture(true);
+  f.ports.isDesktop = () => false;
+  f.settings.remoteDevices!.devices[0]!.target = { ...f.target, cloudflareAccess: true };
+  f.sessions.push({
+    sessionId: "desktop",
+    workspaceIdentity: f.identity,
+    target: { kind: f.target.kind, host: f.target.host, username: f.target.username },
+  });
+  await f.prepare(f.origin);
+  assert.equal(f.bindings[f.identity], "desktop");
+  assert.deepEqual(f.connected, []);
+  assert.deepEqual(f.reconnected, []);
+  assert.deepEqual(f.disposed, []);
+});
 
 test("an online device without a workspace identity is bound once and reused", async () => {
   const f = fixture(true);

@@ -8,6 +8,7 @@ import {
   buildRemoteWorkspaceIdentity,
   createRemoteTargetFromSnapshot,
   resolveRemoteWorkspaceSessionIdentity,
+  type LoadedSshCredentials,
 } from "@/features/remote-connection/model/remoteWorkspaceHistory.js";
 import { logger } from "@/shared/lib/logger.js";
 import {
@@ -53,6 +54,7 @@ type ManualReconnectRemoteWorkspaceParams = {
   ) => void;
   commitRemoteWorkspaceSessionMutation: (
     mutation: ReturnType<typeof buildRemoteWorkspaceSessionMutation>,
+    shouldKeep?: () => boolean,
   ) => Promise<RemoteWorkspaceSessionEntry>;
   getRemoteSessions: () => RemoteWorkspaceSessionEntry[];
   logger: Pick<typeof logger, "warn">;
@@ -64,10 +66,7 @@ type ManualReconnectRemoteWorkspaceParams = {
   options?: ReconnectRemoteWorkspaceOptions;
 };
 
-export interface SshReconnectCredentials {
-  password: string | null;
-  privateKeyPassphrase: string | null;
-}
+export type SshReconnectCredentials = LoadedSshCredentials;
 
 export interface ReconnectRemoteWorkspaceOptions {
   /** 仅入口 owner 消费；精准取消同一 workspace 的 pending request，保留项目和历史。 */
@@ -119,8 +118,15 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
   });
   let resolvedWorkspacePath = sessionEntry.workspacePath;
   let resolvedWorkspaceIdentity = fallbackWorkspaceIdentity;
+  const isCurrent = () =>
+    !shouldKeepReconnectedWorkspace ||
+    shouldKeepReconnectedWorkspace({
+      workspacePath: resolvedWorkspacePath,
+      workspaceIdentity: resolvedWorkspaceIdentity,
+    });
   try {
     const sshCredentials = options?.sshCredentialsOverride ?? {
+      source: sessionEntry.target.kind === "ssh" ? sessionEntry.target : undefined,
       password:
         sessionEntry.target.kind === "ssh" && sessionEntry.target.passwordCredentialKey
           ? await loadCredential(sessionEntry.target.passwordCredentialKey)
@@ -174,13 +180,7 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
 
     // 手动重连过程中，用户可能先点重连再立即把该远端 tab 移除。
     // 如果这里不在成功落库前再做一次保留校验，会把用户刚移除的 workspace 又重新加回来。
-    if (
-      shouldKeepReconnectedWorkspace &&
-      !shouldKeepReconnectedWorkspace({
-        workspacePath: resolvedWorkspacePath,
-        workspaceIdentity: resolvedWorkspaceIdentity,
-      })
-    ) {
+    if (!isCurrent()) {
       logger.warn("[Root] 远程 workspace 在重连过程中已被移除，跳过恢复并回收 session", {
         workspacePath: resolvedWorkspacePath,
       });
@@ -218,8 +218,11 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
         target: reconnectTarget,
         lastConnectionStatus: "connected",
         touchOpenedAt: true,
+        loadedCredentials: sshCredentials,
       }),
+      isCurrent,
     );
+    if (!isCurrent()) return;
     await Promise.all([
       refreshRemotePinnedTasksForSession({
         sessionId,
@@ -235,13 +238,7 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
   } catch (error) {
     // 成功结果已有保留校验，失败结果也必须经过同一 requestId/identity 门禁；
     // 否则用户移除后迟到的下载超时仍会重新写回 failed 历史，让入口“删后复活”。
-    if (
-      shouldKeepReconnectedWorkspace &&
-      !shouldKeepReconnectedWorkspace({
-        workspacePath: resolvedWorkspacePath,
-        workspaceIdentity: resolvedWorkspaceIdentity,
-      })
-    ) {
+    if (!isCurrent()) {
       if (options?.throwOnFailure) throw error;
       return;
     }
@@ -260,7 +257,12 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
         lastConnectionError: message,
         touchOpenedAt: false,
       }),
+      isCurrent,
     );
+    if (!isCurrent()) {
+      if (options?.throwOnFailure) throw error;
+      return;
+    }
     if (showErrorToast) {
       toast(message);
     }

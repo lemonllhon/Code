@@ -7,6 +7,7 @@ import {
   type RemoteDeviceDefinition,
 } from "@lcode/shared";
 import { createRemoteTargetFromSnapshot } from "@/features/remote-connection/model/remoteWorkspaceHistory.js";
+import { matchesDeviceRoute } from "@/features/remote-connection/model/remoteDeviceRoute.js";
 
 export interface RemoteDevice {
   key: string;
@@ -48,7 +49,7 @@ export function buildRemoteDevices(
           (entry) => remoteDeviceAuthorityKey(entry.target as RemoteTarget) === authority,
         ),
         sessionIds: matching.map((session) => session.sessionId),
-        connected: matching.length > 0,
+        connected: matching.some((session) => matchesDeviceRoute(session.target, target)),
       };
     });
   }

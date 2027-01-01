@@ -185,6 +185,16 @@ export function RemoteDevicesSection({ management }: { management?: RemoteDevice
                       ) : null}
                       {text(device.connected ? "disconnect" : "reconnect")}
                     </Button>
+                    {!device.connected && device.sessionIds.length > 0 ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={disabled || connecting}
+                        onClick={() => void run(device, "disconnect")}
+                      >
+                        {text("disconnect")}
+                      </Button>
+                    ) : null}
                     <Button
                       size="sm"
                       variant="ghost"

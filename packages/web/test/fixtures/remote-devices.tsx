@@ -2,12 +2,16 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   buildRemoteWorkspaceIdentity,
+  stripRemoteTargetSecrets,
   type RemoteTarget,
   type RemoteWorkspaceSessionEntry,
   type RemoteDeviceDefinition,
   type RemoteDeviceMutationResult,
 } from "@lcode/shared";
 import { RemoteDevicesSection } from "@/features/settings/remote-control/RemoteDevicesSection.js";
+import { RemoteProjectFolderPicker } from "@/features/sidebar/tree/RemoteProjectFolderPicker.js";
+import { RemoteProjectDevicesProvider } from "@/features/remote-connection/hooks/useRemoteProjectDevices.js";
+import { Dialog, DialogContent } from "@/components/ui/dialog.js";
 import { useRemoteDeviceManagement } from "@/features/settings/remote-control/hooks/useRemoteDeviceManagement.js";
 import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
 import { TabStoreProvider, useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
@@ -48,7 +52,11 @@ const services = {
   ...defaults,
   credentialService: {
     ...defaults.credentialService,
-    load: async () => "fixture-password",
+    load: async (key: string) =>
+      credentials.get(key) ?? (key === "fixture-key" ? "fixture-password" : null),
+    delete: async (key: string) => {
+      credentials.delete(key);
+    },
     save: async (key: string, value: string) => {
       credentials.set(key, value);
     },
@@ -165,6 +173,7 @@ function connect(entry: RemoteWorkspaceSessionEntry) {
   registry.bindWorkspaceIdentity(entry.workspaceIdentity!, sessionId);
 }
 history.slice(0, 2).forEach(connect);
+if (params.has("picker")) profiles[0]!.target = { ...ssh, cloudflareAccess: true };
 const calls: Record<string, unknown>[] = [];
 let fail = false;
 Object.assign(globalThis, {
@@ -220,6 +229,9 @@ function Fixture() {
         host:
           preference?.preferredTarget?.kind === "ssh" ? preference.preferredTarget.host : undefined,
         auto: preference?.connectOnOpen ?? false,
+        tunnel:
+          preference?.preferredTarget?.kind === "ssh" &&
+          preference.preferredTarget.cloudflareAccess,
         hasPassword:
           preference?.preferredTarget?.kind === "ssh" &&
           Boolean(preference.preferredTarget.password),
@@ -262,12 +274,14 @@ function Fixture() {
             requestId,
             message,
             label: "remote-workspace-fixture",
+            source: "fixture",
             timestamp: "12:00:00",
             level: "error",
           });
       },
-      saveFixtureDevice: async (reconnectOnly = false) => {
-        const target: RemoteTarget = {
+      dropFixtureTunnel: () => registry.unregisterSession("fixture-route"),
+      saveFixtureDevice: async (reconnectOnly = false, edit?: "route" | "host") => {
+        const original: RemoteTarget = {
           kind: "ssh",
           host: "zero.invalid",
           username: "fixture",
@@ -276,16 +290,31 @@ function Fixture() {
           useProxy: true,
           proxyProfileId: "fixture-proxy",
         };
-        if (!useRemoteWorkspaceSessionStore.getState().sessionsById["fixture-device"])
+        const target: RemoteTarget =
+          edit === "route"
+            ? {
+                ...original,
+                useProxy: undefined,
+                proxyProfileId: undefined,
+                cloudflareAccess: true,
+              }
+            : edit === "host"
+              ? { ...original, host: "replacement.invalid", password: undefined }
+              : { ...original, port: 22 };
+        const sessionId = `fixture-${edit ?? "device"}`;
+        if (!useRemoteWorkspaceSessionStore.getState().sessionsById[sessionId])
           registry.registerSession({
-            sessionId: "fixture-device",
+            sessionId,
             services,
-            target: { kind: "ssh", host: target.host, username: target.username },
+            target: stripRemoteTargetSecrets(target),
           });
-        await management.saveConnected("fixture-device", target, {
+        await management.saveConnected(sessionId, target, {
           deviceId: "fixture-zero",
           ...(reconnectOnly
-            ? { reconnectOnly, profile: profiles.find((profile) => profile.id === "fixture-zero") }
+            ? {
+                reconnectTarget: original,
+                profile: profiles.find((profile) => profile.id === "fixture-zero"),
+              }
             : {}),
         });
       },
@@ -293,7 +322,15 @@ function Fixture() {
   );
   return (
     <main className="mx-auto max-w-5xl p-4 sm:p-8">
-      {params.has("settings") ? (
+      {params.has("picker") ? (
+        <RemoteProjectDevicesProvider value={{ model: management, suspended: false, manage() {} }}>
+          <Dialog open>
+            <DialogContent>
+              <RemoteProjectFolderPicker onAdd={() => {}} onCancel={() => {}} />
+            </DialogContent>
+          </Dialog>
+        </RemoteProjectDevicesProvider>
+      ) : params.has("settings") ? (
         <WorkspaceSettingsLayer
           isDesktop
           remoteDevices={management}

@@ -6,43 +6,44 @@ import type {
   RemoteTargetSnapshot,
   RemoteWorkspaceSessionEntry,
 } from "@lcode/shared";
+import { buildSshConnectionKey, createUuid, stripRemoteTargetSecrets } from "@lcode/shared";
 import type { WindowTabState } from "@/features/app-shell/store/tabStore.js";
 import { isWorkspaceTab } from "@/features/app-shell/store/tabStore.js";
 import { readSshProxySelection, sshProxyFields } from "./sshProxyMode.js";
 
 const REMOTE_WORKSPACE_SESSION_LIMIT = 20;
 
-interface RemoteWorkspaceSessionMutation {
+export interface RemoteWorkspaceSessionMutation {
   entry: RemoteWorkspaceSessionEntry;
-  nextRemoteSessions: RemoteWorkspaceSessionEntry[];
+  previousEntry: RemoteWorkspaceSessionEntry | null;
   credentialsToSave: {
     key: string;
     value: string;
   }[];
-  credentialKeysToDelete: string[];
 }
 
-interface RemoveRemoteWorkspaceSessionEntriesResult {
+interface RemoteWorkspaceSessionChange {
   nextRemoteSessions: RemoteWorkspaceSessionEntry[];
   credentialKeysToDelete: string[];
 }
 
-function buildRemoteWorkspacePasswordCredentialKey(workspaceKey: string): string {
-  return `remote-workspace:${workspaceKey}:password`;
+export interface LoadedSshCredentials {
+  source?: Extract<RemoteTargetSnapshot, { kind: "ssh" }>;
+  password: string | null;
+  privateKeyPassphrase: string | null;
 }
 
-function buildRemoteWorkspacePrivateKeyPassphraseCredentialKey(workspaceKey: string): string {
-  return `remote-workspace:${workspaceKey}:private-key-passphrase`;
-}
-
-function collectRemoteWorkspaceCredentialKeys(snapshot: RemoteTargetSnapshot): string[] {
-  if (snapshot.kind === "ssh") {
-    return [snapshot.passwordCredentialKey, snapshot.privateKeyPassphraseCredentialKey].filter(
-      (key): key is string => typeof key === "string" && key.length > 0,
-    );
+export function collectRemoteWorkspaceCredentialKeys(
+  entries: readonly { target: RemoteTargetSnapshot }[],
+): Set<string> {
+  const keys = new Set<string>();
+  for (const { target } of entries) {
+    if (target.kind !== "ssh") continue;
+    if (target.passwordCredentialKey) keys.add(target.passwordCredentialKey);
+    if (target.privateKeyPassphraseCredentialKey)
+      keys.add(target.privateKeyPassphraseCredentialKey);
   }
-
-  return [];
+  return keys;
 }
 
 export function hasRemoteWorkspaceIdentity(entry: {
@@ -165,25 +166,22 @@ function normalizeOptionalPath(path: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
-function findMatchingRemoteWorkspaceSessionEntry(
-  sessions: RemoteWorkspaceSessionEntry[],
-  workspacePath: string,
-  target: RemoteTarget | RemoteTargetSnapshot,
-): RemoteWorkspaceSessionEntry | null {
-  const workspaceIdentity = buildRemoteWorkspaceIdentity(workspacePath, target);
-  return (
-    sessions.find((entry) => resolveRemoteWorkspaceSessionIdentity(entry) === workspaceIdentity) ??
-    null
-  );
-}
-
 function createRemoteTargetSnapshot(
   workspaceKey: string,
   target: RemoteTarget,
-  previousSnapshot?: RemoteTargetSnapshot,
+  loaded?: LoadedSshCredentials,
 ): RemoteTargetSnapshot {
   switch (target.kind) {
-    case "ssh":
+    case "ssh": {
+      // 只有本次连接实际读取且仍匹配的凭据才能复用。旧历史和设备档案可能共用键，
+      // 新输入必须写入独立键，避免取消或持久化失败后原引用仍被改写。
+      const reusable =
+        loaded?.source &&
+        buildSshConnectionKey(loaded.source) === buildSshConnectionKey(target) &&
+        (target.password ?? null) === loaded.password &&
+        (target.privateKeyPassphrase ?? null) === loaded.privateKeyPassphrase
+          ? loaded.source
+          : undefined;
       return {
         kind: "ssh",
         host: target.host,
@@ -193,19 +191,16 @@ function createRemoteTargetSnapshot(
         ...(target.sshConfigAlias?.trim() ? { sshConfigAlias: target.sshConfigAlias.trim() } : {}),
         assetInstallMode: target.assetInstallMode,
         privateKeyPath: target.privateKeyPath,
-        passwordCredentialKey:
-          target.password && target.password.length > 0
-            ? previousSnapshot?.kind === "ssh" && previousSnapshot.passwordCredentialKey
-              ? previousSnapshot.passwordCredentialKey
-              : buildRemoteWorkspacePasswordCredentialKey(workspaceKey)
-            : undefined,
-        privateKeyPassphraseCredentialKey:
-          target.privateKeyPassphrase && target.privateKeyPassphrase.length > 0
-            ? previousSnapshot?.kind === "ssh" && previousSnapshot.privateKeyPassphraseCredentialKey
-              ? previousSnapshot.privateKeyPassphraseCredentialKey
-              : buildRemoteWorkspacePrivateKeyPassphraseCredentialKey(workspaceKey)
-            : undefined,
+        passwordCredentialKey: target.password
+          ? reusable?.passwordCredentialKey ||
+            `remote-workspace:${workspaceKey}:password:${createUuid()}`
+          : undefined,
+        privateKeyPassphraseCredentialKey: target.privateKeyPassphrase
+          ? reusable?.privateKeyPassphraseCredentialKey ||
+            `remote-workspace:${workspaceKey}:private-key-passphrase:${createUuid()}`
+          : undefined,
       };
+    }
     case "wsl": {
       const user = target.user?.trim();
       return {
@@ -259,45 +254,43 @@ export function createRemoteTargetFromSnapshot(
   }
 }
 
-function upsertRemoteWorkspaceSessionEntries(
-  sessions: RemoteWorkspaceSessionEntry[],
-  nextEntry: RemoteWorkspaceSessionEntry,
-): RemoteWorkspaceSessionEntry[] {
-  const nextWorkspaceKey = buildWorkspaceSessionKey(nextEntry);
-  return [
-    nextEntry,
-    ...sessions.filter((entry) => buildWorkspaceSessionKey(entry) !== nextWorkspaceKey),
+function diffRemoteWorkspaceSessions(
+  sessions: readonly RemoteWorkspaceSessionEntry[],
+  nextRemoteSessions: RemoteWorkspaceSessionEntry[],
+): RemoteWorkspaceSessionChange {
+  // 历史迁移和同主机的多个项目可能共用凭据，只有最后一个引用消失后才能回收。
+  const unused = collectRemoteWorkspaceCredentialKeys(sessions);
+  for (const key of collectRemoteWorkspaceCredentialKeys(nextRemoteSessions)) unused.delete(key);
+  return { nextRemoteSessions, credentialKeysToDelete: [...unused] };
+}
+
+export function mergeRemoteWorkspaceSessionMutation(
+  sessions: readonly RemoteWorkspaceSessionEntry[],
+  { entry, previousEntry }: RemoteWorkspaceSessionMutation,
+): RemoteWorkspaceSessionChange | null {
+  const key = resolveRemoteWorkspaceSessionIdentity(entry);
+  const current =
+    sessions.find((item) => resolveRemoteWorkspaceSessionIdentity(item) === key) ?? null;
+  // 同一条目已经移除或换代时丢弃迟到结果；兄弟项目仅改变数组，不改变本条目的引用。
+  if (current !== previousEntry) return null;
+  const next = [
+    entry,
+    ...sessions.filter((item) => resolveRemoteWorkspaceSessionIdentity(item) !== key),
   ]
     .sort((left, right) => right.lastOpenedAt - left.lastOpenedAt)
     .slice(0, REMOTE_WORKSPACE_SESSION_LIMIT);
+  return diffRemoteWorkspaceSessions(sessions, next);
 }
 
 export function removeRemoteWorkspaceSessionEntries(
   sessions: readonly RemoteWorkspaceSessionEntry[],
   workspaceKeys: readonly string[],
-): RemoveRemoteWorkspaceSessionEntriesResult {
-  const workspaceKeySet = new Set(
-    workspaceKeys.map((workspaceKey) => workspaceKey.trim()).filter(Boolean),
+): RemoteWorkspaceSessionChange {
+  const keys = new Set(workspaceKeys.map((key) => key.trim()).filter(Boolean));
+  return diffRemoteWorkspaceSessions(
+    sessions,
+    sessions.filter((item) => !keys.has(buildWorkspaceSessionKey(item))),
   );
-  const credentialKeysToDelete = new Set<string>();
-  const nextRemoteSessions: RemoteWorkspaceSessionEntry[] = [];
-
-  for (const session of sessions) {
-    const sessionWorkspaceKey = buildWorkspaceSessionKey(session);
-    if (!workspaceKeySet.has(sessionWorkspaceKey)) {
-      nextRemoteSessions.push(session);
-      continue;
-    }
-
-    for (const credentialKey of collectRemoteWorkspaceCredentialKeys(session.target)) {
-      credentialKeysToDelete.add(credentialKey);
-    }
-  }
-
-  return {
-    nextRemoteSessions,
-    credentialKeysToDelete: [...credentialKeysToDelete],
-  };
 }
 
 export function buildRemoteWorkspaceSessionMutation(params: {
@@ -309,22 +302,18 @@ export function buildRemoteWorkspaceSessionMutation(params: {
   lastConnectionStatus: RemoteWorkspaceSessionEntry["lastConnectionStatus"];
   lastConnectionError?: string;
   touchOpenedAt: boolean;
+  loadedCredentials?: LoadedSshCredentials;
 }): RemoteWorkspaceSessionMutation {
+  const workspaceKey = resolveRemoteWorkspaceSessionIdentity(params);
   const currentEntry =
-    findMatchingRemoteWorkspaceSessionEntry(
-      params.remoteSessions,
-      params.workspacePath,
-      params.target,
+    params.remoteSessions.find(
+      (item) => resolveRemoteWorkspaceSessionIdentity(item) === workspaceKey,
     ) ?? null;
-  const resolvedWorkspaceIdentity =
-    params.workspaceIdentity ??
-    currentEntry?.workspaceIdentity ??
-    buildRemoteWorkspaceIdentity(params.workspacePath, params.target);
-  const workspaceKey = resolvedWorkspaceIdentity?.trim() || params.workspacePath;
   const nextSnapshot =
-    params.lastConnectionStatus === "failed" && currentEntry
-      ? currentEntry.target
-      : createRemoteTargetSnapshot(workspaceKey, params.target, currentEntry?.target);
+    params.lastConnectionStatus === "failed"
+      ? (currentEntry?.target ??
+        createRemoteTargetSnapshot(workspaceKey, stripRemoteTargetSecrets(params.target)))
+      : createRemoteTargetSnapshot(workspaceKey, params.target, params.loadedCredentials);
   const localWorkspacePath = normalizeOptionalPath(
     params.localWorkspacePath ?? currentEntry?.localWorkspacePath,
   );
@@ -334,7 +323,7 @@ export function buildRemoteWorkspaceSessionMutation(params: {
     // filesystem MCP 同步需要用“本机 workspace -> 远端 workspace”映射。
     // 远端历史之前只保存远端路径，已连接后的 Settings/Header 入口无法再恢复本机基准路径。
     ...(localWorkspacePath ? { localWorkspacePath } : {}),
-    workspaceIdentity: resolvedWorkspaceIdentity,
+    workspaceIdentity: workspaceKey,
     target: nextSnapshot,
     lastOpenedAt: params.touchOpenedAt ? Date.now() : (currentEntry?.lastOpenedAt ?? Date.now()),
     lastConnectionStatus: params.lastConnectionStatus,
@@ -343,39 +332,18 @@ export function buildRemoteWorkspaceSessionMutation(params: {
         ? (params.lastConnectionError ?? currentEntry?.lastConnectionError)
         : undefined,
   };
-  const nextRemoteSessions = upsertRemoteWorkspaceSessionEntries(params.remoteSessions, nextEntry);
-  const nextRemoteWorkspaceKeys = new Set(
-    nextRemoteSessions.map((entry) => buildWorkspaceSessionKey(entry)),
-  );
-  const credentialKeysToDelete = new Set<string>();
-  const previousCredentialKeys = new Set(
-    currentEntry ? collectRemoteWorkspaceCredentialKeys(currentEntry.target) : [],
-  );
-  const nextCredentialKeys = new Set(collectRemoteWorkspaceCredentialKeys(nextSnapshot));
-
-  for (const previousCredentialKey of previousCredentialKeys) {
-    if (!nextCredentialKeys.has(previousCredentialKey)) {
-      credentialKeysToDelete.add(previousCredentialKey);
-    }
-  }
-
-  for (const removedEntry of params.remoteSessions) {
-    if (nextRemoteWorkspaceKeys.has(buildWorkspaceSessionKey(removedEntry))) {
-      continue;
-    }
-
-    for (const credentialKey of collectRemoteWorkspaceCredentialKeys(removedEntry.target)) {
-      credentialKeysToDelete.add(credentialKey);
-    }
-  }
-
   const credentialsToSave: { key: string; value: string }[] = [];
+  // 失败时沿用历史快照，不能把本轮尝试（包括兄弟项目提供）的值写回旧引用。
+  if (params.lastConnectionStatus === "failed") {
+    return { entry: nextEntry, previousEntry: currentEntry, credentialsToSave };
+  }
 
   if (
     params.target.kind === "ssh" &&
     nextSnapshot.kind === "ssh" &&
     params.target.password &&
-    nextSnapshot.passwordCredentialKey
+    nextSnapshot.passwordCredentialKey &&
+    nextSnapshot.passwordCredentialKey !== params.loadedCredentials?.source?.passwordCredentialKey
   ) {
     credentialsToSave.push({
       key: nextSnapshot.passwordCredentialKey,
@@ -387,7 +355,9 @@ export function buildRemoteWorkspaceSessionMutation(params: {
     params.target.kind === "ssh" &&
     nextSnapshot.kind === "ssh" &&
     params.target.privateKeyPassphrase &&
-    nextSnapshot.privateKeyPassphraseCredentialKey
+    nextSnapshot.privateKeyPassphraseCredentialKey &&
+    nextSnapshot.privateKeyPassphraseCredentialKey !==
+      params.loadedCredentials?.source?.privateKeyPassphraseCredentialKey
   ) {
     credentialsToSave.push({
       key: nextSnapshot.privateKeyPassphraseCredentialKey,
@@ -397,9 +367,8 @@ export function buildRemoteWorkspaceSessionMutation(params: {
 
   return {
     entry: nextEntry,
-    nextRemoteSessions,
+    previousEntry: currentEntry,
     credentialsToSave,
-    credentialKeysToDelete: [...credentialKeysToDelete],
   };
 }
 

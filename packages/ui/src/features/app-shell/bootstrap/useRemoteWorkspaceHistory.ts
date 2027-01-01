@@ -1,3 +1,4 @@
+import { releaseUnusedRemoteCredentials } from "@/features/remote-connection/hooks/remoteCredentialCleanup.js";
 import {
   remoteDeviceAuthorityKey,
   type RemoteDeviceDefinition,
@@ -44,6 +45,7 @@ import {
   buildRemoteWorkspacePersistPatch,
   restorePersistedRemoteWorkspaceSessions,
 } from "./remoteWorkspaceSessionPersistence.js";
+import { commitHistoryMutation, retainsWorkspace } from "./remoteWorkspaceHistoryCommit.js";
 import { useReconnectingRemoteWorkspaceLogs } from "./useReconnectingRemoteWorkspaceLogs.js";
 import {
   reconnectRemoteWorkspaceHistoryEntry,
@@ -103,6 +105,7 @@ interface RemoteWorkspaceTabStoreReader {
 }
 
 interface OpenRemoteWorkspaceFromHistoryParams {
+  deviceProfiles?: RemoteDeviceDefinition[];
   workspaceKey: string;
   tabStoreApi: RemoteWorkspaceTabStoreReader;
   getRemoteSessions: () => RemoteWorkspaceSessionEntry[];
@@ -131,6 +134,7 @@ interface OpenRemoteWorkspaceFromHistoryParams {
   ) => void;
   commitRemoteWorkspaceSessionMutation: (
     mutation: ReturnType<typeof buildRemoteWorkspaceSessionMutation>,
+    shouldKeep?: () => boolean,
   ) => Promise<RemoteWorkspaceSessionEntry>;
   resetLogsForWorkspaceKey: (workspaceKey: string) => void;
   onWorkspaceActivated?: (target: { workspacePath: string; workspaceIdentity: string }) => void;
@@ -307,21 +311,18 @@ async function reconnectRemoteWorkspaceGroup(params: {
   }
 }
 
-function shouldKeepRemoteWorkspaceInTabs(params: {
-  tabStoreApi: RemoteWorkspaceTabStoreReader;
-  workspacePath: string;
-  workspaceIdentity?: string;
-}): boolean {
-  const reconnectWorkspaceKey = params.workspaceIdentity?.trim() || params.workspacePath;
-  return params.tabStoreApi
-    .getState()
-    .tabs.some(
-      (tab): tab is import("@/features/app-shell/store/tabStore.js").WorkspaceTabState =>
-        isWorkspaceTab(tab) &&
-        ((tab.workspaceIdentity?.trim() || tab.workspacePath) === reconnectWorkspaceKey ||
-          tab.workspacePath === params.workspacePath),
+const freezeDeviceProfiles = (
+  entries: RemoteWorkspaceSessionEntry[],
+  devices: RemoteDeviceDefinition[] | undefined,
+) =>
+  entries.map((entry) => {
+    const profile = devices?.find(
+      (device) =>
+        remoteDeviceAuthorityKey(device.target as RemoteTarget) ===
+        remoteDeviceAuthorityKey(entry.target as RemoteTarget),
     );
-}
+    return profile ? { ...entry, target: { ...profile.target } } : entry;
+  });
 
 async function cancelPendingRemoteReconnectsForWorkspaceKeys(params: {
   workspaceKeys: string[];
@@ -358,6 +359,7 @@ async function cancelPendingRemoteReconnectsForWorkspaceKeys(params: {
 }
 
 async function openRemoteWorkspaceFromHistoryEntry({
+  deviceProfiles,
   workspaceKey,
   tabStoreApi,
   getRemoteSessions,
@@ -412,7 +414,7 @@ async function openRemoteWorkspaceFromHistoryEntry({
   }
   try {
     await reconnectImpl({
-      sessionEntry,
+      sessionEntry: freezeDeviceProfiles([sessionEntry], deviceProfiles)[0]!,
       activateTabByPath,
       setReconnectingRemoteWorkspaceKeys,
       loadCredential,
@@ -431,8 +433,7 @@ async function openRemoteWorkspaceFromHistoryEntry({
         (!requestId ||
           !pendingReconnectRequestIds ||
           pendingReconnectRequestIds.get(workspaceKey) === requestId) &&
-        shouldKeepRemoteWorkspaceInTabs({
-          tabStoreApi,
+        retainsWorkspace(tabStoreApi.getState().tabs.filter(isWorkspaceTab), workspaceKey, {
           workspacePath,
           workspaceIdentity,
         }),
@@ -564,39 +565,31 @@ export function useRemoteWorkspaceHistory({
     [updateAppSettings, supportsSettings, tabStoreApi],
   );
 
+  const historyPorts = useMemo(
+    () => ({
+      getRemoteSessions: () => remoteWorkspaceSessionsRef.current,
+      getSettings: () => services.settingService.get(),
+      save: (key: string, value: string) => services.credentialService.save(key, value),
+      remove: async (key: string) => {
+        if (supportsSettings) await services.credentialService.delete(key);
+      },
+      sync: syncPersistedWorkspaceSession,
+      warn: (message: string, error: unknown) => logger.warn(message, { error }),
+    }),
+    [
+      services.credentialService,
+      services.settingService,
+      supportsSettings,
+      syncPersistedWorkspaceSession,
+    ],
+  );
+
   const commitRemoteWorkspaceSessionMutation = useCallback(
-    async (mutation: ReturnType<typeof buildRemoteWorkspaceSessionMutation>) => {
-      const profiles = (await services.settingService.get()).remoteDevices?.devices ?? [];
-      const retained = new Set(
-        profiles.flatMap((profile) =>
-          profile.target.kind === "ssh"
-            ? [
-                profile.target.passwordCredentialKey,
-                profile.target.privateKeyPassphraseCredentialKey,
-              ]
-            : [],
-        ),
-      );
-      for (const credentialKey of mutation.credentialKeysToDelete) {
-        if (retained.has(credentialKey)) continue;
-        try {
-          await services.credentialService.delete(credentialKey);
-        } catch (error) {
-          logger.warn("[Root] 删除远程 workspace 凭据失败", {
-            credentialKey,
-            error,
-          });
-        }
-      }
-
-      for (const credential of mutation.credentialsToSave) {
-        await services.credentialService.save(credential.key, credential.value);
-      }
-
-      await syncPersistedWorkspaceSession(mutation.nextRemoteSessions);
-      return mutation.entry;
-    },
-    [services.credentialService, services.settingService, syncPersistedWorkspaceSession],
+    (
+      mutation: ReturnType<typeof buildRemoteWorkspaceSessionMutation>,
+      shouldKeep?: () => boolean,
+    ) => commitHistoryMutation(mutation, historyPorts, shouldKeep),
+    [historyPorts],
   );
 
   const waitForRemoteWorkspaceSessionReady = useCallback(async (sessionId: string) => {
@@ -756,8 +749,7 @@ export function useRemoteWorkspaceHistory({
           toast,
           shouldKeepReconnectedWorkspace: ({ workspacePath, workspaceIdentity }) =>
             pendingReconnectRequestIdsRef.current.get(workspaceKey) === requestId &&
-            shouldKeepRemoteWorkspaceInTabs({
-              tabStoreApi,
+            retainsWorkspace(tabStoreApi.getState().tabs.filter(isWorkspaceTab), workspaceKey, {
               workspacePath,
               workspaceIdentity,
             }),
@@ -792,25 +784,13 @@ export function useRemoteWorkspaceHistory({
     ],
   );
 
-  const freezeDeviceProfiles = (
-    entries: RemoteWorkspaceSessionEntry[],
-    devices: RemoteDeviceDefinition[] | undefined,
-  ) =>
-    entries.map((entry) => {
-      const profile = devices?.find(
-        (device) =>
-          remoteDeviceAuthorityKey(device.target as RemoteTarget) ===
-          remoteDeviceAuthorityKey(entry.target as RemoteTarget),
-      );
-      return profile ? { ...entry, target: { ...profile.target } } : entry;
-    });
-
   const runReconnectRemoteWorkspace = useCallback(
     async (
       sessionEntry: RemoteWorkspaceSessionEntry,
       options?: ReconnectRemoteWorkspaceOptions,
     ) => {
       const profiles = (await services.settingService.get()).remoteDevices?.devices;
+      if (!remoteWorkspaceSessionsRef.current.includes(sessionEntry)) return;
       const frozen = freezeDeviceProfiles(
         [sessionEntry, ...remoteWorkspaceSessionsRef.current],
         profiles,
@@ -893,39 +873,38 @@ export function useRemoteWorkspaceHistory({
       localWorkspacePath?: string,
       localProjectId?: string,
     ) => {
-      try {
-        await selectRemoteWorkspaceProjectFromDialog({
-          canUseRemoteWorkspace,
-          sessionId,
-          path,
-          localWorkspacePath,
-          localProjectId,
-          loadingMessage: intl.formatMessage({ id: "common.loading" }),
-          getRemoteWorkspaceSession,
-          connectionTarget: pendingConnectionTargetsBySessionIdRef.current.get(sessionId),
-          getWorkspaceTabs: () => tabStoreApi.getState().tabs,
-          resolveRemoteWorkspaceCanonicalPath,
-          activateTabByPath,
-          handleCancelRemoteProject,
-          bindRemoteWorkspaceSessionContext,
-          commitRemoteWorkspaceSessionMutation,
-          getRemoteSessions: () => remoteWorkspaceSessionsRef.current,
-          bindRemoteWorkspacePath,
-          bindRemoteWorkspaceIdentity,
-          addTab,
-          onWorkspaceActivated,
-          beforeWorkspaceActivated: (target) =>
-            submitProjectNavigation(
-              { get: services.settingService.get, mutateProject },
-              { ...target, label: target.workspacePath },
-              "show",
-            ),
-          refreshPinnedTasks: refreshRemotePinnedTasksForSession,
-          refreshTimelineTasks: refreshRemoteTimelineTasksForSession,
-        });
-      } finally {
-        pendingConnectionTargetsBySessionIdRef.current.delete(sessionId);
-      }
+      await selectRemoteWorkspaceProjectFromDialog({
+        canUseRemoteWorkspace,
+        sessionId,
+        path,
+        localWorkspacePath,
+        localProjectId,
+        loadingMessage: intl.formatMessage({ id: "common.loading" }),
+        routeConflictMessage: intl.formatMessage({ id: "project.open.routeConflict" }),
+        getRemoteWorkspaceSession,
+        connectionTarget: pendingConnectionTargetsBySessionIdRef.current.get(sessionId),
+        getWorkspaceTabs: () => tabStoreApi.getState().tabs,
+        resolveRemoteWorkspaceCanonicalPath,
+        activateTabByPath,
+        handleCancelRemoteProject,
+        bindRemoteWorkspaceSessionContext,
+        commitRemoteWorkspaceSessionMutation,
+        getRemoteSessions: () => remoteWorkspaceSessionsRef.current,
+        bindRemoteWorkspacePath,
+        bindRemoteWorkspaceIdentity,
+        addTab,
+        onWorkspaceActivated,
+        beforeWorkspaceActivated: (target) =>
+          submitProjectNavigation(
+            { get: services.settingService.get, mutateProject },
+            { ...target, label: target.workspacePath },
+            "show",
+          ),
+        refreshPinnedTasks: refreshRemotePinnedTasksForSession,
+        refreshTimelineTasks: refreshRemoteTimelineTasksForSession,
+      });
+      // 冲突时弹窗仍允许选择其他目录。保留本次目标，成功提交或显式取消才清除。
+      pendingConnectionTargetsBySessionIdRef.current.delete(sessionId);
     },
     [
       activateTabByPath,
@@ -1006,19 +985,13 @@ export function useRemoteWorkspaceHistory({
 
       // 远程历史入口与侧栏重连都可能命中“重连中被用户移除”的竞态。
       // 这里抽成统一入口，确保两条路径共享相同的并发保护、保留校验与错误处理语义。
-      const frozenSessions = freezeDeviceProfiles(
-        remoteWorkspaceSessionsRef.current,
-        (await services.settingService.get()).remoteDevices?.devices,
-      );
+      const deviceProfiles = (await services.settingService.get()).remoteDevices?.devices;
+      if (!entry || !remoteWorkspaceSessionsRef.current.includes(entry)) return;
       await openRemoteWorkspaceFromHistoryEntry({
         workspaceKey,
         tabStoreApi,
-        getRemoteSessions: () =>
-          frozenSessions.filter((entry) =>
-            remoteWorkspaceSessionsRef.current.some(
-              (current) => buildWorkspaceSessionKey(current) === buildWorkspaceSessionKey(entry),
-            ),
-          ),
+        deviceProfiles,
+        getRemoteSessions: () => remoteWorkspaceSessionsRef.current,
         inflightReconnectWorkspaceKeys: inflightReconnectWorkspaceKeysRef.current,
         activateTabByPath,
         setReconnectingRemoteWorkspaceKeys,
@@ -1203,33 +1176,10 @@ export function useRemoteWorkspaceHistory({
         removal.nextRemoteSessions,
         !options?.historyAlreadyCommitted,
       );
-      const profiles = (await services.settingService.get()).remoteDevices?.devices ?? [];
-      const retained = new Set(
-        profiles.flatMap((profile) =>
-          profile.target.kind === "ssh"
-            ? [
-                profile.target.passwordCredentialKey,
-                profile.target.privateKeyPassphraseCredentialKey,
-              ]
-            : [],
-        ),
-      );
-      // 凭据回收不控制菜单完成；离线平台的凭据 API 也可能暂时不可用。
-      void Promise.all(
-        removal.credentialKeysToDelete.map(async (credentialKey) => {
-          if (retained.has(credentialKey)) return;
-          try {
-            await services.credentialService.delete(credentialKey);
-          } catch (error) {
-            logger.warn("[Root] 删除已移除远程 workspace 凭据失败", {
-              credentialKey,
-              error,
-            });
-          }
-        }),
-      );
+      // 回收只在历史已提交后进行，不能拖住菜单操作。
+      void releaseUnusedRemoteCredentials(removal.credentialKeysToDelete, historyPorts);
     },
-    [platform, services.credentialService, services.settingService, syncPersistedWorkspaceSession],
+    [platform, historyPorts, syncPersistedWorkspaceSession],
   );
 
   const handleRemoveRemoteProject = useCallback(

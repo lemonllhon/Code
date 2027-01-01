@@ -1,11 +1,8 @@
 import { remoteAgentServiceGeneration } from "@/features/remote-connection/model/remoteAgentServiceGeneration.js";
 import { useEffect, useRef, useState } from "react";
 import { Check, LoaderCircle, Monitor, Plug, Settings2 } from "lucide-react";
-import {
-  buildRemoteWorkspaceIdentity,
-  remoteDeviceAuthorityKey,
-  type ProjectMember,
-} from "@lcode/shared";
+import { buildRemoteWorkspaceIdentity, type ProjectMember } from "@lcode/shared";
+import { matchesDeviceRoute } from "@/features/remote-connection/model/remoteDeviceRoute.js";
 import { useRemoteProjectDevices } from "@/features/remote-connection/hooks/useRemoteProjectDevices.js";
 import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -42,11 +39,7 @@ export function RemoteProjectFolderPicker({
   const device = context?.model.devices.find((candidate) => candidate.key === deviceId);
   const session = device?.sessionIds
     .map((id) => sessions[id])
-    .find(
-      (item) =>
-        item?.target &&
-        remoteDeviceAuthorityKey(item.target) === remoteDeviceAuthorityKey(device.target),
-    );
+    .find((item) => matchesDeviceRoute(item?.target, device.target));
   useEffect(() => {
     generation.current++;
     setPath("");

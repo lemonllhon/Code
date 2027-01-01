@@ -670,10 +670,7 @@
     "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
   },
   "packages/ui/src/features/settings/remote-control/hooks/useRemoteDeviceManagement.ts": {
-    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 3
-  },
-  "packages/ui/src/features/settings/remote-control/hooks/useRemoteDeviceProfiles.ts": {
-    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 3
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 2
   },
   "packages/ui/src/features/settings/worktree-git/hooks/useGitAccountAuthorization.ts": {
     "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1

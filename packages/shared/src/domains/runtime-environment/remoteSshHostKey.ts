@@ -136,10 +136,14 @@ export function buildSshRemoteHostKey(target: SshRemoteHostKeyTarget): string {
 // 只按主机分组会把隧道请求复用到已有直连，或把发起者凭据交给其他路由的兄弟项目。
 // 物理连接和批量重连共用此键；工作区、设备及环境身份仍使用原有规则。
 export function buildSshConnectionKey(target: SshRemoteHostKeyTarget): string {
-  const host = buildSshRemoteHostKey(target);
-  if (target.cloudflareAccess) return `ssh:${host}:cloudflare-access`;
-  if (!target.useProxy) return `ssh:${host}:direct`;
+  return `ssh:${buildSshRemoteHostKey(target)}:${buildSshRouteKey(target)}`;
+}
+
+// Renderer 只能看到脱敏目标。比较同一设备的路由时，不能用密码是否存在推断认证方式。
+export function buildSshRouteKey(target: SshRemoteHostKeyTarget): string {
+  if (target.cloudflareAccess) return "cloudflare-access";
+  if (!target.useProxy) return "direct";
   return target.proxyProfileId !== undefined
-    ? `ssh:${host}:profile:${encodeURIComponent(target.proxyProfileId)}`
-    : `ssh:${host}:settings-proxy`;
+    ? `profile:${encodeURIComponent(target.proxyProfileId)}`
+    : "settings-proxy";
 }
