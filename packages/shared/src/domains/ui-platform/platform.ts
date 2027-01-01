@@ -350,6 +350,8 @@ export interface DockerContainerInfo {
 export interface SSHConfigAliasOption {
   alias: string;
   cloudflareAccess?: true;
+  /** 仅供本机表单提示；不暴露跳板地址、自定义命令或参数。 */
+  unsupportedProxy?: "ProxyJump" | "ProxyCommand";
   host?: string;
   port?: number;
   username?: string;

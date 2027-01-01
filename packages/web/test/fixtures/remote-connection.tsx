@@ -20,6 +20,7 @@ const attempts: {
 const cancelled: (string | undefined)[] = [];
 const disposed: string[] = [];
 const savedDevices: string[] = [];
+let resolveKeySelection: ((path: string) => void) | undefined;
 let saveFailures = 0;
 const aliasFixture = new URLSearchParams(location.search).get("aliases");
 const connectionParams = new URLSearchParams(location.search);
@@ -40,9 +41,21 @@ const savedTarget: RemoteTarget = {
       : { useProxy: true, proxyProfileId: "fixture-http" }),
 };
 const platform = {
+  selectFile: () =>
+    new Promise<string>((resolve) => {
+      resolveKeySelection = resolve;
+    }),
   supportsSshCloudflareAccess: !connectionParams.has("web"),
   listSSHConfigAliases: async () => {
     if (aliasFixture === "error") throw new Error("fixture alias read failure");
+    if (aliasFixture === "unsupported") {
+      return [
+        { ...tunnel, unsupportedProxy: "ProxyJump" },
+        { ...tunnel, alias: "custom", unsupportedProxy: "ProxyCommand" },
+        { ...tunnel, alias: "ordinary", host: "ordinary.invalid" },
+        { ...tunnel, alias: "access", cloudflareAccess: true },
+      ];
+    }
     if (aliasFixture === "cloudflare") {
       return [
         { ...tunnel, cloudflareAccess: true },
@@ -114,6 +127,11 @@ Object.assign(window, {
     cancelled,
     disposed,
     savedDevices,
+    finishKeySelection(path: string) {
+      if (!resolveKeySelection) throw new Error("No file picker is open");
+      resolveKeySelection(path);
+      resolveKeySelection = undefined;
+    },
     failNextSave() {
       saveFailures++;
     },

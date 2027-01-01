@@ -30,7 +30,12 @@ export function SshProxyModeField({
     status === "ready" &&
     value.kind === "profile" &&
     !profiles.some((profile) => profile.id === value.profileId);
-  const selectedValue = value.kind === "profile" ? `profile:${value.profileId}` : value.kind;
+  const unresolved = value.kind === "unselected";
+  const selectedValue = unresolved
+    ? ""
+    : value.kind === "profile"
+      ? `profile:${value.profileId}`
+      : value.kind;
   return (
     <div className="min-w-0 space-y-1">
       <Label htmlFor={id} className="block text-ui-base text-foreground-subtle">
@@ -38,22 +43,25 @@ export function SshProxyModeField({
       </Label>
       <Select
         value={selectedValue}
-        onValueChange={(next) =>
-          onChange(
-            next.startsWith("profile:")
-              ? { kind: "profile", profileId: next.slice("profile:".length) }
-              : { kind: next === "default" || next === "cloudflare" ? next : "direct" },
-          )
-        }
+        onValueChange={(next) => {
+          // 清除选择的空值不等于用户主动选择直连。
+          if (next.startsWith("profile:")) {
+            onChange({ kind: "profile", profileId: next.slice("profile:".length) });
+          } else if (next === "default" || next === "cloudflare" || next === "direct") {
+            onChange({ kind: next });
+          }
+        }}
       >
         <SelectTrigger
           id={id}
           data-testid="ssh-proxy-mode"
           className="w-full min-w-0"
-          aria-invalid={missing || undefined}
-          aria-describedby={showAccessHint ? `${id}-access` : undefined}
+          aria-invalid={missing || unresolved || undefined}
+          aria-describedby={
+            unresolved ? `${id}-unsupported` : showAccessHint ? `${id}-access` : undefined
+          }
         >
-          <SelectValue />
+          <SelectValue placeholder={message("choose")} />
         </SelectTrigger>
         <SelectContent position="popper" align="start">
           <SelectItem value="direct">{message("direct")}</SelectItem>
@@ -74,6 +82,11 @@ export function SshProxyModeField({
           ) : null}
         </SelectContent>
       </Select>
+      {unresolved ? (
+        <p id={`${id}-unsupported`} role="alert" className="text-ui-sm text-warning">
+          {intl.formatMessage({ id: "ssh.proxy.unsupported" }, { directive: value.directive })}
+        </p>
+      ) : null}
       {showAccessHint ? (
         <p id={`${id}-access`} role="status" className="text-ui-sm text-foreground-subtle">
           {message("cloudflareHint")}

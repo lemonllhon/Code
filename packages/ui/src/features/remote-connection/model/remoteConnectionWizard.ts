@@ -69,19 +69,31 @@ export function buildRemoteTarget(
 ): { target?: RemoteTarget; errorMessage?: string } {
   switch (snapshot.kind) {
     case "ssh":
-      if (!snapshot.host || !snapshot.username) {
+      if (snapshot.sshProxySelection?.kind === "unselected") {
+        return { errorMessage: intl.formatMessage({ id: "ssh.proxy.choose" }) };
+      }
+      const host = snapshot.host.trim();
+      const username = snapshot.username.trim();
+      const port = snapshot.port.trim();
+      const privateKeyPath = snapshot.privateKeyPath.trim();
+      if (!host || !username) {
         return {
           errorMessage: intl.formatMessage({ id: "ssh.validation.required" }),
         };
       }
 
-      if (snapshot.sshAuthMethod === "password" && !snapshot.password) {
+      // Number 会把空白、指数和十六进制输入当作有效数值；空端口使用 SSH 默认值。
+      if (port && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)) {
+        return { errorMessage: intl.formatMessage({ id: "ssh.validation.invalidPort" }) };
+      }
+
+      if (snapshot.sshAuthMethod === "password" && !snapshot.password.trim()) {
         return {
           errorMessage: intl.formatMessage({ id: "ssh.validation.passwordRequired" }),
         };
       }
 
-      if (snapshot.sshAuthMethod === "privateKey" && !snapshot.privateKeyPath) {
+      if (snapshot.sshAuthMethod === "privateKey" && !privateKeyPath) {
         return {
           errorMessage: intl.formatMessage({ id: "ssh.validation.privateKeyRequired" }),
         };
@@ -92,18 +104,16 @@ export function buildRemoteTarget(
       return {
         target: {
           kind: "ssh",
-          host: snapshot.host,
+          host,
           ...sshProxyFields(snapshot.sshProxySelection),
-          port: snapshot.port ? Number(snapshot.port) : undefined,
-          username: snapshot.username,
+          port: port ? Number(port) : undefined,
+          username,
           ...(sshConfigAlias ? { sshConfigAlias } : {}),
           assetInstallMode: snapshot.assetInstallMode,
           ...(snapshot.sshAuthMethod === "password" && snapshot.password
             ? { password: snapshot.password }
             : {}),
-          ...(snapshot.sshAuthMethod === "privateKey" && snapshot.privateKeyPath
-            ? { privateKeyPath: snapshot.privateKeyPath }
-            : {}),
+          ...(snapshot.sshAuthMethod === "privateKey" ? { privateKeyPath } : {}),
           ...(snapshot.sshAuthMethod === "privateKey" && snapshot.privateKeyPassphrase
             ? { privateKeyPassphrase: snapshot.privateKeyPassphrase }
             : {}),

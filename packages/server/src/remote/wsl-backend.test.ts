@@ -92,9 +92,11 @@ for (const user of ["root", "tester"]) {
           return child;
         },
       );
+      const children: Child[] = [];
       t.mock.method(cp, "spawn", (_file: string, args: string[]) => {
         calls.push(args);
         const child = new Child();
+        children.push(child);
         const chunks: Buffer[] = [];
         child.stdin.on("data", (data: Buffer) => chunks.push(data));
         child.stdin.on("finish", () => {
@@ -133,6 +135,14 @@ for (const user of ["root", "tester"]) {
       assert.equal(progress.at(-1), bytes.length);
       assert.equal(await backend.exists("~/.lcode/server/data ' 中文"), true);
       assert.equal(await backend.readFile("~/.lcode/server/data ' 中文"), "remote contents 中文");
+      for (const event of ["exit", "close"]) {
+        const stream = await backend.exec("fixture");
+        const child = children.at(-1)!;
+        const code = new Promise<number>((resolve) => stream.onClose(resolve));
+        if (event === "exit") child.emit("exit", null, "SIGTERM");
+        child.emit("close", null, "SIGTERM");
+        assert.equal(await code, -1, "WSL signal must not report a successful command");
+      }
       assert.deepEqual(uncPaths, [], "all file operations must use the selected exec user");
       for (const args of calls.filter((args) => args[0] === "-d")) {
         assert.equal(args.length, 8);

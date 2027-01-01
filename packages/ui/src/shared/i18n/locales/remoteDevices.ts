@@ -4,7 +4,11 @@ export const remoteDevicesZhCN = {
   "project.source.mixed": "本地 + 远程",
   "project.open.deviceUnavailable": "项目的远程设备未连接或配置已更改，请检查远程设备后重试。",
   "project.open.changed": "连接期间项目或设备配置已更改，请重新打开项目。",
+  "project.open.routeConflict": "此目录正通过另一种方式连接，请先断开原连接再重试。",
   "remote.connectionBackground": "在后台继续",
+  "ssh.validation.invalidPort": "请输入 1 到 65535 之间的整数端口号。",
+  "ssh.proxy.choose": "请选择连接方式",
+  "ssh.proxy.unsupported": "LCode 暂不支持 {directive}。请手动选择直连或可用代理。",
   "ssh.proxy.cloudflare": "Cloudflare Access",
   "ssh.proxy.cloudflareHint":
     "请先在本机安装 cloudflared，在主机栏填写隧道的公开域名。连接时可能需要在浏览器中登录。",
@@ -57,7 +61,13 @@ export const remoteDevicesEnUS: Record<keyof typeof remoteDevicesZhCN, string> =
   "project.open.deviceUnavailable":
     "The project's remote device is unavailable or its configuration changed. Check Remote devices and retry.",
   "project.open.changed": "The project or device changed while connecting. Open the project again.",
+  "project.open.routeConflict":
+    "This folder is connected through a different route. Disconnect it first, then try again.",
   "remote.connectionBackground": "Continue in background",
+  "ssh.validation.invalidPort": "Enter a port from 1 to 65535.",
+  "ssh.proxy.choose": "Choose a connection method",
+  "ssh.proxy.unsupported":
+    "LCode does not support {directive}. Choose a direct connection or an available proxy.",
   "ssh.proxy.cloudflare": "Cloudflare Access",
   "ssh.proxy.cloudflareHint":
     "Install cloudflared on this computer and enter the tunnel’s public hostname. You may need to sign in through your browser.",

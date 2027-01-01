@@ -20,7 +20,9 @@ test(
   async (t) => {
     const server = createServer((socket) => {
       socket.on("error", () => {});
-      socket.destroy();
+      // Windows 上 accept 后立刻销毁可能让客户端尚未完成 TCP 建连就超时。
+      // 收到客户端 SSH 标识后再断开，明确覆盖握手未完成的分支。
+      socket.once("data", () => socket.destroy());
     });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");

@@ -65,6 +65,67 @@ async function packDirectoryRoot(sourceDir: string, archivePath: string): Promis
   return sha256Hex(await readFile(archivePath));
 }
 
+test("deployment stops on an interrupted file, version or capability probe and repairs a broken server", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-version-check-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const release = join(root, "releases", LCODE_VERSION);
+  await mkdir(release, { recursive: true });
+  await writeFile(
+    join(release, "manifest-linux-x64.json"),
+    JSON.stringify({
+      components: ["server-bundle", "node-runtime"].map((id) => ({
+        id,
+        version: "v1.0.0",
+        sha256: "a".repeat(64),
+      })),
+    }),
+  );
+  for (const [stage, code, expected] of [
+    ["exists", -1, /fixture connection lost/],
+    ["start", -1, /fixture connection lost/],
+    ["version", -1, /version.*-1/i],
+    ["markers", -1, /marker.*-1/i],
+    ["version", 23, /fixture redeployment started/],
+  ] as const) {
+    await t.test(`${stage} with exit code ${code}`, async () => {
+      const backend = new LocalFixtureRemoteBackend(root, { platform: "linux", arch: "x64" });
+      let checks = 0;
+      let markerChecks = 0;
+      backend.exists = async () => {
+        if (++checks > 2) throw new Error("fixture redeployment started");
+        if (stage === "exists") throw new Error("fixture connection lost");
+        return true;
+      };
+      backend.exec = async (command) => {
+        if (stage === "start") throw new Error("fixture connection lost");
+        const version = command.endsWith("--version");
+        if (!version) markerChecks++;
+        const stdout = new PassThrough();
+        const close = createCloseEventController();
+        setImmediate(() => {
+          // 版本字符串完整也不能证明命令执行成功。
+          stdout.end(version ? LCODE_VERSION : "");
+          close.fire(version && stage === "markers" ? 0 : code);
+        });
+        return {
+          stdin: new PassThrough(),
+          stdout,
+          stderr: new PassThrough(),
+          onClose: close.event,
+        };
+      };
+      patchDeployLockHolder(backend);
+      await assert.rejects(
+        deployServer(backend, backend.environment, { mockCdnDir: root }),
+        expected,
+      );
+      assert.equal(markerChecks, stage === "markers" ? 1 : 0, stage);
+      assert.equal(checks, stage === "exists" ? 1 : code === 23 ? 3 : 2, stage);
+      assert.deepEqual(backend.uploads, []);
+    });
+  }
+});
+
 async function createCdnUpgradeFixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "lcode-remote-upgrade-opt-"));
   t.after(() => rm(root, { recursive: true, force: true }));

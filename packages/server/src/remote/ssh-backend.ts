@@ -375,47 +375,42 @@ export class SSHBackend implements IRemoteBackend {
         if (err) return reject(err);
 
         const onClose = createCloseEventController();
-        let fired = false;
-        const fireOnce = (code: number) => {
-          if (fired) return;
-          fired = true;
-          // remote deploy 会执行大量短命令，成功退出的 code=0 日志没有排查价值且会刷屏。
-          // 这里只保留失败退出码，正常流程由上层的阶段日志和进度日志表达。
-          if (code !== 0) {
-            console.warn(`[ssh] exec channel failed: code=${code}`);
-          }
-          onClose.fire(code ?? 0);
-        };
-
-        // ssh2 channels may fire 'exit' before 'close', or sometimes
-        // only one of them. Listen to both to be safe.
-        channel.on("exit", (code: number | null) => {
-          fireOnce(code ?? 0);
+        // exit 后仍可能收到输出。等 close 再结算，信号退出、断线和缺失状态都不能视作成功。
+        let exitCode: number | undefined;
+        channel.once("exit", (code: number | null) => {
+          exitCode = code ?? -1;
         });
-        channel.on("close", () => {
-          fireOnce(0);
+        channel.once("close", (code?: number | null) => {
+          const status = this.connectionAbort.signal.aborted ? -1 : (exitCode ?? code ?? -1);
+          if (status !== 0) console.warn(`[ssh] exec channel failed: code=${status}`);
+          onClose.fire(status);
         });
 
         resolve({
           stdin: channel.stdin,
           stdout: channel,
           stderr: channel.stderr,
-          onClose: onClose.event,
+          onClose: (listener) => {
+            // ssh2 会在 stdout 读完后触发 close。仅等待退出的部署命令也要排空未使用的流，
+            // 已有消费者主动暂停的流仍由消费者决定何时恢复。
+            if (channel.readableFlowing === null) channel.resume();
+            if (channel.stderr.readableFlowing === null) channel.stderr.resume();
+            return onClose.event(listener);
+          },
         });
       });
     });
   }
 
   async exists(remotePath: string): Promise<boolean> {
-    try {
-      const resolvedRemotePath = await this.resolveRemotePath(remotePath);
-      const result = await this.execSimple(
-        `test -f ${quotePosixShellArg(resolvedRemotePath)} && printf OK`,
-      );
-      return result.trim() === "OK";
-    } catch {
-      return false;
-    }
+    const resolvedRemotePath = await this.resolveRemotePath(remotePath);
+    // 只有 test 明确返回 1 才代表文件未命中。握手失败、退出状态缺失或回复截断不能触发重装。
+    const result = await this.execSimple(
+      `if test -f ${quotePosixShellArg(resolvedRemotePath)}; then printf OK; elif [ "$?" -eq 1 ]; then printf MISSING; else exit 2; fi`,
+    );
+    if (result.trim() === "OK") return true;
+    if (result.trim() === "MISSING") return false;
+    throw new Error("SSH 文件探测未返回有效结果");
   }
 
   async readFile(remotePath: string): Promise<string> {
@@ -424,45 +419,21 @@ export class SSHBackend implements IRemoteBackend {
   }
 
   /** Execute a simple command and return stdout as string */
-  private execSimple(command: string): Promise<string> {
-    this.assertNotDisposed();
+  private async execSimple(command: string): Promise<string> {
+    // 冷启动的 exists/readFile 也可能先于 detect 触发。统一走 exec 的建连屏障和退出判定。
+    const stream = await this.exec(command);
     return new Promise((resolve, reject) => {
-      // execSimple 同样会执行 POSIX 片段（例如 `[ -r ... ]`、变量展开）。
-      // 这里和 exec 保持同一层 shell 策略，避免 detect/exists/readFile 在 fish 默认 shell 下先于部署失败。
-      this.client.exec(buildPosixShellExecCommand(command), (err, channel) => {
-        if (err) return reject(err);
-        let stdout = "";
-        let stderr = "";
-        let done = false;
-        let exitCode: number | null = null;
-
-        channel.on("data", (chunk: Buffer) => {
-          stdout += chunk.toString();
-        });
-        channel.stderr.on("data", (chunk: Buffer) => {
-          stderr += chunk.toString();
-        });
-
-        const finish = (code: number) => {
-          if (done) return;
-          done = true;
-          if (code !== 0) {
-            reject(new Error(`Command failed (code ${code}): ${stderr || stdout}`));
-          } else {
-            resolve(stdout);
-          }
-        };
-
-        // ssh2 在短命令场景下可能先发 exit，再异步派发 stdout data。
-        // 不能在 exit 事件直接 finish：会把后续 data 丢掉，导致 platform/arch 偶发识别为空。
-        // 这里改为只在 close 统一收尾，并优先使用 exit 记录的真实退出码，避免误判成功。
-        channel.on("exit", (code: number | null) => {
-          exitCode = code ?? 0;
-        });
-        channel.on("close", (code: number | null) => {
-          const resolvedCode = exitCode ?? code ?? 0;
-          finish(resolvedCode);
-        });
+      let stdout = "";
+      let stderr = "";
+      stream.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+        stdout += chunk;
+      });
+      stream.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+        stderr += chunk;
+      });
+      stream.onClose((code) => {
+        if (code === 0) resolve(stdout);
+        else reject(new Error(`Command failed (code ${code}): ${stderr}`));
       });
     });
   }
@@ -472,12 +443,19 @@ export class SSHBackend implements IRemoteBackend {
       return this.homeDirPromise;
     }
 
-    this.homeDirPromise = this.execSimple('printf %s "$HOME"').then((output) => {
+    const pending = this.execSimple('printf %s "$HOME"').then((output) => {
       const homeDir = output.trim();
       resolvePosixHomePath("~", homeDir);
       return homeDir;
     });
-    return this.homeDirPromise;
+    this.homeDirPromise = pending;
+    try {
+      return await pending;
+    } catch (error) {
+      // 共享查询失败只影响等待它的操作，下一次显式读取才能重查 HOME。
+      if (this.homeDirPromise === pending) this.homeDirPromise = null;
+      throw error;
+    }
   }
 
   private async readKernelOstype(): Promise<string> {
@@ -728,7 +706,9 @@ export class SSHBackend implements IRemoteBackend {
     // client 只由当前 backend 持有，监听器会随 client 一起回收；此处优先保证退役阶段不崩溃。
     this.client.off("close", this.onClientClose);
     this.client.off("end", this.onClientEnd);
-    this.client.end();
+    // 握手期仅 end 会留下半开直连，等不到对端关闭时计时器也会继续运行。
+    if (this.hasEverConnected) this.client.end();
+    else this.client.destroy();
     this.connected = false;
     this.disconnectEmitter.dispose();
   }

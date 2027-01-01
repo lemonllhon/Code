@@ -8,7 +8,7 @@ import {
   type RemoteResourcePackageId,
   type RemoteResourcePackageSelection,
 } from "@lcode/shared";
-import type { IRemoteBackend, RemoteEnvironment } from "./backend.js";
+import type { IRemoteBackend, RemoteEnvironment, StdioStream } from "./backend.js";
 import { deployLCodeAgentRuntime } from "./lcodeAgentDeploy.js";
 import {
   deployNodePtyPrebuilds,
@@ -465,69 +465,64 @@ async function checkServerDeployDecision(
     expectedSha256: string | null;
   },
 ): Promise<ServerDeployDecision> {
-  try {
-    log("checking if deploy needed...");
-    const nodePath = `${REMOTE_BASE}/node`;
-    const exists = await backend.exists(nodePath);
-    log("remote node exists:", exists);
-    if (!exists) {
-      return {
-        shouldDeploy: true,
-        reason: `remote file missing path=${nodePath}`,
-      };
-    }
-
-    const serverPath = `${REMOTE_BASE}/lcode-server.cjs`;
-    const serverExists = await backend.exists(serverPath);
-    log("remote server exists:", serverExists);
-    if (!serverExists) {
-      return {
-        shouldDeploy: true,
-        reason: `remote file missing path=${serverPath}`,
-      };
-    }
-
-    // Check version
-    log("checking remote version...");
-    const stream = await backend.exec(
-      `${quotePosixPathArg(nodePath)} ${quotePosixPathArg(serverPath)} --version`,
-    );
-    const version = (await collectStdout(stream)).trim();
-    log("remote version:", JSON.stringify(version), "local:", LCODE_VERSION);
-    if (version !== LCODE_VERSION) {
-      return {
-        shouldDeploy: true,
-        reason: `remote server version mismatch remote=${version} expected=${LCODE_VERSION}`,
-        appVersionChanged: true,
-        remoteAppVersion: version,
-      };
-    }
-    const requiredFeatureDecision = await checkServerBundleRequiredMarkers(
-      backend,
-      nodePath,
-      serverPath,
-    );
-    if (requiredFeatureDecision.shouldDeploy) {
-      return requiredFeatureDecision;
-    }
-    if (options.expectedSha256) {
-      const identityDecision = await checkRemoteAssetComponentIdentity(backend, {
-        componentId: SERVER_BUNDLE_COMPONENT_ID,
-        platformArch: options.platformArch,
-        expectedIdentity: { sha256: options.expectedSha256 },
-      });
-      if (identityDecision.shouldDeploy) {
-        return identityDecision;
-      }
-    }
-    return { shouldDeploy: false };
-  } catch (err) {
-    log("checkServerDeployDecision error (will deploy):", err);
+  // 文件与版本探测失败可能是断连或取消，不能把连接错误吞掉后继续部署。
+  log("checking if deploy needed...");
+  const nodePath = `${REMOTE_BASE}/node`;
+  const exists = await backend.exists(nodePath);
+  log("remote node exists:", exists);
+  if (!exists) {
     return {
       shouldDeploy: true,
-      reason: `remote deploy check failed: ${String(err)}`,
+      reason: `remote file missing path=${nodePath}`,
     };
   }
+
+  const serverPath = `${REMOTE_BASE}/lcode-server.cjs`;
+  const serverExists = await backend.exists(serverPath);
+  log("remote server exists:", serverExists);
+  if (!serverExists) {
+    return {
+      shouldDeploy: true,
+      reason: `remote file missing path=${serverPath}`,
+    };
+  }
+
+  // Check version
+  log("checking remote version...");
+  const stream = await backend.exec(
+    `${quotePosixPathArg(nodePath)} ${quotePosixPathArg(serverPath)} --version`,
+  );
+  const probe = await collectVersion(stream);
+  if ("failure" in probe) return { shouldDeploy: true, reason: probe.failure };
+  const { version } = probe;
+  log("remote version:", JSON.stringify(version), "local:", LCODE_VERSION);
+  if (version !== LCODE_VERSION) {
+    return {
+      shouldDeploy: true,
+      reason: `remote server version mismatch remote=${version} expected=${LCODE_VERSION}`,
+      appVersionChanged: true,
+      remoteAppVersion: version,
+    };
+  }
+  const requiredFeatureDecision = await checkServerBundleRequiredMarkers(
+    backend,
+    nodePath,
+    serverPath,
+  );
+  if (requiredFeatureDecision.shouldDeploy) {
+    return requiredFeatureDecision;
+  }
+  if (options.expectedSha256) {
+    const identityDecision = await checkRemoteAssetComponentIdentity(backend, {
+      componentId: SERVER_BUNDLE_COMPONENT_ID,
+      platformArch: options.platformArch,
+      expectedIdentity: { sha256: options.expectedSha256 },
+    });
+    if (identityDecision.shouldDeploy) {
+      return identityDecision;
+    }
+  }
+  return { shouldDeploy: false };
 }
 
 function createRemoteAssetInstaller(
@@ -671,12 +666,19 @@ function hasRemoteAssetCdnFallback(options: DeployOptions | undefined): boolean 
   return hasRemoteCacheDir && (hasBaseUrl || hasBaseUrls);
 }
 
-function collectStdout(stream: import("./backend.js").StdioStream): Promise<string> {
-  return new Promise((resolve) => {
+function collectVersion(stream: StdioStream): Promise<{ version: string } | { failure: string }> {
+  return new Promise((resolve, reject) => {
     let data = "";
     stream.stdout.on("data", (chunk: Buffer) => {
       data += chunk.toString();
     });
-    stream.onClose(() => resolve(data));
+    stream.onClose((code) => {
+      // 断线可能发生在版本号输出之后。只有确认正常退出才采信版本，
+      // 明确的非零退出码仍允许修复损坏的程序，不把残缺输出写入升级记录。
+      if (code === 0) resolve({ version: data.trim() });
+      else if (Number.isInteger(code) && code > 0)
+        resolve({ failure: `remote server version check failed with exit code ${code}` });
+      else reject(new Error(`remote server version check interrupted (code ${code})`));
+    });
   });
 }

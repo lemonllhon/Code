@@ -1,5 +1,5 @@
 /* eslint-disable max-lines -- 远程连接向导的状态编排暂集中在同一组件，后续有独立拆分计划。 */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createUuid, type RemoteTarget, type RemoteWorkspaceSessionEntry } from "@lcode/shared";
 import {
   TID_SSH_CONNECT_TRIGGER,
@@ -107,6 +107,8 @@ export function RemoteConnectionDialog({
   const selectingDirectoryRef = useRef(false);
   const { connectionLogs, resetConnectionLogs } = useRemoteConnectionLogs(connectingRequestId);
   const open = controlledOpen ?? uncontrolledOpen;
+  const flowSnapshot = { currentStep, loading, connectedSessionId };
+  const flowActive = isRemoteConnectionFlowActive(flowSnapshot);
   const {
     kind,
     host,
@@ -150,7 +152,8 @@ export function RemoteConnectionDialog({
     currentRuntimeOptionsLoading,
     currentRuntimeOptionsError,
   } = useRemoteConnectionForm({
-    open,
+    // 收起只改变可见性。直到连接流程真正结束才销毁草稿，避免恢复时用旧设备覆盖手改路由。
+    active: open || flowActive,
     isWindowsDesktop,
     preferredKind,
     preferredWslDistro,
@@ -160,22 +163,6 @@ export function RemoteConnectionDialog({
     connectedSessionId ? (state.sessionsById[connectedSessionId]?.services ?? null) : null,
   );
   const baseServices = useBaseWorkspaceServices();
-  const flowSnapshot = useMemo(
-    () => ({
-      currentStep,
-      loading,
-      connectedSessionId,
-    }),
-    [connectedSessionId, currentStep, loading],
-  );
-  const flowActive = isRemoteConnectionFlowActive(flowSnapshot);
-  useEffect(() => {
-    // 收起中的连接仍需要本次凭据；完成或取消后不在常驻表单内保留明文。
-    if (!open && !flowActive) {
-      setPassword("");
-      setPrivateKeyPassphrase("");
-    }
-  }, [open, flowActive, setPassword, setPrivateKeyPassphrase]);
 
   useEffect(
     () => () => {
@@ -438,6 +425,7 @@ export function RemoteConnectionDialog({
     try {
       await onCancelSession(connectedSessionId);
       setConnectedSessionId(null);
+      setPendingRemoteTarget(null);
       connectedSessionIdRef.current = null;
       updateConnectingRequestId(null);
       resetConnectionLogs();
@@ -512,13 +500,12 @@ export function RemoteConnectionDialog({
   startConnectionRef.current = startRemoteConnection;
   const autoStartedTargetRef = useRef<RemoteTarget | null>(null);
   useEffect(() => {
-    if (
-      !open ||
-      !preferredTarget ||
-      !connectOnOpen ||
-      autoStartedTargetRef.current === preferredTarget
-    )
+    if (!preferredTarget || !connectOnOpen) {
+      // 入口撤回自动连接意图后释放旧目标，避免常驻弹窗一直持有上次的凭据。
+      autoStartedTargetRef.current = null;
       return;
+    }
+    if (!open || autoStartedTargetRef.current === preferredTarget) return;
     // 从设备打开目录同样走原连接 owner，新 logical session 的取消不影响原项目 attachment。
     autoStartedTargetRef.current = preferredTarget;
     void startConnectionRef.current(preferredTarget);
@@ -682,6 +669,7 @@ export function RemoteConnectionDialog({
                         connectedSessionIdRef.current = null;
                         setConnectedSessionId(null);
                         if (sessionId) await handleCancelSession(sessionId);
+                        setPendingRemoteTarget(null);
                         resetFeedback();
                         updateConnectingRequestId(null);
                         setCurrentStep("settings");

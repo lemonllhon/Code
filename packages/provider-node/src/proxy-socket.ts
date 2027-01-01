@@ -17,6 +17,37 @@ export interface NetworkProxySocketOptions {
 
 const DEFAULT_PROXY_TIMEOUT_MS = 60_000;
 
+// socks 在 Promise 成功后才重放同包余量并 resume。等到这次交接才暂停，
+// 否则 ssh2 安装监听之前，隧道就会自行恢复读取，丢掉 SSH 握手首包。
+function pauseAfterSocksHandshake(socket: Socket): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const prefix: Buffer[] = [];
+    const collect = (chunk: Buffer) => prefix.push(chunk);
+    const cleanup = () => {
+      socket.off("data", collect);
+      socket.off("resume", onResume);
+      socket.off("close", onClose);
+      socket.off("error", onClose);
+    };
+    const onClose = () => {
+      cleanup();
+      reject(new Error("SOCKS tunnel closed"));
+    };
+    const onResume = () => {
+      if (socket.destroyed) return onClose();
+      socket.pause();
+      cleanup();
+      if (prefix.length) socket.unshift(Buffer.concat(prefix));
+      resolve();
+    };
+    if (socket.destroyed) return onClose();
+    socket.once("close", onClose);
+    socket.once("error", onClose);
+    socket.once("resume", onResume);
+    socket.on("data", collect);
+  });
+}
+
 /** 返回暂停读取的隧道；调用者安装协议监听后 resume，并拥有后续 destroy。 */
 export async function connectNetworkProxySocket(
   options: NetworkProxySocketOptions,
@@ -66,6 +97,7 @@ export async function connectNetworkProxySocket(
         },
         destination: { host: options.host.replace(/^\[|\]$/g, ""), port: options.port },
       });
+      await pauseAfterSocksHandshake(socket);
     } else {
       const customCa =
         proxy.protocol === "https:" && options.caCertPath

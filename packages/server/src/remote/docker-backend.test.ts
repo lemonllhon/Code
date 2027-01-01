@@ -89,6 +89,20 @@ function fixture(t: TestContext, homeDir = "/home/tester") {
   };
 }
 
+test("Docker exec signals cannot report success via exit or close", async (t) => {
+  const { streams } = fixture(t);
+  const backend = new DockerBackend({ kind: "docker", container: "test-container" });
+  t.after(() => backend.disposeAndWait({ graceTimeoutMs: 0, killWaitTimeoutMs: 0 }));
+  for (const event of ["exit", "close"]) {
+    const stream = await backend.exec("fixture");
+    const child = streams.at(-1)!;
+    const code = new Promise<number>((resolve) => stream.onClose(resolve));
+    if (event === "exit") child.emit("exit", null, "SIGTERM");
+    child.emit("close", null, "SIGTERM");
+    assert.equal(await code, -1);
+  }
+});
+
 // 用户/HOME 是 transport fixture；真实 UID/文件 owner 由原生矩阵验收。
 for (const user of ["root", "tester"]) {
   test(`Docker ${user}: bootstrap and file IO keep the container user without login or override`, async (t) => {

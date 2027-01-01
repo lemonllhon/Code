@@ -1,4 +1,4 @@
-import type { IRemoteBackend, StdioStream } from "@lcode/server/remote/backend.js";
+import type { IRemoteBackend } from "@lcode/server/remote/backend.js";
 import { quotePosixPathArg, quotePosixShellArg } from "@lcode/server/remote/posixShell.js";
 import { PROJECT_NATIVE_SERVER_MARKERS } from "./remoteBundleCapabilityCheck.js";
 
@@ -38,21 +38,6 @@ if (missing.length > 0) {
   const stream = await backend.exec(
     `${quotePosixPathArg(nodePath)} -e ${quotePosixShellArg(script)} ${quotePosixPathArg(serverPath)}`,
   );
-  try {
-    await waitForDeployCheckClose(stream);
-    return { shouldDeploy: false };
-  } catch (error) {
-    // 开发态远端 server 可能版本号相同但 bundle 内容仍是旧包，旧包没有
-    // skill/plugin sync channel，renderer 侧会表现为 “Channel name 'skill-sync' timed out”。
-    // 这里用远端已部署 bundle 的能力标记做精确探测，只在缺少必要 channel 时刷新主 server。
-    return {
-      shouldDeploy: true,
-      reason: `remote server bundle missing required markers: ${String(error)}`,
-    };
-  }
-}
-
-function waitForDeployCheckClose(stream: StdioStream): Promise<void> {
   return new Promise((resolve, reject) => {
     let stderrText = "";
     stream.stderr.on("data", (chunk: Buffer | string) => {
@@ -63,10 +48,19 @@ function waitForDeployCheckClose(stream: StdioStream): Promise<void> {
     });
     stream.onClose((code) => {
       if (code === 0) {
-        resolve();
+        resolve({ shouldDeploy: false });
         return;
       }
-      reject(new Error(stderrText.trim() || `remote deploy check exited with code ${code}`));
+      // 未收到有效退出状态只能说明探测中断，不能据此认定同版本 bundle 缺少接口。
+      if (!Number.isInteger(code) || code < 0) {
+        reject(new Error(`remote server marker check interrupted (code ${code})`));
+        return;
+      }
+      const detail = stderrText.trim() || `remote deploy check exited with code ${code}`;
+      resolve({
+        shouldDeploy: true,
+        reason: `remote server bundle missing required markers: ${detail}`,
+      });
     });
   });
 }

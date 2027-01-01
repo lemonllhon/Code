@@ -267,6 +267,7 @@ nul
 !/packages/web/test/fixtures/runtime-environment-candidate.ts
 !/packages/web/test/remote-connection.test.mjs
 !/packages/web/test/ssh-proxy-mode.test.mjs
+!/packages/web/test/ssh-connection-draft.test.mjs
 !/packages/web/test/remote-provider-models.test.mjs
 !/packages/web/test/fixtures/remote-connection.html
 !/packages/web/test/fixtures/remote-connection.tsx

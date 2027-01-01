@@ -196,21 +196,10 @@ export class DockerBackend implements IRemoteBackend {
         }
 
         const onClose = createCloseEventController();
-        let fired = false;
-        const fireOnce = (code: number) => {
-          if (fired) {
-            return;
-          }
-          fired = true;
-          onClose.fire(code);
-        };
-
-        child.on("exit", (code) => {
-          fireOnce(code ?? 0);
-        });
-        child.on("close", (code) => {
-          fireOnce(code ?? 0);
-        });
+        // 进程被信号终止时退出码为空，不得把中途断开的命令判为成功。控制器统一去重。
+        const finish = (code: number | null) => onClose.fire(code ?? -1);
+        child.once("exit", finish);
+        child.once("close", finish);
 
         resolve({
           stdin,

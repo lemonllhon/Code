@@ -252,9 +252,9 @@ export function RemoteConnectionSettingsStep({
         />
       </div>
 
-      <div className="flex items-center justify-end gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
         {validationMessage ? (
-          <div className="flex flex-1 min-w-0 items-center gap-2">
+          <div role="alert" className="flex min-w-0 items-center gap-2 sm:flex-1">
             <AlertTriangleIcon className="size-4 shrink-0 text-warning" />
             <span className="text-warning">{validationMessage}</span>
           </div>
@@ -275,7 +275,7 @@ export function RemoteConnectionSettingsStep({
             size="lg"
             className="h-10 min-w-0 px-5"
             onClick={onConnect}
-            disabled={loading}
+            disabled={loading || (kind === "ssh" && sshProxySelection.kind === "unselected")}
           >
             {loading ? (
               <>

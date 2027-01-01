@@ -25,6 +25,66 @@ const form = {
 };
 const intl = { formatMessage: ({ id }: { id: string }) => id };
 
+test("unresolved alias settings can never be serialized as a direct connection", () => {
+  for (const directive of ["ProxyJump", "ProxyCommand"] as const) {
+    const result = buildRemoteTarget(intl, {
+      ...form,
+      sshProxySelection: { kind: "unselected", directive },
+    });
+    assert.deepEqual(result, { errorMessage: "ssh.proxy.choose" });
+  }
+});
+
+test("SSH form rejects invalid ports and blank required fields before connecting", () => {
+  for (const port of ["0", "-1", "65536", "22.5", "2e1", "0x16", "22a"]) {
+    assert.deepEqual(buildRemoteTarget(intl, { ...form, port }), {
+      errorMessage: "ssh.validation.invalidPort",
+    });
+  }
+  for (const field of ["host", "username", "password"]) {
+    const result = buildRemoteTarget(intl, { ...form, [field]: "  " });
+    assert.equal(result.target, undefined);
+    assert.equal(
+      result.errorMessage,
+      field === "password" ? "ssh.validation.passwordRequired" : "ssh.validation.required",
+    );
+  }
+  assert.deepEqual(
+    buildRemoteTarget(intl, {
+      ...form,
+      sshAuthMethod: "privateKey",
+      privateKeyPath: "  ",
+    }),
+    { errorMessage: "ssh.validation.privateKeyRequired" },
+  );
+});
+
+test("SSH normalizes destination fields without trimming passwords or key passphrases", () => {
+  for (const port of ["", "  ", "1", " 65535 "]) {
+    const { target } = buildRemoteTarget(intl, {
+      ...form,
+      host: " example.invalid ",
+      username: " alice ",
+      port,
+      password: " pass ",
+    });
+    assert.ok(target?.kind === "ssh");
+    assert.equal(target.port, port.trim() ? Number(port) : undefined);
+    assert.equal(target.host, "example.invalid");
+    assert.equal(target.username, "alice");
+    assert.equal(target.password, " pass ");
+  }
+  const { target } = buildRemoteTarget(intl, {
+    ...form,
+    sshAuthMethod: "privateKey",
+    privateKeyPath: " /fixture/key ",
+    privateKeyPassphrase: " pass ",
+  });
+  assert.ok(target?.kind === "ssh");
+  assert.equal(target.privateKeyPath, "/fixture/key");
+  assert.equal(target.privateKeyPassphrase, " pass ");
+});
+
 test("Cloudflare Access survives device and workspace restore without a settings proxy", () => {
   const { target } = buildRemoteTarget(intl, {
     ...form,

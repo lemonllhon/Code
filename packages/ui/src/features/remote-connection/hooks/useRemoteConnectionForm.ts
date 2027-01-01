@@ -1,22 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   DockerContainerInfo,
-  RemoteAssetInstallMode,
   RemoteTarget,
   SSHConfigAliasOption,
   WSLDistro,
 } from "@lcode/shared";
-import { DEFAULT_REMOTE_ASSET_INSTALL_MODE } from "@lcode/shared";
 import { usePlatform } from "@/shared/hooks/usePlatform.js";
-import { readSshProxySelection, type SshProxySelection } from "../model/sshProxyMode.js";
+import { useSshConnectionDraft } from "./useSshConnectionDraft.js";
 import {
   loadRemoteConnectionDockerOptions,
   resolveDockerContainerSelectionAfterRefresh,
 } from "@/features/remote-connection/model/remoteConnectionDockerOptions.js";
 
 type RemoteKind = RemoteTarget["kind"];
-export type SSHAuthMethod = "password" | "privateKey";
-export type { SshProxySelection };
+export type { SSHAuthMethod } from "./useSshConnectionDraft.js";
+export type { SshProxySelection } from "../model/sshProxyMode.js";
 
 function buildAvailableKinds(options: { isWindowsDesktop: boolean }): RemoteKind[] {
   const kinds: RemoteKind[] = ["ssh"];
@@ -33,13 +31,13 @@ function buildAvailableKinds(options: { isWindowsDesktop: boolean }): RemoteKind
 }
 
 export function useRemoteConnectionForm({
-  open,
+  active,
   isWindowsDesktop,
   preferredKind,
   preferredWslDistro,
   preferredTarget,
 }: {
-  open: boolean;
+  active: boolean;
   isWindowsDesktop: boolean;
   preferredKind?: RemoteKind;
   preferredWslDistro?: string;
@@ -47,17 +45,10 @@ export function useRemoteConnectionForm({
 }) {
   const platform = usePlatform();
   const [kind, setKind] = useState<RemoteKind>("ssh");
-  const [host, setHostState] = useState("");
-  const [port, setPortState] = useState("22");
-  const [username, setUsernameState] = useState("");
-  const [sshAuthMethod, setSshAuthMethod] = useState<SSHAuthMethod>("password");
-  const [sshProxySelection, setSshProxySelection] = useState<SshProxySelection>({ kind: "direct" });
-  const [assetInstallMode, setAssetInstallMode] = useState<RemoteAssetInstallMode>(
-    DEFAULT_REMOTE_ASSET_INSTALL_MODE,
+  const { resetSshDraft, ...sshDraft } = useSshConnectionDraft(
+    !!platform.supportsSshCloudflareAccess,
   );
-  const [password, setPassword] = useState("");
-  const [privateKeyPath, setPrivateKeyPathState] = useState("");
-  const [privateKeyPassphrase, setPrivateKeyPassphrase] = useState("");
+  const { selectedSshConfigAlias, clearSelectedSshConfigAlias } = sshDraft;
   const [wslDistro, setWslDistro] = useState("");
   const [wslUser, setWslUser] = useState("");
   const [dockerContainer, setDockerContainer] = useState("");
@@ -66,7 +57,6 @@ export function useRemoteConnectionForm({
   const [sshConfigAliasesLoading, setSshConfigAliasesLoading] = useState(false);
   const [sshConfigAliasesLoaded, setSshConfigAliasesLoaded] = useState(false);
   const [sshConfigAliasesError, setSshConfigAliasesError] = useState("");
-  const [selectedSshConfigAlias, setSelectedSshConfigAlias] = useState<string | null>(null);
   const [dockerAvailable, setDockerAvailable] = useState<boolean | null>(null);
   const [wslDistros, setWslDistros] = useState<WSLDistro[]>([]);
   const [dockerContainers, setDockerContainers] = useState<DockerContainerInfo[]>([]);
@@ -76,7 +66,6 @@ export function useRemoteConnectionForm({
   const [dockerOptionsLoading, setDockerOptionsLoading] = useState(false);
   const [dockerOptionsLoaded, setDockerOptionsLoaded] = useState(false);
   const [dockerOptionsError, setDockerOptionsError] = useState("");
-  const applyingSshAliasRef = useRef(false);
   const dockerOptionsActiveLoadIdRef = useRef(0);
   const dockerOptionsInFlightLoadIdRef = useRef<number | null>(null);
   const availableKinds = useMemo(
@@ -96,7 +85,14 @@ export function useRemoteConnectionForm({
     dockerOptionsActiveLoadIdRef.current += 1;
     dockerOptionsInFlightLoadIdRef.current = null;
 
-    if (!open) {
+    if (!active) {
+      // 常驻弹窗关闭时才清空各方式草稿，SSH、WSL、Docker 页签之间切换不丢输入。
+      resetSshDraft();
+      setKind("ssh");
+      setWslDistro("");
+      setWslUser("");
+      setDockerContainer("");
+      setManualDockerContainer("");
       return;
     }
 
@@ -104,7 +100,6 @@ export function useRemoteConnectionForm({
     setSshConfigAliasesLoading(false);
     setSshConfigAliasesLoaded(false);
     setSshConfigAliasesError("");
-    setSelectedSshConfigAlias(null);
     setWslOptionsLoaded(false);
     setWslOptionsLoading(false);
     setWslOptionsError("");
@@ -120,7 +115,7 @@ export function useRemoteConnectionForm({
     if (preferredWslDistro !== undefined) {
       setWslDistro(preferredWslDistro);
     }
-  }, [availableKinds, open, preferredKind, preferredWslDistro]);
+  }, [availableKinds, active, preferredKind, preferredWslDistro, resetSshDraft]);
 
   const refreshDockerContainers = useCallback(
     ({ clearContainersOnError = true }: { clearContainersOnError?: boolean } = {}) => {
@@ -176,7 +171,7 @@ export function useRemoteConnectionForm({
   );
 
   useEffect(() => {
-    if (!open || kind !== "ssh" || sshConfigAliasesLoaded) {
+    if (!active || kind !== "ssh" || sshConfigAliasesLoaded) {
       return;
     }
 
@@ -211,7 +206,7 @@ export function useRemoteConnectionForm({
     return () => {
       cancelled = true;
     };
-  }, [kind, open, platform, sshConfigAliasesLoaded]);
+  }, [kind, active, platform, sshConfigAliasesLoaded]);
 
   useEffect(() => {
     // 编辑设备时别名会先于本机列表回填，加载中或读取失败的空列表不能清除已保存的选择。
@@ -223,11 +218,17 @@ export function useRemoteConnectionForm({
       return;
     }
 
-    setSelectedSshConfigAlias(null);
-  }, [selectedSshConfigAlias, sshConfigAliases, sshConfigAliasesLoaded, sshConfigAliasesError]);
+    clearSelectedSshConfigAlias();
+  }, [
+    clearSelectedSshConfigAlias,
+    selectedSshConfigAlias,
+    sshConfigAliases,
+    sshConfigAliasesLoaded,
+    sshConfigAliasesError,
+  ]);
 
   useEffect(() => {
-    if (!open || kind !== "wsl" || !isWindowsDesktop || wslOptionsLoaded) {
+    if (!active || kind !== "wsl" || !isWindowsDesktop || wslOptionsLoaded) {
       return;
     }
 
@@ -262,83 +263,19 @@ export function useRemoteConnectionForm({
     return () => {
       cancelled = true;
     };
-  }, [isWindowsDesktop, kind, open, platform, wslOptionsLoaded]);
+  }, [isWindowsDesktop, kind, active, platform, wslOptionsLoaded]);
 
   useEffect(() => {
-    if (!open || kind !== "docker" || dockerOptionsLoaded) {
+    if (!active || kind !== "docker" || dockerOptionsLoaded) {
       return;
     }
 
     refreshDockerContainers({ clearContainersOnError: true });
-  }, [dockerOptionsLoaded, kind, open, refreshDockerContainers]);
-
-  const setHost = (value: string) => {
-    if (!applyingSshAliasRef.current && selectedSshConfigAlias && value !== host) {
-      setSelectedSshConfigAlias(null);
-    }
-    setHostState(value);
-  };
-
-  const setPort = (value: string) => {
-    if (!applyingSshAliasRef.current && selectedSshConfigAlias && value !== port) {
-      setSelectedSshConfigAlias(null);
-    }
-    setPortState(value);
-  };
-
-  const setUsername = (value: string) => {
-    if (!applyingSshAliasRef.current && selectedSshConfigAlias && value !== username) {
-      setSelectedSshConfigAlias(null);
-    }
-    setUsernameState(value);
-  };
-
-  const setPrivateKeyPath = (value: string) => {
-    if (!applyingSshAliasRef.current && selectedSshConfigAlias && value !== privateKeyPath) {
-      setSelectedSshConfigAlias(null);
-    }
-    setPrivateKeyPathState(value);
-  };
-
-  const applySshConfigAlias = (aliasOption: SSHConfigAliasOption) => {
-    applyingSshAliasRef.current = true;
-    try {
-      setSelectedSshConfigAlias(aliasOption.alias);
-      // 只有主动选中别名才回填路由，避免覆盖后续手选。换回普通主机时不沿用上个隧道。
-      if (platform.supportsSshCloudflareAccess && aliasOption.cloudflareAccess) {
-        setSshProxySelection({ kind: "cloudflare" });
-      } else if (sshProxySelection.kind === "cloudflare") {
-        setSshProxySelection({ kind: "direct" });
-      }
-      const nextHost = aliasOption.host?.trim() || aliasOption.alias;
-      const nextPort =
-        aliasOption.port != null && Number.isFinite(aliasOption.port)
-          ? String(aliasOption.port)
-          : "";
-      const nextUsername = aliasOption.username?.trim() ?? "";
-      const nextPrivateKeyPath = aliasOption.privateKeyPath?.trim() ?? "";
-
-      // 切换 alias 时之前只覆盖“有值字段”，缺失字段会残留上一个 alias/手动输入值。
-      // 这里改为全量覆盖：所有 SSH 字段都按当前 alias 重建，缺失值统一置空，避免状态串用。
-      setHostState(nextHost);
-      setPortState(nextPort);
-      setUsernameState(nextUsername);
-      setPassword("");
-      setPrivateKeyPathState(nextPrivateKeyPath);
-      setPrivateKeyPassphrase("");
-      setSshAuthMethod(nextPrivateKeyPath ? "privateKey" : "password");
-    } finally {
-      applyingSshAliasRef.current = false;
-    }
-  };
-
-  const clearSelectedSshConfigAlias = () => {
-    setSelectedSshConfigAlias(null);
-  };
+  }, [dockerOptionsLoaded, kind, active, refreshDockerContainers]);
 
   const appliedPreferredTargetRef = useRef<RemoteTarget | null>(null);
   useEffect(() => {
-    if (!open) {
+    if (!active) {
       appliedPreferredTargetRef.current = null;
       return;
     }
@@ -347,16 +284,7 @@ export function useRemoteConnectionForm({
     appliedPreferredTargetRef.current = preferredTarget;
     setKind(preferredTarget.kind);
     if (preferredTarget.kind === "ssh") {
-      setHostState(preferredTarget.host);
-      setPortState(String(preferredTarget.port ?? 22));
-      setUsernameState(preferredTarget.username);
-      setSelectedSshConfigAlias(preferredTarget.sshConfigAlias ?? null);
-      setPassword(preferredTarget.password ?? "");
-      setPrivateKeyPathState(preferredTarget.privateKeyPath ?? "");
-      setPrivateKeyPassphrase(preferredTarget.privateKeyPassphrase ?? "");
-      setSshAuthMethod(preferredTarget.privateKeyPath ? "privateKey" : "password");
-      setAssetInstallMode(preferredTarget.assetInstallMode ?? DEFAULT_REMOTE_ASSET_INSTALL_MODE);
-      setSshProxySelection(readSshProxySelection(preferredTarget));
+      resetSshDraft(preferredTarget);
     } else if (preferredTarget.kind === "wsl") {
       setWslDistro(preferredTarget.distro ?? "");
       setWslUser(preferredTarget.user ?? "");
@@ -364,19 +292,11 @@ export function useRemoteConnectionForm({
       setDockerContainer(preferredTarget.container);
       setManualDockerContainer(preferredTarget.container);
     }
-  }, [open, preferredTarget, availableKinds]);
+  }, [active, preferredTarget, availableKinds, resetSshDraft]);
 
   return {
     kind,
-    host,
-    port,
-    username,
-    sshAuthMethod,
-    sshProxySelection,
-    assetInstallMode,
-    password,
-    privateKeyPath,
-    privateKeyPassphrase,
+    ...sshDraft,
     wslDistro,
     wslUser,
     dockerContainer,
@@ -384,21 +304,11 @@ export function useRemoteConnectionForm({
     sshConfigAliases,
     sshConfigAliasesLoading,
     sshConfigAliasesError,
-    selectedSshConfigAlias,
     dockerAvailable,
     wslDistros,
     dockerContainers,
     availableKinds,
     setKind,
-    setHost,
-    setPort,
-    setUsername,
-    setSshAuthMethod,
-    setSshProxySelection,
-    setAssetInstallMode,
-    setPassword,
-    setPrivateKeyPath,
-    setPrivateKeyPassphrase,
     setWslDistro,
     setWslUser,
     setDockerContainer,
@@ -406,8 +316,6 @@ export function useRemoteConnectionForm({
     // Docker 容器列表是运行态数据，之前只在进入 Docker 页时拉一次。
     // 下拉每次打开都通过这个回调按需刷新，避免用户看到已过期的容器列表。
     refreshDockerContainers: () => refreshDockerContainers({ clearContainersOnError: false }),
-    applySshConfigAlias,
-    clearSelectedSshConfigAlias,
     currentRuntimeOptionsLoading:
       kind === "wsl" ? wslOptionsLoading : kind === "docker" ? dockerOptionsLoading : false,
     currentRuntimeOptionsError:

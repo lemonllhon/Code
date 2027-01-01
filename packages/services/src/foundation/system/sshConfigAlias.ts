@@ -1,10 +1,11 @@
 /* eslint-disable max-lines -- SSH config alias 解析链路包含扫描、回退和受控执行，暂集中在同一文件。 */
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { glob, readFile } from "node:fs/promises";
+import { access, glob, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import type { SSHConfigAliasOption } from "@lcode/shared";
+
+import { parseAliasProxy, type AliasProxy } from "./sshConfigProxy.js";
 
 const CACHE_TTL_MS = 30_000;
 const MAX_ALIAS_COUNT = 200;
@@ -15,10 +16,12 @@ const MAX_INCLUDE_DEPTH = 8;
 interface ParsedDirective {
   key: string;
   value: string;
+  proxy?: AliasProxy;
 }
 
 interface ParsedBlock {
   patterns: string[];
+  parents: string[][];
   directives: ParsedDirective[];
   source: string;
   fromHostDirective: boolean;
@@ -39,16 +42,7 @@ function cloneAliasOptions(options: SSHConfigAliasOption[]): SSHConfigAliasOptio
 }
 
 function isConnectableAliasPattern(pattern: string): boolean {
-  const trimmed = pattern.trim();
-  if (!trimmed) {
-    return false;
-  }
-
-  if (trimmed === "*" || trimmed.startsWith("!") || trimmed.startsWith("-")) {
-    return false;
-  }
-
-  return !/[?*[\\\]]/.test(trimmed);
+  return !!pattern && !/^[!-]|[\s?*[\\\]]/.test(pattern);
 }
 
 function stripInlineComment(line: string): string {
@@ -162,17 +156,6 @@ function splitSshTokens(line: string): string[] {
   return tokens;
 }
 
-// #54 只把标准命令识别为表单选项。程序位置由 Host 独立解析，不传递配置中的路径、参数或凭据。
-function isCloudflareAccessCommand(tokens: string[]): boolean {
-  const [program, access, ssh, flag, host] = tokens;
-  if (!program || access !== "access" || ssh !== "ssh") return false;
-  if (!/^(?:(?:[a-z]:[\\/]|\/)(?:.*[\\/])?)?cloudflared(?:\.exe)?$/i.test(program)) return false;
-  return (
-    (tokens.length === 5 && flag === "--hostname" && host === "%h") ||
-    (tokens.length === 4 && flag === "--hostname=%h")
-  );
-}
-
 function hasGlobPattern(value: string): boolean {
   // Windows 绝对路径天然包含 `\`，但这不代表 Include 是 glob。
   // 这里只识别 SSH Include 真正的 glob 元字符：`* ? [ ]`。
@@ -209,24 +192,26 @@ async function resolveIncludeTargets(includeTokens: string[], baseDir: string): 
     const absolutePattern = isAbsolute(expanded) ? expanded : resolve(baseDir, expanded);
 
     if (!hasGlobPattern(absolutePattern)) {
-      if (existsSync(absolutePattern) && !visited.has(absolutePattern)) {
+      if (!visited.has(absolutePattern)) {
         visited.add(absolutePattern);
         results.push(absolutePattern);
       }
       continue;
     }
 
+    const matches: string[] = [];
     try {
       for await (const match of glob(absolutePattern)) {
-        const resolvedMatch = resolve(match);
-        if (visited.has(resolvedMatch)) {
-          continue;
-        }
-        visited.add(resolvedMatch);
-        results.push(resolvedMatch);
+        matches.push(resolve(match));
       }
     } catch {
       // include 展开失败时按空集合处理，避免单个坏配置阻塞整体加载。
+      continue;
+    }
+    for (const path of matches.sort()) {
+      if (visited.has(path)) continue;
+      visited.add(path);
+      results.push(path);
     }
   }
 
@@ -235,14 +220,16 @@ async function resolveIncludeTargets(includeTokens: string[], baseDir: string): 
 
 async function parseConfigBlocks(
   configPath: string,
-  visited: Set<string>,
-  depth: number,
+  parents: string[][] = [],
+  stack: string[] = [],
+  rootDir = dirname(configPath),
+  budget = { remaining: MAX_ALIAS_COUNT * MAX_INCLUDE_DEPTH },
 ): Promise<ParsedBlock[]> {
   const normalizedPath = resolve(configPath);
-  if (visited.has(normalizedPath) || depth > MAX_INCLUDE_DEPTH) {
+  if (stack.includes(normalizedPath) || stack.length > MAX_INCLUDE_DEPTH || budget.remaining <= 0) {
     return [];
   }
-  visited.add(normalizedPath);
+  budget.remaining--;
 
   let content = "";
   try {
@@ -254,6 +241,7 @@ async function parseConfigBlocks(
   const blocks: ParsedBlock[] = [];
   let currentBlock: ParsedBlock = {
     patterns: ["*"],
+    parents,
     directives: [],
     source: normalizedPath,
     fromHostDirective: false,
@@ -274,12 +262,23 @@ async function parseConfigBlocks(
     }
     const key = rawKey.toLowerCase();
     if (key === "include") {
-      const includeTokens = tokens.slice(1);
-      const includePaths = await resolveIncludeTargets(includeTokens, dirname(normalizedPath));
+      // Include 继承外层匹配条件且在原位置生效。同一片段可供多个 Host 使用，只拦当前递归链上的循环。
+      if (!currentBlock.patterns.length) continue;
+      const includePaths = await resolveIncludeTargets(tokens.slice(1), rootDir);
       for (const includePath of includePaths) {
-        const includeBlocks = await parseConfigBlocks(includePath, visited, depth + 1);
-        blocks.push(...includeBlocks);
+        if (budget.remaining <= 0) break;
+        blocks.push(
+          ...(await parseConfigBlocks(
+            includePath,
+            [...parents, currentBlock.patterns],
+            [...stack, normalizedPath],
+            rootDir,
+            budget,
+          )),
+        );
       }
+      currentBlock = { ...currentBlock, directives: [], fromHostDirective: false };
+      blocks.push(currentBlock);
       continue;
     }
 
@@ -287,6 +286,7 @@ async function parseConfigBlocks(
       // 静态扫描不求值 Match（可能依赖运行时条件），也不能把它的代理误归到上一个 Host。
       currentBlock = {
         patterns: key === "host" ? tokens.slice(1) : [],
+        parents,
         directives: [],
         source: normalizedPath,
         fromHostDirective: key === "host",
@@ -300,15 +300,11 @@ async function parseConfigBlocks(
     }
 
     const args = tokens.slice(1);
-    currentBlock.directives.push({
-      key,
-      value:
-        key === "proxycommand"
-          ? isCloudflareAccessCommand(args)
-            ? "cloudflare-access"
-            : ""
-          : args.join(" "),
-    });
+    currentBlock.directives.push(
+      key === "proxyjump" || key === "proxycommand"
+        ? { key, value: "", proxy: parseAliasProxy(key, args) }
+        : { key, value: args.join(" ") },
+    );
   }
 
   return blocks;
@@ -319,27 +315,27 @@ function buildAliasMetas(blocks: ParsedBlock[]): AliasMeta[] {
   const seenAliases = new Set<string>();
 
   for (const block of blocks) {
-    if (!block.fromHostDirective || block.patterns.length !== 1) {
-      continue;
-    }
-
-    const alias = block.patterns[0]?.trim();
-    if (!alias || !isConnectableAliasPattern(alias) || seenAliases.has(alias)) {
-      continue;
-    }
-
-    seenAliases.add(alias);
-    aliases.push({
-      alias,
-      source: block.source,
-    });
-
-    if (aliases.length >= MAX_ALIAS_COUNT) {
-      break;
+    if (!block.fromHostDirective) continue;
+    for (const alias of block.patterns) {
+      if (
+        !isConnectableAliasPattern(alias) ||
+        seenAliases.has(alias) ||
+        !matchesBlock(block, alias)
+      )
+        continue;
+      seenAliases.add(alias);
+      aliases.push({ alias, source: block.source });
+      if (aliases.length >= MAX_ALIAS_COUNT) return aliases;
     }
   }
-
   return aliases;
+}
+
+function matchesBlock(block: ParsedBlock, alias: string): boolean {
+  return (
+    blockMatchesAlias(block.patterns, alias) &&
+    block.parents.every((patterns) => blockMatchesAlias(patterns, alias))
+  );
 }
 
 function matchHostPattern(pattern: string, alias: string): boolean {
@@ -413,10 +409,10 @@ function buildFallbackOptions(
     let port: number | undefined;
     let username: string | undefined;
     let privateKeyPath: string | undefined;
-    let cloudflareAccess: boolean | undefined;
+    let proxy: AliasProxy | undefined;
 
     for (const block of blocks) {
-      if (!blockMatchesAlias(block.patterns, meta.alias)) {
+      if (!matchesBlock(block, meta.alias)) {
         continue;
       }
 
@@ -425,8 +421,7 @@ function buildFallbackOptions(
           case "proxyjump":
           case "proxycommand":
             // OpenSSH 优先使用第一个匹配的代理声明，包括显式禁用的 none。
-            cloudflareAccess ??=
-              directive.key === "proxycommand" && directive.value === "cloudflare-access";
+            proxy ??= directive.proxy;
             break;
           case "hostname":
             if (!host) {
@@ -458,7 +453,7 @@ function buildFallbackOptions(
 
     return {
       alias: meta.alias,
-      ...(cloudflareAccess ? { cloudflareAccess: true as const } : {}),
+      ...proxy,
       host: host ?? meta.alias,
       port,
       username,
@@ -468,48 +463,38 @@ function buildFallbackOptions(
   });
 }
 
-function findExecutableFromPath(binaryName: string): string | null {
-  const rawPath = process.env["PATH"];
-  if (!rawPath) {
-    return null;
+async function resolveSshExecutablePath(): Promise<string | null> {
+  const windows = process.platform === "win32";
+  const candidates = (process.env["PATH"] ?? "")
+    .split(delimiter)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => join(entry, windows ? "ssh.exe" : "ssh"));
+  if (windows) {
+    const programFiles = process.env["ProgramFiles"]?.trim() || "C:\\Program Files";
+    candidates.push(
+      join(process.env["WINDIR"]?.trim() || "C:\\Windows", "System32", "OpenSSH", "ssh.exe"),
+      join(programFiles, "OpenSSH", "ssh.exe"),
+      join(programFiles, "Git", "usr", "bin", "ssh.exe"),
+      join(
+        process.env["ProgramFiles(x86)"]?.trim() || "C:\\Program Files (x86)",
+        "Git",
+        "usr",
+        "bin",
+        "ssh.exe",
+      ),
+    );
   }
-
-  for (const entry of rawPath.split(delimiter)) {
-    const trimmed = entry.trim();
-    if (!trimmed) {
+  for (const candidate of candidates) {
+    try {
+      await access(candidate);
+    } catch {
+      // 不存在或不可访问，继续按 PATH 顺序查找。
       continue;
     }
-    const fullPath = join(trimmed, binaryName);
-    if (existsSync(fullPath)) {
-      return fullPath;
-    }
+    return candidate;
   }
-
   return null;
-}
-
-function resolveSshExecutablePath(): string | null {
-  if (process.platform !== "win32") {
-    return findExecutableFromPath("ssh");
-  }
-
-  const fromPath = findExecutableFromPath("ssh.exe");
-  if (fromPath) {
-    return fromPath;
-  }
-
-  const windowsDir = process.env["WINDIR"]?.trim() || "C:\\Windows";
-  const programFiles = process.env["ProgramFiles"]?.trim() || "C:\\Program Files";
-  const programFilesX86 = process.env["ProgramFiles(x86)"]?.trim() || "C:\\Program Files (x86)";
-
-  const candidates = [
-    join(windowsDir, "System32", "OpenSSH", "ssh.exe"),
-    join(programFiles, "OpenSSH", "ssh.exe"),
-    join(programFiles, "Git", "usr", "bin", "ssh.exe"),
-    join(programFilesX86, "Git", "usr", "bin", "ssh.exe"),
-  ];
-
-  return candidates.find((candidate) => existsSync(candidate)) ?? null;
 }
 
 async function runSshConfigQuery(params: {
@@ -573,7 +558,7 @@ async function runSshConfigQuery(params: {
 }
 
 function parseSshGOutput(output: string): Omit<SSHConfigAliasOption, "alias"> {
-  let cloudflareAccess = false;
+  let proxy: AliasProxy | undefined;
   let host: string | undefined;
   let port: number | undefined;
   let username: string | undefined;
@@ -597,8 +582,9 @@ function parseSshGOutput(output: string): Omit<SSHConfigAliasOption, "alias"> {
     const key = rawKey.toLowerCase();
     const value = rawValue.trim();
     switch (key) {
+      case "proxyjump":
       case "proxycommand":
-        cloudflareAccess = isCloudflareAccessCommand(splitSshTokens(value));
+        proxy ??= parseAliasProxy(key, splitSshTokens(value));
         break;
       case "hostname":
         if (!host && value.length > 0) {
@@ -621,7 +607,7 @@ function parseSshGOutput(output: string): Omit<SSHConfigAliasOption, "alias"> {
   }
 
   return {
-    ...(cloudflareAccess ? { cloudflareAccess: true } : {}),
+    ...proxy,
     host,
     port,
     username,
@@ -671,7 +657,7 @@ export async function readSshConfigAliases(
   configPath: string,
   query?: (alias: string) => Promise<string | null>,
 ): Promise<SSHConfigAliasOption[]> {
-  const blocks = await parseConfigBlocks(configPath, new Set<string>(), 0);
+  const blocks = await parseConfigBlocks(configPath);
   const fallback = buildFallbackOptions(blocks, buildAliasMetas(blocks));
   if (!query) return fallback;
   return mapWithConcurrency(fallback, SSH_G_CONCURRENCY, async (option) => {
@@ -681,7 +667,7 @@ export async function readSshConfigAliases(
     // ssh -G 会列出默认 identityfile；只信任静态扫描得到的显式私钥，避免误判密码登录。
     return {
       alias: option.alias,
-      ...(parsed.cloudflareAccess ? { cloudflareAccess: true as const } : {}),
+      ...parsed,
       host: parsed.host ?? option.host,
       port: parsed.port ?? option.port,
       username: parsed.username ?? option.username,
@@ -695,7 +681,7 @@ export async function listSSHConfigAliasesFromLocalConfig(): Promise<SSHConfigAl
   const now = Date.now();
   if (aliasCache && aliasCache.expiresAt > now) return cloneAliasOptions(aliasCache.options);
   const configPath = join(homedir(), ".ssh", "config");
-  const sshExecutablePath = resolveSshExecutablePath();
+  const sshExecutablePath = await resolveSshExecutablePath();
   const options = await readSshConfigAliases(
     configPath,
     sshExecutablePath
