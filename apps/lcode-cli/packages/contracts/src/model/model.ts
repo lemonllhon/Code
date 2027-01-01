@@ -27,7 +27,10 @@ export type {
   LimitOptionSpecData as LimitOptionSpec,
 } from "@lcode/shared/model-config";
 export type ModelOptionSpecs = ModelOptionSpecsData;
-export type ModelProperties = ModelPropertiesData;
+export type ModelProperties = ModelPropertiesData & {
+  /** 仅由适配器绑定。临时收窄准入时应保留客户端工具声明，避免打断有状态工具续接。 */
+  readonly requiresStableToolCatalog?: true;
+};
 export type ModelPropertiesInput = ModelProperties;
 
 export interface ModelOptions {

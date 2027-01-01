@@ -51,6 +51,8 @@ const modelConfig = {
 export function contextAdapterFixture(input: {
   protocol?: (typeof contextProtocols)[number];
   access?: ContextAccessKind;
+  channelId?: string;
+  providerId?: string;
   marker?: string;
   chunks?: (attempt: number, signal?: AbortSignal) => AsyncIterable<unknown>;
   authAvailable?: boolean;
@@ -69,7 +71,7 @@ export function contextAdapterFixture(input: {
       ? { type: "api-key", apiKey: "synthetic-only" }
       : rawType === "zhipu-account"
         ? { type: "zhipu-account", accountType: "zai", mode: "start-plan", entitled: true }
-        : { type: "oauth-account", channelId: "workbuddy-ai" };
+        : { type: "oauth-account", channelId: input.channelId ?? "workbuddy-ai" };
   const parsed = createRegistryProviderConfig(
     parseProviderConfig({
       group: "standard-personal",
@@ -128,7 +130,7 @@ export function contextAdapterFixture(input: {
     retry: { maxAttempts: 2, baseDelayMs: 0, maxDelayMs: 0, jitter: false, backoffFactor: 1 },
   });
   const model = adapter.createModel({
-    providerId: rawType === "api-key" ? "fixture-api" : "oauth:fixture",
+    providerId: input.providerId ?? (rawType === "api-key" ? "fixture-api" : "oauth:fixture"),
     modelId: "fixture-model",
     providerConfig: parsed.config,
     modelConfig,

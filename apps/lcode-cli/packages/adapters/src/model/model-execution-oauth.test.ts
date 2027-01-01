@@ -2,6 +2,27 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseProviderConfig, createRegistryProviderConfig } from "@lcode/provider";
 import { AiSdkModelExecution } from "./model-execution.js";
+import { contextAdapterFixture } from "./native-compaction-context.fixture.js";
+
+test("stable tool catalogs follow the bound OAuth channel, not the provider name", async (t) => {
+  for (const [access, channelId, expected] of [
+    ["oauth-account", "antigravity-cli", true],
+    ["oauth-bound", "agy-cli", true],
+    ["oauth-account", "copilot", false],
+    ["api-key", undefined, false],
+  ] as const) {
+    const fixture = contextAdapterFixture({
+      access,
+      channelId,
+      protocol: "anthropic-messages",
+      providerId: expected ? "oauth:fixture" : "oauth:antigravity-cli",
+    });
+    t.after(fixture.close);
+    for (const model of [fixture.model, fixture.model.bind({ maxOutputTokens: 32 })]) {
+      assert.equal(model.properties.requiresStableToolCatalog === true, expected, channelId);
+    }
+  }
+});
 
 test("OAuth binding uses the Host request endpoint and model wire protocol without persisting credentials", async () => {
   const requests: Request[] = [];

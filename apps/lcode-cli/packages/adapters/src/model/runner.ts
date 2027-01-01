@@ -32,6 +32,7 @@ import { isStandardModelSpeed } from "./model-speed-observation.js";
 import { withNativeCompaction } from "./native-compaction-model.js";
 import { resolveNativeCompactionCapability } from "./native-compaction-scope.js";
 import {
+  boundModelProperties,
   requireMaxOutputTokens,
   hasRequestAuth,
   assertSameBoundModel,
@@ -307,7 +308,7 @@ export class AiSdkModelAdapter {
         providerId: resolved.providerId,
         modelId: resolved.modelId,
         displayName: options.displayName,
-        properties,
+        properties: boundModelProperties(properties, options.providerConfig.access),
         optionSpecs: {
           maxOutputTokens: optionSpecs.maxOutputTokens,
           reasoningLevel: optionSpecs.reasoningLevel,

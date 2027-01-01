@@ -3,14 +3,28 @@ import {
   ModelFailureReason,
   ModelProtocolError,
   type ModelOptions,
+  type ModelProperties,
   type ModelRequestAuth,
 } from "@lcode/contracts";
 import { isApiKeyAccess, type RegistryProviderConfig } from "@lcode/provider";
 import type { ModelExecutionRequest } from "./model.js";
 import { isGptImageModelId } from "@lcode/shared/model-config";
+import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-identity";
 import type { AiSdkResolvedModel } from "./model-execution.js";
 import type { AiSdkModelTextRequest, ResolvedAiSdkModel } from "./runner-runtime.js";
 import { normalizeReasoningHistory } from "./reasoning-history-normalization.js";
+
+export function boundModelProperties(
+  properties: ModelProperties,
+  access: RegistryProviderConfig["access"],
+): ModelProperties {
+  // agy 在 MCP 工具目录缩小后再次扩容时会重建 ACP 会话。按真实渠道绑定，
+  // 不能用 providerId 匹配，否则同名的自定义 API 也会改变待办步骤的工具投影。
+  return access.type === "oauth-account" &&
+    normalizeProviderAuthChannelId(access.channelId) === "antigravity-cli"
+    ? { ...properties, requiresStableToolCatalog: true }
+    : properties;
+}
 
 export function assertTextModelEndpoint(
   model: Pick<AiSdkResolvedModel, "providerKind" | "providerId" | "modelId">,

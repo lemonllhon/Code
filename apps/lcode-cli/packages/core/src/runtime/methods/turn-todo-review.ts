@@ -32,6 +32,26 @@ type TodoReview = RegularTurnLoopState["todoReview"];
 const CREATE_BATCHES = 3;
 const CREATE_STEPS = 5;
 const REFRESH_BATCHES = 6;
+const WORK_TOOLS = new Set(["Read", "Glob", "Grep", "Edit", "Write", "Bash", "BashBatch", "Git"]);
+const CHECKLIST_SCOPE =
+  "Only this request is temporarily limited to TodoWrite. Normal tools will be selected again on the next request under the existing permissions. Do not infer missing tools or write a user-facing reply.";
+const STABLE_CATALOG_SCOPE =
+  "For this response, use TodoWrite alone without a user-facing reply. Other declared tools stay registered. This instruction expires when the checklist result arrives.";
+
+// 供应商原生工具和自带执行器的工具可以绕过 Runtime 的逐调用准入，不能随专步保留。
+function isRuntimeTool(tool: ModelToolContract): boolean {
+  return !tool.providerNative && tool.executionMode !== "providerNative" && !tool.execute;
+}
+
+function restoredToolNotice(tools: ModelToolContract[]): string {
+  // 仅引用本次投影中已声明的内置工具。早先成功的调用不代表现在仍然可用或已经获得授权。
+  const names = tools
+    .filter((tool) => WORK_TOOLS.has(tool.name) && isRuntimeTool(tool))
+    .map((tool) => tool.name);
+  return names.length
+    ? ` This request declares ${names.join(", ")} under the current permissions.`
+    : "";
+}
 
 // 末项开始后可能只剩一批工具，十步一次的通用提醒来不及生效。只取本轮已落盘的
 // TodoWrite 回执，不从执行成功、回复正文或上一轮遗留的清单推断任务是否完成。
@@ -144,6 +164,7 @@ export async function prepareTurnTodoReminder(
   const planned = planTodoReminder(state, tools, recovering);
   const request = state.turnRequestState;
   const review = state.todoReview;
+  const stableCatalog = state.model?.properties.requiresStableToolCatalog === true;
   const restoreTools = review?.checkpoint === "resume" || review?.checkpoint === "resume-pending";
   // 同一轮内也可能收到新的用户引导。不能把旧清单的工具限制或继续提示移交给新输入。
   if (
@@ -163,8 +184,8 @@ export async function prepareTurnTodoReminder(
       review.checkpoint = "available";
       return { tools };
     }
-    const content =
-      "The checklist update is complete. Normal tools are available again. Continue the original task from the existing results. If the work is complete, give the answer now. Otherwise take the next authorized action. Do not repeat completed work. If blocked, explain what is needed or ask for the missing input.";
+    const notice = stableCatalog ? restoredToolNotice(tools) : "";
+    const content = `The checklist update is complete. Normal tools are available again.${notice} Continue the original task from the existing results. If the work is complete, give the answer now. Otherwise take the next authorized action. Do not repeat completed work. If blocked, explain what is needed or ask for the missing input.`;
     if (!hasLatestOverlayContent(request.entries, "todo_review", content))
       appendTurnRequestEntries(request, [systemReminderAttachmentEntry("todo_review", content)]);
     return { tools };
@@ -175,10 +196,12 @@ export async function prepareTurnTodoReminder(
     return { tools };
   }
   if (review && needsChecklistStep(runtime, state)) {
-    // 部分供应商会把指定工具的 tool_choice 重置为 auto。只在本次正常请求收窄
-    // 实际可见和可执行工具；保留原准入校验。下一步由常规能力投影恢复，不重试工作。
+    // 有状态桥接在工具目录先缩小再恢复时会丢失原续接。仅保持本次客户端声明稳定，
+    // 不改变专步准入，也不依赖供应商是否遵守 tool_choice。
     const previous = state.capabilityRequest;
-    const checklist = tools.filter((tool) => tool.name === "TodoWrite");
+    const checklist = tools.filter((tool) =>
+      stableCatalog ? isRuntimeTool(tool) : tool.name === "TodoWrite",
+    );
     state.capabilityRequest = {
       tools: checklist,
       candidateCount: previous?.candidateCount ?? tools.length,
@@ -191,7 +214,8 @@ export async function prepareTurnTodoReminder(
     review.checkpointInput = state.currentUserMessageId;
     const action = review.progress ? "Update the checklist" : "Create the checklist";
     // “结束回复”可能让模型在清单回执后误结束主任务。只限制这一批调用，不下达结束指令。
-    const content = `${action} for this multi-step task now. Only this request is temporarily limited to TodoWrite. Normal tools will be selected again on the next request under the existing permissions. Do not infer missing tools or write a user-facing reply. Call TodoWrite once with the full list of actual milestones, including remaining work. Make no other tool calls in this response. Mark only verified results completed. Keep blocked or unverified steps open. Wait for the TodoWrite result before continuing the original task.`;
+    const scope = stableCatalog ? STABLE_CATALOG_SCOPE : CHECKLIST_SCOPE;
+    const content = `${action} for this multi-step task now. ${scope} Call TodoWrite once with the full list of actual milestones, including remaining work. Make no other tool calls in this response. Mark only verified results completed. Keep blocked or unverified steps open. Wait for the TodoWrite result before continuing the original task.`;
     if (!hasLatestOverlayContent(request.entries, "todo_review", content)) {
       appendTurnRequestEntries(request, [systemReminderAttachmentEntry("todo_review", content)]);
     }

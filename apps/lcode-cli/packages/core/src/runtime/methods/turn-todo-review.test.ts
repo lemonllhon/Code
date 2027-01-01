@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ModelToolContract } from "@lcode/contracts";
 import type { ToolExecutionResult } from "../deps.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import {
@@ -71,6 +72,43 @@ function working(batches: Result[][], overrides: Partial<RegularTurnLoopState> =
 const longWork = [[work, work], [work, work], [work]];
 const prepare = async (s: RegularTurnLoopState) =>
   (await prepareTurnTodoReminder(runtime, s, catalog, false)).tools;
+
+test("a stable catalog preserves only client declarations and reprojects permissions on resume", async () => {
+  const s = working(longWork);
+  Object.assign(s, { model: { properties: { requiresStableToolCatalog: true } } });
+  const clients = [...catalog, { name: "Bash", inputSchema: {} }];
+  const tools: ModelToolContract[] = [
+    ...clients,
+    { name: "Inline", inputSchema: {}, execute: async () => assert.fail() },
+    { name: "Remote", inputSchema: {}, executionMode: "providerNative" },
+    {
+      name: "Search",
+      inputSchema: {},
+      providerNative: {
+        kind: "provider_native",
+        logicalName: "Search",
+        providerToolName: "search",
+        fallback: "disabled",
+      },
+    },
+  ];
+  s.capabilityRequest = { tools, candidateCount: tools.length, admit: () => "stale_registration" };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const step = await prepareTurnTodoReminder(runtime, s, tools, false);
+    assert.equal(step.checklistOnly, true);
+    assert.deepEqual(step.tools, clients);
+    assert.equal(s.capabilityRequest.admit("Bash"), "todo_review_required");
+    assert.equal(s.capabilityRequest.admit("TodoWrite"), "stale_registration");
+    assert.equal(s.turnRequestState.entries.length, 1);
+  }
+  s.todoReview = nextTodoReview(s.todoReview, [write("in_progress")]);
+  s.capabilityRequest = undefined;
+  assert.deepEqual(await prepare(s), catalog);
+  const notice = JSON.stringify(s.turnRequestState.entries.at(-1));
+  assert.match(notice, /\bGit\b/);
+  assert.doesNotMatch(notice, /Bash|Edit|Write|Search/);
+  assert.equal(s.capabilityRequest, undefined);
+});
 
 test("checklist projection preserves exceptional finishes and provider-executed results", () => {
   const result = { text: "Report", usage: {}, finishReason: "stop" };

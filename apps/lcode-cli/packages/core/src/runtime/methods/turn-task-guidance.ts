@@ -137,7 +137,9 @@ export function projectTaskGuidance(
   if (
     !state.turnRecallQuery ||
     tools.length === 0 ||
-    state.todoReview?.checkpoint === "active" ||
+    // 保留已发送的任务提示前缀，否则有状态工具续接仍会因历史不匹配而重建。
+    (state.todoReview?.checkpoint === "active" &&
+      !state.model?.properties.requiresStableToolCatalog) ||
     state.currentUserMessageId !== state.userMessageId ||
     state.imageGeneration ||
     state.memoryCommand ||
