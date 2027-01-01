@@ -43,6 +43,7 @@ export async function consumeModelTextStream(
   let text = "";
   let finishReason = "unknown";
   let reasoningOnlyStop: true | undefined;
+  let blankStop: true | undefined;
   let usage: ModelUsage = {};
   let providerMetadata: Record<string, unknown> | undefined;
   const reasoning: ModelReasoningContentBlock[] = [];
@@ -319,6 +320,7 @@ export async function consumeModelTextStream(
         case "finish": {
           finishReason = event.finishReason;
           reasoningOnlyStop = event.reasoningOnlyStop;
+          blankStop = event.blankStop;
           usage = event.usage;
           providerMetadata = event.providerMetadata;
           if (generatedImageResults.size > 0) {
@@ -371,6 +373,7 @@ export async function consumeModelTextStream(
   await streamingEventQueue.drain();
 
   validateModelStreamResult.call(this, options, {
+    blankStop,
     executionModelSelection,
     finishReason,
     providerMetadata,
@@ -382,6 +385,7 @@ export async function consumeModelTextStream(
   return {
     ...(contextUsageBreakdown.length > 0 ? { contextUsageBreakdown } : {}),
     ...(reasoningOnlyStop ? { reasoningOnlyStop } : {}),
+    ...(blankStop ? { blankStop } : {}),
     finishReason,
     providerMetadata,
     reasoning: reasoning.length > 0 ? reasoning : undefined,

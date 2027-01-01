@@ -29,6 +29,7 @@ export interface AiSdkModelRuntime {
   generateText(
     options: AiSdkGenerateTextOptions,
     transport?: "http" | "sse",
+    emptyStopContinuation?: true,
   ): Promise<AiSdkGenerateTextResult>;
   streamText(options: AiSdkStreamTextOptions): AiSdkStreamTextResult;
 }
@@ -93,7 +94,9 @@ export interface AiSdkModelTextRequest extends ModelTextRequest {
 }
 
 export const defaultRuntime: AiSdkModelRuntime = {
-  generateText: (options, transport) =>
-    transport === "sse" ? generateTextFromStream(options) : aiGenerateText(options),
+  generateText: (options, transport, emptyStopContinuation) =>
+    transport === "sse"
+      ? generateTextFromStream(options, emptyStopContinuation)
+      : aiGenerateText(options),
   streamText: aiStreamText,
 };

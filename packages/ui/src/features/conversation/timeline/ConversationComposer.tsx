@@ -63,6 +63,7 @@ import { ArrowUpIcon, ClipboardPenLineIcon, InfoIcon, SquareIcon, XIcon } from "
 import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import {
   ChatErrorBanner,
+  isBlankStopResponse,
   resolveChatErrorBannerDisplayMessage,
   shouldSuppressChatErrorBanner,
 } from "@/features/conversation/components/ChatErrorBanner.js";
@@ -219,6 +220,7 @@ import { parseV4VisibleSlashCommand } from "./slashCommands.js";
 const MODEL_SELECTION_LOADING_STATE: ModelSelectionState = { status: "loading" };
 
 export interface ConversationComposerSendOptions {
+  continueAfterError?: ConversationSnapshot["control"]["lastError"];
   goalAcceptance?: {
     value: import("@lcode/shared").GoalAcceptance;
     draft: import("./goalCommandSubmission.js").StrictGoalDraft;
@@ -2031,6 +2033,33 @@ function ConversationComposerImpl({
   const resolvedSendTooltipShortcut = modifierTooltip?.shortcut ?? sendShortcut;
   const stopTooltipTitle = intl.formatMessage({ id: "chat.stop" });
   const visibleError = error && !shouldSuppressChatErrorBanner(error) ? error : null;
+  const continueAfterError =
+    sessionId &&
+    sessionId === snapshot?.sessionId &&
+    snapshot.control.phase === "error" &&
+    mode === "startNow" &&
+    visibleError?.taskId === sessionId &&
+    isBlankStopResponse(visibleError)
+      ? snapshot.control.lastError
+      : null;
+  const continueLabel = intl.formatMessage({ id: "chat.error.continueTask" });
+  const continueDisabled = disabled || pending || !submissionReady || voiceDictation.blocksSubmit;
+  async function continueTask() {
+    if (!continueAfterError || continueDisabled || pendingRef.current) return;
+    // 空答前可能已有工具成功执行。只发送继续指令，保留编辑器里尚未提交的正文和附件。
+    pendingRef.current = true;
+    setPending(true);
+    try {
+      const result = await onSendText(continueLabel, { continueAfterError });
+      if (result === "sent") onDismissError?.();
+    } catch {
+      // SessionPane 已展示本次发送错误，原错误仍可在关闭发送错误后继续。
+      logger.warn("[v4-composer] 空回复后继续任务失败");
+    } finally {
+      pendingRef.current = false;
+      setPending(false);
+    }
+  }
 
   useEffect(() => {
     if (!visibleError || !conversationTelemetry || !telemetryVisible) return;
@@ -2688,6 +2717,9 @@ function ConversationComposerImpl({
         <div className="mb-6 w-full shrink-0">
           <ChatErrorBanner
             error={visibleError}
+            onRetry={continueAfterError ? continueTask : undefined}
+            retryLabel={continueLabel}
+            retryDisabled={continueDisabled}
             onDismiss={onDismissError}
             onOpenModelSettings={onOpenModelSettings}
             onSwitchToDefaultSpeed={

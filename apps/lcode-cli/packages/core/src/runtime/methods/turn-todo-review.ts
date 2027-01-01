@@ -46,7 +46,9 @@ export function nextTodoReview(
     checkpoint: "available",
   };
   if (current.checkpoint === "active") current = { ...current, checkpoint: "used" };
-  if (current.checkpoint === "resume") current = { ...current, checkpoint: "available" };
+  if (current.checkpoint === "resume" || current.checkpoint === "resume-pending") {
+    current = { ...current, checkpoint: "available" };
+  }
   let worked = false;
   let successes = 0;
   for (const result of results) {
@@ -59,18 +61,17 @@ export function nextTodoReview(
     if (!parsed.success) continue;
     const { completed, total, inProgress } = parsed.data.summary;
     // 只有清单专用步的成功回执需要解除临时限制。普通更新和同批工作不能触发补跑。
-    const resume =
-      previous?.checkpoint === "active" &&
-      results.length === 1 &&
-      completed < total &&
-      inProgress > 0;
+    const resume = previous?.checkpoint === "active" && results.length === 1 && completed < total;
+    // 只剩待处理项时也要明确解除专步限制，否则模型可能沿用“不要答复”而空停。
+    // 只有真实进行中项能触发后续的进度预告检查。
+    const restore = inProgress > 0 ? "resume" : "resume-pending";
     // 成功清空或完成也算一次明确的写入，不能又当成从未建单。
     current = {
       ...(completed < total ? { progress: `${completed}/${total}` } : {}),
       afterWork: false,
       batches: 0,
       steps: 0,
-      checkpoint: completed >= total ? "used" : resume ? "resume" : "available",
+      checkpoint: completed >= total ? "used" : resume ? restore : "available",
       ...(resume ? { checkpointInput: previous.checkpointInput } : {}),
     };
   }
@@ -143,16 +144,17 @@ export async function prepareTurnTodoReminder(
   const planned = planTodoReminder(state, tools, recovering);
   const request = state.turnRequestState;
   const review = state.todoReview;
+  const restoreTools = review?.checkpoint === "resume" || review?.checkpoint === "resume-pending";
   // 同一轮内也可能收到新的用户引导。不能把旧清单的工具限制或继续提示移交给新输入。
   if (
-    (review?.checkpoint === "active" || review?.checkpoint === "resume") &&
+    (review?.checkpoint === "active" || restoreTools) &&
     review.checkpointInput !== state.currentUserMessageId
   ) {
     review.checkpoint = review.checkpoint === "active" ? "used" : "available";
     return { tools };
   }
   // 上一次只开放 TodoWrite 的指令仍在该轮上下文中。明确它已经失效，避免下一次只汇报进度就收尾。
-  if (review?.checkpoint === "resume") {
+  if (restoreTools) {
     if (
       !planned ||
       !canReviewChecklist(runtime, state) ||
@@ -162,7 +164,7 @@ export async function prepareTurnTodoReminder(
       return { tools };
     }
     const content =
-      "The checklist update is complete. Normal tools are available again. Continue the original task now with the next authorized action, not just a progress report. Do not repeat completed work. If blocked, explain what is needed or ask for the missing input.";
+      "The checklist update is complete. Normal tools are available again. Continue the original task from the existing results. If the work is complete, give the answer now. Otherwise take the next authorized action. Do not repeat completed work. If blocked, explain what is needed or ask for the missing input.";
     if (!hasLatestOverlayContent(request.entries, "todo_review", content))
       appendTurnRequestEntries(request, [systemReminderAttachmentEntry("todo_review", content)]);
     return { tools };
@@ -224,7 +226,7 @@ export async function prepareTurnTodoReminder(
 
 // 仅专用请求的正常正文属于内部草稿。供应商可能将拒答归一成 stop，必须保留真实终态。
 export function isOrdinaryChecklistReply(result: RuntimeModelTextResult): boolean {
-  if (result.nativeIncomplete || result.reasoningOnlyStop) return false;
+  if (result.nativeIncomplete || result.reasoningOnlyStop || result.blankStop) return false;
   if (result.toolCalls?.some((call) => call.providerExecuted)) return false;
   if (result.finishReason !== "stop" && result.finishReason !== "tool-calls") return false;
   const raw = readRawFinishReason(result.providerMetadata)?.trim();
@@ -272,6 +274,10 @@ export function continueAfterChecklistText(
   result: RuntimeModelTextResult | undefined,
 ): boolean {
   const review = state.todoReview;
+  if (review?.checkpoint === "resume-pending") {
+    review.checkpoint = "available";
+    return false;
+  }
   if (!review || (review.checkpoint !== "active" && review.checkpoint !== "resume")) return false;
   const resumed = review.checkpoint === "resume";
   // 在任何收尾分支之前消耗这一次机会，后台结果、引导和 Stop hook 不能让旧请求再次续跑。

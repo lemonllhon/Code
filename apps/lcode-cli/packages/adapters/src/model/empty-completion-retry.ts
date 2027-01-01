@@ -22,6 +22,14 @@ const EMPTY_COMPLETION_MAX_RETRIES = 1;
 const EMPTY_COMPLETION_MESSAGE =
   "Model returned no text, no tool calls, and no usage before completing the turn.";
 const REASONING_ONLY_MESSAGE = "Model returned no text or tool calls after reasoning.";
+const BLANK_STOP_MESSAGE = "Model stopped without returning text or tool calls.";
+
+export function blankStopError(): ModelProtocolError {
+  // 已消耗过空响应重试或终态损坏时禁止再次续写。正常空停止可能有计费用量。
+  return new ModelProtocolError(ModelErrorCode.InvalidModelResponse, BLANK_STOP_MESSAGE, {
+    retryBudgetExhausted: true,
+  });
+}
 
 export function createEmptyCompletionFailure(reasoningOnly = false): ClassifiedModelFailure {
   return {

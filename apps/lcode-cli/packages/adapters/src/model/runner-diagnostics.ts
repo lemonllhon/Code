@@ -3,11 +3,13 @@ import { ModelFailureReason as ModelFailureReasonValue } from "@lcode/contracts"
 import type { ClassifiedModelFailure } from "./failure-classifier.js";
 import { inspectTransportFailureCause } from "./failure-inspection.js";
 import { detectProviderBusinessFinishError } from "./provider-finish-business-error.js";
-import type { AiSdkGenerateTextResult } from "./runner-runtime.js";
+import type { AiSdkGenerateTextResult, AiSdkModelTextRequest } from "./runner-runtime.js";
 import { asRecord } from "./runner-record.js";
 import { modelStatusContextToLogContext, type ModelStatusContext } from "./runner-status.js";
 import {
   createStreamDiagnostics,
+  isExpectedRawStop,
+  isNormalStop,
   objectKeys,
   recordStreamChunkDiagnostic,
   summarizeModelUsage,
@@ -17,7 +19,12 @@ import {
   type StreamDiagnostics,
 } from "./runner-diagnostic-summary.js";
 
-export { createStreamDiagnostics, recordStreamChunkDiagnostic, type StreamDiagnostics };
+export {
+  createStreamDiagnostics,
+  isExpectedRawStop,
+  recordStreamChunkDiagnostic,
+  type StreamDiagnostics,
+};
 
 type GenerateTextResultWithMetadata = AiSdkGenerateTextResult & {
   request?: { body?: unknown };
@@ -297,30 +304,39 @@ export function isZeroOutputModelCompletion(input: {
   );
 }
 
-const STOP_LIKE_FINISH_REASONS = new Set(["stop", "end_turn", "completed"]);
-// 未知的原始停止原因可能是供应商的拒绝或工具边界，不能仅凭归一化 stop 请求继续。
-export function isExpectedRawStop(reason: unknown): boolean {
-  if (reason == null) return true;
-  if (typeof reason !== "string") return false;
-  const normalized = reason.trim().toLowerCase();
-  return !normalized || STOP_LIKE_FINISH_REASONS.has(normalized);
-}
 const NON_EMPTY_STOP_RAW_RE = /length|max_tokens|content[_-]?filter|refusal|sensitive|safety/iu;
+
+interface StopSummary {
+  finishReason?: string;
+  rawFinishReason?: unknown;
+  reasoningLength: number;
+  nonWhitespaceTextLength: number;
+  toolCallCount: number;
+}
+
+// 正常结束也可能只有计费用量。仅在 Core 明确接管时识别空白停止，独立调用仍按原协议处理。
+export function isBlankStopCompletion(request: AiSdkModelTextRequest, input: StopSummary): boolean {
+  return (
+    request.allowBlankStopContinuation === true &&
+    !request.preserveProviderStreamBoundaries &&
+    !request.responseJsonSchema &&
+    !request.streamRecovery &&
+    !request.abortSignal?.aborted &&
+    isNormalStop(input.finishReason) &&
+    isExpectedRawStop(input.rawFinishReason) &&
+    input.reasoningLength === 0 &&
+    input.nonWhitespaceTextLength === 0 &&
+    input.toolCallCount === 0
+  );
+}
 
 /**
  * 原因：部分思考模型仅输出 reasoning（或附带空白换行）后即以 stop/end_turn 结束且无任何正文或工具调用，
  * 旧空回复判定将 reasoning 视为已作答导致会话误判 200 成功并停滞。
  * 修复依据：严格排除 length/max_tokens/refusal/content_filter/sensitive 终态，仅匹配纯思考假停止。
  */
-export function isReasoningOnlyStopCompletion(input: {
-  finishReason?: string;
-  rawFinishReason?: unknown;
-  reasoningLength: number;
-  nonWhitespaceTextLength: number;
-  toolCallCount: number;
-}): boolean {
-  const normalized = input.finishReason?.trim().toLowerCase();
-  if (!normalized || !STOP_LIKE_FINISH_REASONS.has(normalized)) return false;
+export function isReasoningOnlyStopCompletion(input: StopSummary): boolean {
+  if (!isNormalStop(input.finishReason)) return false;
   if (
     typeof input.rawFinishReason === "string" &&
     NON_EMPTY_STOP_RAW_RE.test(input.rawFinishReason)

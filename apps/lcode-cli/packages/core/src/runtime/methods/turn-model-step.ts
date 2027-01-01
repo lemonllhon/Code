@@ -315,15 +315,18 @@ async function runModelBackedTurnStepImpl(
         : undefined;
     // 本轮生图意图只交付一次，流恢复不能重复发出可能已计费的请求。
     if (imageGenerationPrompt) state.imageGeneration = undefined;
+    const allowStopContinuation =
+      (querySource === "main_turn" || querySource === "subagent") &&
+      !imageGenerationPrompt &&
+      !streamRecoveryRequest &&
+      !state.maxTurnsWrapUpActive &&
+      !state.automationCreateLimitReached;
     result = await this.runModelTextRequest({
       abortSignal: switchRequest.signal,
       // 只有能在原任务内消费续写的正常步骤接管，生图、终止步和流恢复不叠加尝试。
-      allowReasoningOnlyContinuation:
-        (querySource === "main_turn" || querySource === "subagent") &&
-        !imageGenerationPrompt &&
-        !streamRecoveryRequest &&
-        !state.maxTurnsWrapUpActive &&
-        !state.automationCreateLimitReached,
+      allowReasoningOnlyContinuation: allowStopContinuation,
+      allowBlankStopContinuation: allowStopContinuation,
+      emptyStopContinuation: state.turnRequestState.emptyStopContinuation ? true : undefined,
       imageGenerationPrompt,
       assistantMessageId,
       events: state.events,

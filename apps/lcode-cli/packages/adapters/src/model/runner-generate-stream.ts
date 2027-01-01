@@ -1,10 +1,15 @@
 import { streamText } from "ai";
 import type { generateText } from "ai";
-import { isToolOrArtifact, STREAM_TOOL_EVIDENCE } from "./runner-diagnostic-summary.js";
+import {
+  isIncompleteStop,
+  isToolOrArtifact,
+  STREAM_TOOL_EVIDENCE,
+} from "./runner-diagnostic-summary.js";
 
 /** 最终结果接口不要求 HTTP 非流式；统一收集 SSE，兼容只支持流式的模型且不重放 POST。 */
 export async function generateTextFromStream(
   options: Parameters<typeof generateText>[0],
+  emptyStopContinuation?: true,
 ): Promise<Awaited<ReturnType<typeof generateText>>> {
   // 由原 Runner 记录安全错误事实，避免 SDK 默认 onError 将原始错误额外打印到 stderr。
   const result = streamText({ ...options, onError: () => {} });
@@ -23,7 +28,16 @@ export async function generateTextFromStream(
   const steps = await result.steps;
   const last = steps.at(-1);
   if (!last) throw new Error("Model stream completed without a result.");
-  if (last.finishReason === "other" || last.finishReason === "error")
+  // 正常空停续写后由 Core 用同一预算归因，汇总 SSE 不能抢先把这个空终态改成通用异常。
+  const incomplete =
+    emptyStopContinuation &&
+    !toolEvidence &&
+    !last.text.trim() &&
+    isIncompleteStop(
+      last.finishReason,
+      last.rawFinishReason ?? last.providerMetadata?.rawFinishReason,
+    );
+  if (!incomplete && (last.finishReason === "other" || last.finishReason === "error"))
     throw new Error("Model stream completed without a finish reason.");
   const totalUsage = await result.totalUsage;
   const output = options.output ? await result.output : undefined;

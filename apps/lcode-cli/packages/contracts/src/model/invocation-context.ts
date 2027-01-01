@@ -57,6 +57,10 @@ export interface ModelInvocationContext {
   preserveProviderStreamBoundaries?: boolean;
   /** 正常 Agent 步骤由 Core 持有仅思考续写预算，Adapter 不重放已提交的输出。 */
   allowReasoningOnlyContinuation?: boolean;
+  /** 和仅思考共用原轮次续写预算，空白停止也须由 Adapter 先核验终态。 */
+  allowBlankStopContinuation?: boolean;
+  /** 由 Core 的连续空答计数派生，本次请求禁止叠加空答重试。 */
+  emptyStopContinuation?: true;
   refreshRuntimeHeadersBeforeAttempt?: ((input: {
     routingTokens?: {
       input?: number;

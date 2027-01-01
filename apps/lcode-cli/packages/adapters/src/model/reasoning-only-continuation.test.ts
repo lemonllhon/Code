@@ -1,91 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { ModelErrorCode } from "@lcode/contracts";
 import {
-  createModelId,
-  createModelProviderId,
-  ModelErrorCode,
-  type ModelStreamEvent,
-} from "@lcode/contracts";
-import { runGenerateText } from "./runner-generate.js";
-import { runStreamText } from "./runner-stream.js";
-import {
-  defaultRuntime,
-  type AiSdkModelRuntime,
-  type ResolvedAiSdkModel,
-} from "./runner-runtime.js";
-
-const usage = { inputTokens: 11, outputTokens: 7, totalTokens: 18 };
-const thought = { type: "reasoning", text: "checking" };
-const delta = { type: "reasoning-delta", id: "r", text: thought.text };
-const finish = { type: "finish", finishReason: "stop", rawFinishReason: "stop", totalUsage: usage };
-const generated = { ...finish, text: "\n", reasoning: [thought] };
-const serverToolUse = { raw: { server_tool_use: { web_fetch_requests: 1 } } };
-const retry = { maxAttempts: 3, baseDelayMs: 0, maxDelayMs: 0, backoffFactor: 1, jitter: false };
-
-function fixture(
-  options: {
-    stream?: unknown[][];
-    generated?: unknown[];
-    optedOut?: boolean;
-    model?: unknown;
-    collectSse?: boolean;
-  } = {},
-) {
-  const resolved = {
-    model: options.model ?? {},
-    modelId: createModelId("deepseek-v4.1-flash"),
-    providerId: createModelProviderId("oauth:workbuddy"),
-    providerKind: "openai-compatible",
-    generateTextTransport: options.collectSse ? "sse" : undefined,
-    properties: {
-      contextWindow: 128000,
-      inputFormat: { text: true },
-      outputFormat: { text: true },
-      supportsToolCall: true,
-    },
-  } as unknown as ResolvedAiSdkModel;
-  let calls = 0;
-  const runtime = options.model
-    ? defaultRuntime
-    : ({
-        async generateText() {
-          calls++;
-          return options.generated?.[calls - 1] ?? generated;
-        },
-        streamText() {
-          calls++;
-          const parts = options.stream?.[calls - 1] ?? [delta, finish];
-          return {
-            fullStream: (async function* () {
-              yield { type: "start" };
-              yield* parts;
-            })(),
-          };
-        },
-      } as unknown as AiSdkModelRuntime);
-  const controller = new AbortController();
-  const input = {
-    env: {},
-    modelIoFullRetentionEnabled: false,
-    resolved,
-    resolveModel: () => resolved,
-    runtime,
-    retry,
-    request: {
-      messages: [{ role: "user" as const, content: "fixture" }],
-      allowReasoningOnlyContinuation: !options.optedOut,
-      abortSignal: controller.signal,
-    },
-  };
-  const events: ModelStreamEvent[] = [];
-  const stream = async () => {
-    for await (const event of runStreamText({ ...input, streamIdleTimeoutMs: 1000 }))
-      events.push(event);
-    return events.filter((event) => event.type === "finish");
-  };
-  return { calls: () => calls, events, stream, generate: () => runGenerateText(input), controller };
-}
+  delta,
+  finish,
+  fixture,
+  generated,
+  serverToolUse,
+  thought,
+} from "./empty-stop.test-support.js";
 
 test("WorkBuddy-compatible SSE preserves reasoning and usage and hands the original finish off once", async () => {
   let calls = 0;
@@ -253,10 +177,13 @@ test("a later stream error or malformed duplicate finish cannot be superseded by
 test("generate over SSE must retain evidence of input fragments discarded by SDK aggregation", async () => {
   let calls = 0;
   const model = {
-    specificationVersion: "v3",
+    specificationVersion: "v3" as const,
     provider: "fixture",
     modelId: "fixture",
     supportedUrls: {},
+    async doGenerate(): Promise<never> {
+      throw new Error("Expected SSE transport");
+    },
     async doStream() {
       calls++;
       return {

@@ -109,6 +109,7 @@ nul
 !/packages/web/test/task-notification-sounds.e2e.test.mjs
 !/packages/web/test/subagent-card-stop.test.mjs
 !/packages/web/test/conversation-user-message-bubbles.test.mjs
+!/packages/web/test/conversation-blank-stop.test.mjs
 !/packages/web/test/inline-message-edit-composer.test.mjs
 !/packages/web/test/prompt-trigger-panel-placement.test.mjs
 !/packages/web/test/provider-dumate.test.mjs

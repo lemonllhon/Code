@@ -19,6 +19,7 @@ export interface StreamDiagnostics {
   usage?: ModelUsage;
   rawUsage?: unknown;
   hasToolEvidence?: boolean;
+  hasUnexpectedStop?: boolean;
 }
 
 export function createStreamDiagnostics(): StreamDiagnostics {
@@ -52,6 +53,9 @@ export function recordStreamChunkDiagnostic(diagnostics: StreamDiagnostics, chun
     diagnostics.toolCallCount += 1;
     return;
   }
+  // 聚合 finish 可能是正常 stop，但早先步骤已经明确拒答或截断。
+  if ((chunkType === "finish-step" || chunkType === "finish") && hasUnexpectedStop(record))
+    diagnostics.hasUnexpectedStop = true;
   if (chunkType === "finish-step") {
     diagnostics.rawUsage = asRecord(record.usage)?.raw;
     // SDK 聚合 totalUsage 可能不保留单步的服务端调用计数和真实停止原因。
@@ -96,6 +100,49 @@ export function hasServerToolEvidence(raw: unknown): boolean {
 
 export function isToolOrArtifact(type: string): boolean {
   return type.startsWith("tool-") || type === "source" || type === "file";
+}
+
+export function isSafeEmptyStream({ chunkCounts, hasToolEvidence }: StreamDiagnostics): boolean {
+  return (
+    !hasToolEvidence &&
+    !Object.keys(chunkCounts).some(isToolOrArtifact) &&
+    !chunkCounts.abort &&
+    !chunkCounts.error &&
+    chunkCounts.finish === 1
+  );
+}
+
+const STOP_LIKE_FINISH_REASONS = new Set(["stop", "end_turn", "completed"]);
+export function isNormalStop(reason: string | undefined): boolean {
+  return STOP_LIKE_FINISH_REASONS.has(reason?.trim().toLowerCase() ?? "");
+}
+
+const INCOMPLETE_REASONS = new Set(["other", "unknown", "error"]);
+export function isIncompleteStop(reason: string | undefined, raw: unknown): boolean {
+  return (
+    INCOMPLETE_REASONS.has(reason?.trim().toLowerCase() ?? "") &&
+    (raw == null ||
+      (typeof raw === "string" &&
+        (!raw.trim() || INCOMPLETE_REASONS.has(raw.trim().toLowerCase()))))
+  );
+}
+
+// 未知的原始停止原因可能是供应商的拒绝或工具边界，不能仅凭归一化 stop 请求继续。
+export function isExpectedRawStop(reason: unknown): boolean {
+  if (reason == null) return true;
+  return typeof reason === "string" && (!reason.trim() || isNormalStop(reason));
+}
+
+export function hasUnexpectedStop(step: {
+  finishReason?: unknown;
+  rawFinishReason?: unknown;
+  providerMetadata?: unknown;
+}): boolean {
+  return (
+    !isExpectedRawStop(step.finishReason) ||
+    !isExpectedRawStop(step.rawFinishReason) ||
+    !isExpectedRawStop(asRecord(step.providerMetadata).rawFinishReason)
+  );
 }
 
 // 仅用于本地 SSE 汇总结果，不写入 providerMetadata、网络请求或会话历史。

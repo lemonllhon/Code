@@ -42,6 +42,7 @@ import {
   commitAssistantToTurnRequest,
   completeOutputTokenRecovery,
   createContinuationExhaustedError,
+  emptyStopKindForStep,
   MAX_INCOMPLETE_EMPTY_CONTINUATIONS,
 } from "./turn-output-token-continuation.js";
 import { hasExecutionFailoverTarget } from "./model-failover-router.js";
@@ -75,7 +76,8 @@ export async function commitModelStepResult(
     querySource,
     streamingToolCoordinator,
   } = execution;
-  state.modelResponse = result.text;
+  // 已核验的纯空白不能进入下一次模型历史或被当成用户可见答复。
+  state.modelResponse = result.blankStop ? result.text.trim() : result.text;
   state.modelStepCount += 1;
   state.tokenCount += getModelUsageTotalTokens(result.usage);
 
@@ -157,9 +159,11 @@ export async function commitModelStepResult(
     }
     throw contextError;
   }
+  const stopKind = emptyStopKindForStep(state.turnRequestState, result);
   if (
     !skipRecoveryForTerminal &&
     outputTokenContinuation === "none" &&
+    !stopKind &&
     isSuspiciousEmptyModelResult(result.finishReason, responseLength, toolCalls.length, usage)
   ) {
     this.logger?.warn("Model returned an empty non-stop result", {
@@ -180,18 +184,15 @@ export async function commitModelStepResult(
       rawFinishReason,
     });
   }
-  const reasoningOnly =
-    result.reasoningOnlyStop || state.turnRequestState.reasoningOnlyContinuationUsed;
   const incompleteEmptyContinuation =
     skipRecoveryForTerminal || outputTokenContinuation !== "none"
       ? "none"
       : classifyIncompleteEmptyContinuation({
           continuationCount: state.turnRequestState.incompleteEmptyContinuationCount ?? 0,
-          reasoningOnlyStop: result.reasoningOnlyStop,
-          reasoningOnlyContinuationUsed: state.turnRequestState.reasoningOnlyContinuationUsed,
+          stopKind,
           finishReason: result.finishReason,
           rawFinishReason,
-          responseLength: reasoningOnly ? state.modelResponse.trim().length : responseLength,
+          responseLength: stopKind ? state.modelResponse.trim().length : responseLength,
           toolCallCount: providerToolCallCount,
         });
   const baseContinuation =
@@ -319,7 +320,7 @@ export async function commitModelStepResult(
         decision: activeContinuation.decision,
         event: "model.response.incomplete_empty",
         finishReason: result.finishReason,
-        maxContinuations: reasoningOnly ? 1 : MAX_INCOMPLETE_EMPTY_CONTINUATIONS,
+        maxContinuations: stopKind ? 1 : MAX_INCOMPLETE_EMPTY_CONTINUATIONS,
         module: "core.runtime",
         rawFinishReason,
         reasoningBlockCount: result.reasoning?.length ?? 0,
@@ -344,7 +345,7 @@ export async function commitModelStepResult(
         if (assistantCommitted) (state.continuedAnswerParts ??= []).push(state.modelResponse);
         appendOutputTokenContinuation(state.turnRequestState);
       } else if (activeContinuation.kind === "incomplete_empty") {
-        appendIncompleteEmptyContinuation(state.turnRequestState, result.reasoningOnlyStop);
+        appendIncompleteEmptyContinuation(state.turnRequestState, stopKind);
       }
       state.reactiveCompactAttemptedInCurrentModelStep = false;
       state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
@@ -353,7 +354,7 @@ export async function commitModelStepResult(
 
     const { error: exhaustedError, persistedError } = createContinuationExhaustedError({
       kind: activeContinuation.kind,
-      reasoningOnlyContinuationUsed: reasoningOnly,
+      stopKind,
       finishReason: result.finishReason,
       rawFinishReason,
     });

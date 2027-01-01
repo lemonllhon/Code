@@ -48,13 +48,14 @@ import {
   speedFailureErrorDetail,
 } from "@/features/conversation/model/chatSpeedError.js";
 import {
+  isBlankStopResponse,
   isBooleanThinkingRequestError,
   isModelConfigMissingError,
   resolveChatErrorBannerDisplayMessage,
   shouldSuppressChatErrorBanner,
 } from "@/features/conversation/model/chatErrorBannerMessage.js";
 
-export { resolveChatErrorBannerDisplayMessage, shouldSuppressChatErrorBanner };
+export { isBlankStopResponse, resolveChatErrorBannerDisplayMessage, shouldSuppressChatErrorBanner };
 
 export function ChatErrorBanner({
   error,
@@ -93,6 +94,7 @@ export function ChatErrorBanner({
     speedFailureMessage && onSwitchToDefaultSpeed ? resolveSuggestedDefaultSpeed(error) : undefined;
   const wrapMessage = Boolean(
     routingMessage ||
+    isBlankStopResponse(error) ||
     error.attribution?.reasoningFailure ||
     speedFailureMessage ||
     walletRejected ||
@@ -319,7 +321,13 @@ export function ChatErrorBanner({
         ) : null}
 
         {!modelConfigMissing && onRetry ? (
-          <Button variant="outline" size="sm" onClick={onRetry} disabled={retryDisabled}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onRetry}
+            disabled={retryDisabled}
+          >
             {retryLabel ?? intl.formatMessage({ id: "chat.error.retry" })}
           </Button>
         ) : null}

@@ -1,5 +1,6 @@
 import type { ModelStreamEvent } from "@lcode/contracts";
 import {
+  blankStopError,
   canRetryEmptyCompletion,
   exhaustedEmptyCompletionError,
   handOffReasoningOnly,
@@ -10,7 +11,7 @@ import { detectProviderBusinessFinishError } from "./provider-finish-business-er
 import { observeToolChoiceCompletion } from "./tool-choice-assist.js";
 import { type AttemptAdmission } from "./request-admission.js";
 import { recordStreamTextDebug } from "./runner-debug.js";
-import { isToolOrArtifact } from "./runner-diagnostic-summary.js";
+import { isSafeEmptyStream } from "./runner-diagnostic-summary.js";
 import {
   isExpectedRawStop,
   isReasoningOnlyStopCompletion,
@@ -49,7 +50,7 @@ type AttemptState = Pick<
   | "emittedError"
   | "pendingRetrySafeEvents"
   | "diagnostics"
-  | "heldReasoningFinish"
+  | "heldEmptyStop"
   | "attemptRequest"
   | "statusContext"
   | "toolCallAssembler"
@@ -152,7 +153,13 @@ export async function* completeStreamAttempt(
       );
     }
 
-    if (isSuspiciousStreamDiagnostics(state.diagnostics) || isReasoningOnlyEmpty) {
+    if (state.heldEmptyStop && state.heldEmptyStop.kind !== "reasoning") {
+      input.request.abortSignal?.throwIfAborted();
+      if (retryState.emptyCompletionRetryCount > 0) throw blankStopError();
+      handedOff = true;
+      const { kind, finish } = state.heldEmptyStop;
+      yield kind === "blank" ? { ...finish, blankStop: true } : finish;
+    } else if (isSuspiciousStreamDiagnostics(state.diagnostics) || isReasoningOnlyEmpty) {
       // 403 JSON 等业务错误有时不会让 AI SDK 抛出 error chunk，流会以空 completion 结束；
       // 若不在 adapter 层终止，core 会误报 “Model returned no text...”。
       const streamEndedWithoutOutputError = detectProviderBusinessFinishError({
@@ -190,24 +197,19 @@ export async function* completeStreamAttempt(
       }
 
       // 工具输入缺少最终调用、服务端工具结果等都不能据空正文推断未执行。
-      const { chunkCounts, hasToolEvidence } = state.diagnostics;
       const safe =
         (!isReasoningOnlyEmpty || isExpectedRawStop(state.diagnostics.rawFinishReason)) &&
-        !hasToolEvidence &&
-        !Object.keys(chunkCounts).some(isToolOrArtifact) &&
-        !chunkCounts.abort &&
-        !chunkCounts.error &&
-        chunkCounts.finish === 1;
+        isSafeEmptyStream(state.diagnostics);
       if (
         safe &&
         isReasoningOnlyEmpty &&
-        state.heldReasoningFinish &&
+        state.heldEmptyStop?.kind === "reasoning" &&
         state.diagnostics.lastChunkType === "finish" &&
         handOffReasoningOnly(input.request, retryState.emptyCompletionRetryCount)
       ) {
         // 原始 finish 直到自然 EOF 和业务错误核验完成后才可交付一次，保留 usage 与原始结束原因。
         handedOff = true;
-        yield { ...state.heldReasoningFinish, reasoningOnlyStop: true };
+        yield { ...state.heldEmptyStop.finish, reasoningOnlyStop: true };
       }
 
       if (

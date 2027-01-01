@@ -9,13 +9,17 @@ import {
 } from "../helpers/index.js";
 import type { RunModelTextRequestOptions } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { isOutputTokenLimitFinishReason } from "./turn-output-token-continuation.js";
+import {
+  isIncompleteEmptyFinishReason,
+  isOutputTokenLimitFinishReason,
+} from "./turn-output-token-continuation.js";
 import type { Model } from "../deps.js";
 
 export function validateModelStreamResult(
   this: AgentRuntimeInternal,
   options: RunModelTextRequestOptions,
   result: {
+    blankStop?: true;
     executionModelSelection: { providerId: Model["providerId"]; modelId: Model["modelId"] };
     finishReason: string;
     providerMetadata: Record<string, unknown> | undefined;
@@ -48,11 +52,15 @@ export function validateModelStreamResult(
     });
   }
 
-  // 流在只发出 start/prelude 后以 finishReason=unknown 结束时，会被记到 turn-model-step
-  // 的 suspicious empty。这里在返回 result 前再扫一遍 providerMetadata/空 completion。
+  // 正常空停止已发过续写时，零用量异常空答也交给同一预算收口。
+  // 提前抛成流故障会导致已处理的请求再次重试。
+  const emptyContinuation =
+    options.emptyStopContinuation && isIncompleteEmptyFinishReason(finishReason, rawFinishReason);
   if (
     !contextExceeded &&
     !outputTokenLimit &&
+    !result.blankStop &&
+    !emptyContinuation &&
     isSuspiciousEmptyModelResult(finishReason, text.length, toolCalls.length, usage)
   ) {
     // zcode-plan 常返回 HTTP 200 空 SSE，需在抛错前打出 finish/providerMetadata 摘要，避免只能看到 UI 泛化文案。

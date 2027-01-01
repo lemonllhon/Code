@@ -1,6 +1,9 @@
 import type { ModelStreamEvent } from "@lcode/contracts";
+import { blankStopError } from "./empty-completion-retry.js";
 import { type AttemptAdmission } from "./request-admission.js";
+import { isIncompleteStop, isSafeEmptyStream } from "./runner-diagnostic-summary.js";
 import {
+  isBlankStopCompletion,
   isReasoningOnlyStopCompletion,
   isZeroOutputModelCompletion,
 } from "./runner-diagnostics.js";
@@ -31,7 +34,7 @@ type AttemptState = Pick<
   | "retryScheduledFromStreamChunk"
   | "pendingRetrySafeEvents"
   | "diagnostics"
-  | "heldReasoningFinish"
+  | "heldEmptyStop"
   | "attemptAbortController"
   | "statusContext"
   | "toolCallAssembler"
@@ -142,30 +145,47 @@ export async function* consumeStreamAttempt(
       }
       throw error;
     }
+    // 空白终态只允许紧跟自然 EOF。后到的业务错误由原错误链路优先裁决。
+    if (state.heldEmptyStop && state.heldEmptyStop.kind !== "reasoning" && !event.emittedError)
+      throw blankStopError();
     const finish = event.visibleEvents.find((entry) => entry.type === "finish");
-    const shouldHoldEmptyCompletionEvents =
-      !event.emittedError &&
-      finish &&
-      input.request.preserveProviderStreamBoundaries !== true &&
-      (isZeroOutputModelCompletion({
-        finishReason: state.diagnostics.finishReason,
-        reasoningLength: state.diagnostics.reasoningDeltaChars,
-        textLength: state.diagnostics.textDeltaChars,
-        toolCallCount: state.diagnostics.toolCallCount,
-        usage: state.diagnostics.usage,
-      }) ||
-        isReasoningOnlyStopCompletion({
-          finishReason: state.diagnostics.finishReason,
-          rawFinishReason: state.diagnostics.rawFinishReason,
-          reasoningLength: state.diagnostics.reasoningDeltaChars,
-          nonWhitespaceTextLength: state.diagnostics.nonWhitespaceTextChars,
-          toolCallCount: state.diagnostics.toolCallCount,
-        }));
-    if (shouldHoldEmptyCompletionEvents) {
-      if (state.diagnostics.reasoningDeltaChars > 0) state.heldReasoningFinish = finish;
-      // finish 会把已缓存的 start 一并刷给 core；先暂存到自然 EOF，确认这是
-      // generic empty 后再决定重试或终止，避免第一次 attempt 的 finish/start 泄漏到 UI。
-      event.visibleEvents.length = 0;
+    if (finish && !event.emittedError && !input.request.preserveProviderStreamBoundaries) {
+      const { diagnostics } = state;
+      const stop = {
+        finishReason: diagnostics.finishReason,
+        rawFinishReason: diagnostics.rawFinishReason,
+        reasoningLength: diagnostics.reasoningDeltaChars,
+        nonWhitespaceTextLength: diagnostics.nonWhitespaceTextChars,
+        toolCallCount: diagnostics.toolCallCount,
+      };
+      const zeroOutput = isZeroOutputModelCompletion({
+        ...stop,
+        textLength: diagnostics.textDeltaChars,
+        usage: diagnostics.usage,
+      });
+      // 已交给 Core 的同一段续写共享空答预算，即使后续异常结束的用量为零也不能再重发。
+      const incomplete =
+        input.request.emptyStopContinuation &&
+        zeroOutput &&
+        isIncompleteStop(stop.finishReason, stop.rawFinishReason);
+      if (
+        !state.emittedRetryBoundaryEvent &&
+        (incomplete ||
+          (isBlankStopCompletion(input.request, stop) && !diagnostics.hasUnexpectedStop)) &&
+        isSafeEmptyStream(diagnostics)
+      ) {
+        if (typeof stop.rawFinishReason === "string") {
+          finish.providerMetadata = {
+            ...finish.providerMetadata,
+            rawFinishReason: stop.rawFinishReason,
+          };
+        }
+        state.heldEmptyStop = { kind: incomplete ? "incomplete" : "blank", finish };
+      } else if (isReasoningOnlyStopCompletion(stop)) {
+        state.heldEmptyStop = { kind: "reasoning", finish };
+      }
+      // finish 会把已缓存的 start 一并刷给 core；暂存到自然 EOF，避免重试的前奏外泄。
+      if (state.heldEmptyStop || zeroOutput) event.visibleEvents.length = 0;
     }
     state.emittedError = state.emittedError || event.emittedError;
     state.emittedEvent = state.emittedEvent || event.emittedEvent;

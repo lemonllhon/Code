@@ -4,6 +4,7 @@ import { CoreErrorType, createCoreError } from "../deps.js";
 import {
   createTurnCancelledError,
   projectExecutionErrorPayload,
+  readRawFinishReason,
   toTokenUsageInfo,
 } from "../helpers/index.js";
 import {
@@ -20,8 +21,8 @@ const OUTPUT_TOKEN_CONTINUE_PROMPT =
 const INCOMPLETE_EMPTY_CONTINUE_PROMPT =
   "Your previous response ended unexpectedly before producing a reply or tool call. Continue directly — no apology, no recap.";
 
-const REASONING_ONLY_CONTINUE_PROMPT =
-  "The previous response contained reasoning but no answer or tool call. Continue the original task from the existing results. Do not repeat completed actions. Provide the answer or take the next authorized step.";
+const EMPTY_STOP_CONTINUE_PROMPT =
+  "The previous response ended without an answer or tool call. Continue the original task from the existing results. Do not repeat completed actions. Provide the answer or take the next authorized step. If blocked, explain what is needed.";
 
 const OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE = "The model's response exceeded the output token maximum.";
 
@@ -38,6 +39,11 @@ const OUTPUT_LIMIT_RAW_REASONS = new Set([
 const INCOMPLETE_EMPTY_FINISH_REASONS = new Set(["other", "unknown", "error"]);
 
 type OutputTokenContinuationDecision = "continue" | "exhausted" | "none";
+type EmptyStopKind = TurnRequestState["emptyStopContinuation"];
+const EMPTY_STOP_CODES = {
+  blank: "blank_stop_response",
+  reasoning: "reasoning_only_response",
+};
 
 export function classifyOutputTokenContinuation(input: {
   finishReason: string | undefined;
@@ -67,32 +73,43 @@ export function isIncompleteEmptyFinishReason(
   return true;
 }
 
+export function emptyStopKindForStep(
+  state: TurnRequestState,
+  result: RuntimeModelTextResult,
+): EmptyStopKind {
+  // 后续请求可能交付文件、来源或拒答。上一步的标记只能用于连续空答归因，
+  // 不能将未通过 Adapter 核验的正常终态判为再次空停。
+  const previous = state.emptyStopContinuation;
+  if (result.blankStop) return previous ?? "blank";
+  if (result.reasoningOnlyStop) return previous ?? "reasoning";
+  if (
+    previous &&
+    isIncompleteEmptyFinishReason(result.finishReason, readRawFinishReason(result.providerMetadata))
+  ) {
+    return previous;
+  }
+  return undefined;
+}
+
 export function classifyIncompleteEmptyContinuation(input: {
-  reasoningOnlyStop?: true;
-  reasoningOnlyContinuationUsed?: true;
+  stopKind?: EmptyStopKind;
   finishReason: string | undefined;
   rawFinishReason: string | undefined;
   responseLength: number;
   toolCallCount: number;
   continuationCount: number;
 }): OutputTokenContinuationDecision {
-  // 根因：上游流在仅输出少量思考后以 finishReason=other/unknown/error 提前结束时，
-  // 因 usage 非零不会被 adapter/core 的零用量空响应保护拦截，此前会静默结束为空回复。
-  // 修复依据：仅在无可见正文、无工具调用且原始/归一化 finishReason 均非明确终态（如 stop/
-  // content-filter/refusal/length）时允许有界自动续跑，耗尽后转显式可重试错误。
   if (input.responseLength > 0 || input.toolCallCount > 0) return "none";
-  // #45：已交付思考后不能重放同一请求。仅接受适配器核实过的正常终态，
-  // 连续空答共用原预算，避免 stop 与 unknown 交替时再次续写。
-  if (input.reasoningOnlyStop || input.reasoningOnlyContinuationUsed) {
+  // 计费的正常 stop 也可能完全没有答复。仅接管 Adapter 核实的空停止，
+  // 与仅思考、异常空结束共用连续计数，避免交替返回不同终态导致反复续写。
+  if (input.stopKind) {
     const normalEnd = /^(?:stop|end_turn|completed)$/iu;
     const raw = input.rawFinishReason?.trim();
     if (normalEnd.test(input.finishReason?.trim() ?? "") && (!raw || normalEnd.test(raw))) {
-      return input.reasoningOnlyContinuationUsed || input.continuationCount > 0
-        ? "exhausted"
-        : "continue";
+      return input.continuationCount > 0 ? "exhausted" : "continue";
     }
     if (
-      input.reasoningOnlyContinuationUsed &&
+      input.continuationCount > 0 &&
       isIncompleteEmptyFinishReason(input.finishReason, input.rawFinishReason)
     )
       return "exhausted";
@@ -130,10 +147,10 @@ function createOutputTokenContinuationEntry(): RuntimeMessageEntry {
   };
 }
 
-function createIncompleteEmptyContinuationEntry(reasoningOnly: boolean): RuntimeMessageEntry {
+function createIncompleteEmptyContinuationEntry(stopKind: EmptyStopKind): RuntimeMessageEntry {
   return {
     ...createRuntimeUserEntry(
-      reasoningOnly ? REASONING_ONLY_CONTINUE_PROMPT : INCOMPLETE_EMPTY_CONTINUE_PROMPT,
+      stopKind ? EMPTY_STOP_CONTINUE_PROMPT : INCOMPLETE_EMPTY_CONTINUE_PROMPT,
     ),
     queryScope: "output_token_continuation",
   };
@@ -236,10 +253,10 @@ export function appendOutputTokenContinuation(state: TurnRequestState): void {
 
 export function appendIncompleteEmptyContinuation(
   state: TurnRequestState,
-  reasoningOnly = false,
+  stopKind?: EmptyStopKind,
 ): void {
-  appendTurnRequestEntries(state, [createIncompleteEmptyContinuationEntry(reasoningOnly)]);
-  if (reasoningOnly) state.reasoningOnlyContinuationUsed = true;
+  appendTurnRequestEntries(state, [createIncompleteEmptyContinuationEntry(stopKind)]);
+  state.emptyStopContinuation = stopKind;
   state.incompleteEmptyContinuationCount = (state.incompleteEmptyContinuationCount ?? 0) + 1;
 }
 
@@ -252,7 +269,7 @@ export function isTurnContinuationRecoveryActive(state: TurnRequestState): boole
 export function completeOutputTokenRecovery(state: TurnRequestState): void {
   state.outputTokenContinuationCount = 0;
   state.incompleteEmptyContinuationCount = 0;
-  state.reasoningOnlyContinuationUsed = undefined;
+  state.emptyStopContinuation = undefined;
 }
 
 export function finishOutputTokenRecovery(state: TurnRequestState): void {
@@ -261,7 +278,7 @@ export function finishOutputTokenRecovery(state: TurnRequestState): void {
 
 export function createContinuationExhaustedError(input: {
   kind: "output_limit" | "incomplete_empty";
-  reasoningOnlyContinuationUsed?: true;
+  stopKind?: EmptyStopKind;
   finishReason?: string;
   rawFinishReason?: string;
 }): {
@@ -269,20 +286,20 @@ export function createContinuationExhaustedError(input: {
   persistedError: { data: Record<string, unknown>; name: string };
 } {
   const isOutputLimit = input.kind === "output_limit";
-  const reasoningOnly = !isOutputLimit && input.reasoningOnlyContinuationUsed;
-  const message = reasoningOnly
+  const stopKind = isOutputLimit ? undefined : input.stopKind;
+  const message = stopKind
     ? "The model still returned no answer or tool call after one continuation. Check completed actions before continuing."
     : isOutputLimit
       ? OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE
       : INCOMPLETE_EMPTY_RESPONSE_ERROR_MESSAGE;
-  const reason = reasoningOnly
+  const reason = stopKind
     ? "empty_model_response"
     : isOutputLimit
       ? "model_output_limit_exceeded"
       : "incomplete_empty_model_response";
   const error = createCoreError(CoreErrorType.ModelError, message, {
     context: {
-      providerCode: reasoningOnly ? "reasoning_only_response" : reason,
+      providerCode: stopKind ? EMPTY_STOP_CODES[stopKind] : reason,
       reason,
       source: "provider",
       ...(!isOutputLimit && input.finishReason !== undefined

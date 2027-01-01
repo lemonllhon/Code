@@ -15,6 +15,7 @@ import type {
   ModelRequestDependencies,
   ModelRetryYieldGate,
   ModelSelection,
+  ModelTextResult,
   ModelToolChoice,
   PluginReferenceCatalog,
   ResolvedUserInstructions,
@@ -72,7 +73,6 @@ import type {
   ModelStreamRecoveryStatus,
   ModelToolCall,
   ModelToolContract,
-  ModelUsage,
   ModelUsageSummary,
   OutputStylePromptConfig,
   PartId,
@@ -870,6 +870,8 @@ export interface DrainedPendingInputDiagnostics {
 
 export interface RunModelTextRequestOptions {
   allowReasoningOnlyContinuation?: boolean;
+  allowBlankStopContinuation?: boolean;
+  emptyStopContinuation?: true;
   onProviderMediaCount?: (count: number) => void;
   maxRetainedHistoricalMedia?: number;
   imageGenerationPrompt?: string;
@@ -921,18 +923,10 @@ export interface StreamedToolExecutionResult {
   toolCallId: ToolCallId;
 }
 
-export interface RuntimeModelTextResult {
-  reasoningOnlyStop?: true;
+export interface RuntimeModelTextResult extends ModelTextResult {
   archiveUsageSignature?: string;
   nativeIncomplete?: true;
-  nativeWindow?: import("@lcode/contracts").NativeCompactionWindow;
   contextUsageBreakdown?: ContextUsageBreakdownItem[];
-  finishReason: string;
-  providerMetadata?: Record<string, unknown>;
-  reasoning?: ModelReasoningContentBlock[];
-  text: string;
-  toolCalls?: ModelToolCall[];
-  usage: ModelUsage;
 }
 
 export type ParsedRewindCommand =

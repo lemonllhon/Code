@@ -92,6 +92,8 @@ export async function runModelTextRequest(
   // 任务预算；adapter 只做 provider 兼容映射，不再施加独立 global cap。
   const modelInvocationContext = {
     allowReasoningOnlyContinuation: projectedOptions.allowReasoningOnlyContinuation,
+    allowBlankStopContinuation: projectedOptions.allowBlankStopContinuation,
+    emptyStopContinuation: projectedOptions.emptyStopContinuation,
     imageGenerationPrompt: options.imageGenerationPrompt,
     metadata: {
       ...traceContextToLogContext(projectedOptions.traceContext),

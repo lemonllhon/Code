@@ -5,6 +5,7 @@ import { toAiSdkMessages } from "./transform.js";
 import { cursorSearchRequest } from "./cursor-native-search.js";
 import { toAiSdkTools } from "./tool-transform.js";
 import { applyToolChoiceViolationAssist } from "./tool-choice-assist.js";
+import { withEmptyStopRefusal } from "./empty-stop-refusal.js";
 
 function prepareAssistedRequestPayload(input: {
   request: AiSdkModelTextRequest;
@@ -114,7 +115,7 @@ export function createGenerateTextOptions(input: {
     excludeNativeWebSearch: Boolean(search),
   });
   return removeUndefined({
-    model: input.resolved.model,
+    model: withEmptyStopRefusal(input.resolved, input.request),
     messages: prepared.messages,
     tools: prepared.tools,
     toolChoice: toAiSdkToolChoice(input.request.toolChoice, input.resolved.providerKind),
@@ -182,7 +183,7 @@ export function createStreamTextOptions(input: {
     excludeNativeWebSearch: Boolean(search),
   });
   return removeUndefined({
-    model: input.resolved.model,
+    model: withEmptyStopRefusal(input.resolved, input.request),
     messages: prepared.messages,
     tools: prepared.tools,
     toolChoice: toAiSdkToolChoice(input.request.toolChoice, input.resolved.providerKind),

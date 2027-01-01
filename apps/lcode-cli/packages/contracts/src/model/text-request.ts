@@ -80,4 +80,8 @@ export interface ModelTextRequest extends ModelRequestSettings {
   preserveProviderStreamBoundaries?: boolean;
   /** 仅运行时内部交接标记，不发送给提供方。 */
   allowReasoningOnlyContinuation?: boolean;
+  /** 普通 Agent 步骤允许将核实的空白停止交由 Core 续写，仅在内部传递。 */
+  allowBlankStopContinuation?: boolean;
+  /** 当前请求已在消费正常空答续写，Adapter 不能另开空答重试。 */
+  emptyStopContinuation?: true;
 }

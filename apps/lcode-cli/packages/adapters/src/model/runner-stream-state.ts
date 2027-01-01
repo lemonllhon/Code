@@ -29,8 +29,11 @@ export interface StreamAttemptState {
   retryScheduledFromStreamChunk: boolean;
   pendingRetrySafeEvents: ModelStreamEvent[];
   diagnostics: ReturnType<typeof createStreamDiagnostics>;
-  /** 仅思考的 finish 需要等到自然 EOF，防止吞掉后到的业务错误。 */
-  heldReasoningFinish?: Extract<ModelStreamEvent, { type: "finish" }>;
+  /** 必须等到自然 EOF 才能把仅思考或空白停止交给 Core，避免吞掉后到的业务错误。 */
+  heldEmptyStop?: {
+    kind: "reasoning" | "blank" | "incomplete";
+    finish: Extract<ModelStreamEvent, { type: "finish" }>;
+  };
   attemptAbortController: ReturnType<typeof createLinkedAbortController>;
   attemptRequest: AiSdkModelTextRequest;
   statusContext: ModelStatusContext;

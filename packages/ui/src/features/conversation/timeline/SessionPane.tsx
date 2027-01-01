@@ -3660,7 +3660,11 @@ export function SessionPane({
         return "blocked" as const;
       }
       const currentRoutingMode = snapshotRef.current?.inputRouting.mode;
-      if (strict && currentRoutingMode && currentRoutingMode !== "startNow")
+      // 配置更新期间其他端可能已继续，旧错误不能向新轮次插入指令。
+      const continuedError = options?.continueAfterError;
+      if (continuedError && snapshotRef.current?.control.lastError !== continuedError)
+        return "blocked" as const;
+      if ((strict || continuedError) && currentRoutingMode && currentRoutingMode !== "startNow")
         return "blocked" as const;
       if (
         currentRoutingMode === "choice" &&

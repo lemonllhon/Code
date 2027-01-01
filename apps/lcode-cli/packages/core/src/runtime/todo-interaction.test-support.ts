@@ -134,6 +134,7 @@ export function checklistModel(
         usage: result.usage,
         providerMetadata: result.providerMetadata,
         reasoningOnlyStop: result.reasoningOnlyStop,
+        blankStop: result.blankStop,
       };
     },
   };

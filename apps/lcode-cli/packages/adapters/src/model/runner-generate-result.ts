@@ -7,9 +7,15 @@ import {
   normalizeReasoning,
 } from "./runner-normalization.js";
 import { AiSdkModelAdapterError } from "./errors.js";
-import { exhaustedEmptyCompletionError, handOffReasoningOnly } from "./empty-completion-retry.js";
+import {
+  blankStopError,
+  exhaustedEmptyCompletionError,
+  handOffReasoningOnly,
+} from "./empty-completion-retry.js";
 import {
   hasServerToolEvidence,
+  hasUnexpectedStop,
+  isIncompleteStop,
   isToolOrArtifact,
   STREAM_TOOL_EVIDENCE,
 } from "./runner-diagnostic-summary.js";
@@ -21,6 +27,7 @@ import type {
   ResolvedAiSdkModel,
 } from "./runner-runtime.js";
 import {
+  isBlankStopCompletion,
   isExpectedRawStop,
   isReasoningOnlyStopCompletion,
   isZeroOutputModelCompletion,
@@ -46,19 +53,20 @@ export function normalizeGenerateTextCompletion(
     reasoningLength,
     toolCallCount: toolCalls?.length ?? 0,
   };
-  const reasoningOnly = isReasoningOnlyStopCompletion({
+  const stop = {
     ...summary,
     rawFinishReason,
     nonWhitespaceTextLength: text.trim().length,
-  });
+  };
+  const reasoningOnly = isReasoningOnlyStopCompletion(stop);
+  const blank = isBlankStopCompletion(request, stop);
   const empty =
-    reasoningOnly || isZeroOutputModelCompletion({ ...summary, textLength: text.length, usage });
-  if (
-    empty &&
-    request.preserveProviderStreamBoundaries !== true &&
-    ((reasoningOnly && !isExpectedRawStop(rawFinishReason)) ||
-      STREAM_TOOL_EVIDENCE in result ||
-      toolResults?.length ||
+    reasoningOnly ||
+    (!blank && isZeroOutputModelCompletion({ ...summary, textLength: text.length, usage }));
+  const hasToolEvidence =
+    (blank || empty) &&
+    (STREAM_TOOL_EVIDENCE in result ||
+      result.toolResults?.length ||
       result.content?.some((part) => isToolOrArtifact(part.type)) ||
       result.sources?.length ||
       result.files?.length ||
@@ -67,16 +75,33 @@ export function normalizeGenerateTextCompletion(
         (step) =>
           step.toolCalls?.length ||
           step.toolResults?.length ||
+          step.sources?.length ||
+          step.files?.length ||
           step.content?.some((part) => isToolOrArtifact(part.type)) ||
           hasServerToolEvidence(step.usage?.raw),
       ) ||
       hasServerToolEvidence(result.usage?.raw) ||
-      hasServerToolEvidence(result.totalUsage?.raw))
+      hasServerToolEvidence(result.totalUsage?.raw));
+  if (
+    empty &&
+    request.preserveProviderStreamBoundaries !== true &&
+    ((reasoningOnly && !isExpectedRawStop(rawFinishReason)) || hasToolEvidence)
   ) {
     // 不明停止原因或未配对的工具结果、产物、服务端用量都不能重发。
     throw exhaustedEmptyCompletionError(reasoningOnly);
   }
+  const blankStop =
+    blank &&
+    !hasToolEvidence &&
+    !hasUnexpectedStop(result) &&
+    !result.steps?.some(hasUnexpectedStop);
+  if (blankStop && emptyRetries > 0) throw blankStopError();
   const handOff = reasoningOnly && handOffReasoningOnly(request, emptyRetries);
+  // 已有续写预算由 Core 结算，避免本次零用量异常终态再触发一次 Adapter 重试。
+  const incomplete =
+    request.emptyStopContinuation &&
+    empty &&
+    isIncompleteStop(result.finishReason, rawFinishReason);
   return {
     completion: {
       usage,
@@ -87,12 +112,13 @@ export function normalizeGenerateTextCompletion(
       text,
       finishReason: result.finishReason,
       providerMetadata:
-        !handOff || result.rawFinishReason === undefined
+        (!handOff && !blankStop && !incomplete) || result.rawFinishReason === undefined
           ? result.providerMetadata
           : { ...result.providerMetadata, rawFinishReason: result.rawFinishReason },
       ...(handOff ? { reasoningOnlyStop: true as const } : {}),
+      ...(blankStop ? { blankStop: true as const } : {}),
     },
-    zeroOutput: empty && !handOff,
+    zeroOutput: empty && !handOff && !incomplete,
     reasoningOnly,
   };
 }

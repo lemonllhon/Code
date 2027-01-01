@@ -25,9 +25,17 @@ const reasoning = "fixture-reasoning";
 const job = "scheduled-job";
 const usage = { inputTokens: 10, outputTokens: 3, totalTokens: 13 };
 const thoughtUsage = { inputTokens: 20, outputTokens: 7, reasoningTokens: 7, totalTokens: 27 };
-type Scenario = "answer" | "check" | "repeat" | "cancel";
+const blankUsage = { inputTokens: 20, outputTokens: 4, totalTokens: 24 };
+const scenarios = ["answer", "check", "repeat", "mixed", "zero", "cancel"] as const;
+const stopKinds = ["blank", "reasoning"] as const;
+type Scenario = (typeof scenarios)[number];
+type StopKind = (typeof stopKinds)[number];
+const cases = stopKinds.flatMap((kind) => scenarios.map((scenario) => ({ kind, scenario })));
 
-function modelStep(step: number, scenario: Scenario): ModelTextResult {
+function modelStep(step: number, scenario: Scenario, kind: StopKind): ModelTextResult {
+  if (step === 3 && scenario === "zero") {
+    return { text: "", finishReason: "unknown", usage: {} };
+  }
   if (step === 1 || (step === 3 && scenario === "check")) {
     const tool =
       step === 1 ? { name: "CronDelete", input: { id: job } } : { name: "CronList", input: {} };
@@ -38,7 +46,16 @@ function modelStep(step: number, scenario: Scenario): ModelTextResult {
       toolCalls: [{ id: `call-${step}`, ...tool }],
     };
   }
-  if (step === 2 || (step === 3 && scenario === "repeat")) {
+  if (step === 2 || (step === 3 && (scenario === "repeat" || scenario === "mixed"))) {
+    const blank = step === 3 && scenario === "mixed" ? kind !== "blank" : kind === "blank";
+    if (blank) {
+      return {
+        text: step === 2 ? " \n" : "",
+        finishReason: "stop",
+        blankStop: true,
+        usage: blankUsage,
+      };
+    }
     return {
       text: " \n",
       finishReason: "stop",
@@ -81,6 +98,7 @@ function fixtureModel(
         type: "finish",
         finishReason: result.finishReason,
         usage: result.usage,
+        ...(result.blankStop ? { blankStop: true } : {}),
         ...(result.reasoningOnlyStop ? { reasoningOnlyStop: true } : {}),
       };
     },
@@ -89,8 +107,8 @@ function fixtureModel(
 
 for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const)
   for (const modelStreaming of ["on", "off"] as const)
-    for (const scenario of ["answer", "check", "repeat", "cancel"] as const)
-      test(`${deliveryKind} streaming=${modelStreaming}: reasoning-only stop after a committed tool, ${scenario}`, async (t) => {
+    for (const { kind, scenario } of cases)
+      test(`${deliveryKind} streaming=${modelStreaming}: ${kind} stop after a committed tool, ${scenario}`, async (t) => {
         const root = await mkdtemp(join(tmpdir(), "lcode-reasoning-only-"));
         let runtime: AgentRuntime;
         t.after(async () => {
@@ -109,11 +127,20 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
         const tools: string[] = [];
         const messages: Parameters<SessionStorePort["saveMessage"]>[0][] = [];
         const parts: MessagePart[] = [];
+        const removed: string[] = [];
+        const exhausted = scenario === "repeat" || scenario === "mixed" || scenario === "zero";
+        const continuationSteps: number[] = [];
+        const blank = kind === "blank";
+        const expectedCode = blank ? "blank_stop_response" : "reasoning_only_response";
         const model = fixtureModel((request, streamed) => {
           requests.push(request);
           streaming.push(streamed);
-          flags.push(getCurrentModelInvocationContext()?.allowReasoningOnlyContinuation);
-          return modelStep(requests.length, scenario);
+          const context = getCurrentModelInvocationContext();
+          if (context?.emptyStopContinuation) continuationSteps.push(requests.length);
+          flags.push(
+            blank ? context?.allowBlankStopContinuation : context?.allowReasoningOnlyContinuation,
+          );
+          return modelStep(requests.length, scenario, kind);
         });
         const sessionStore = {
           createSession: async () => ({}),
@@ -121,6 +148,9 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
           readTarget: async () => null,
           messages: async () => [],
           readTodos: async () => [],
+          removeMessage: async ({ messageID }: { messageID: string }) => {
+            removed.push(messageID);
+          },
           saveMessage: async (message: Parameters<SessionStorePort["saveMessage"]>[0]) => {
             messages.push(message);
           },
@@ -168,7 +198,7 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
               append: async (event: SessionEvent) => {
                 const stored = { ...event, sequenceNumber: events.length + 1 };
                 events.push(stored);
-                // 收到仅思考步骤的结束事件时停止，下一次模型调用必须尚未发出。
+                // 收到空答步骤的结束事件时停止，下一次模型调用必须尚未发出。
                 if (
                   scenario === "cancel" &&
                   event.type === SessionEventType.ModelComplete &&
@@ -199,11 +229,11 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
           );
           return;
         }
-        if (scenario === "repeat") {
+        if (exhausted) {
           await assert.rejects(turn, (error: unknown) => {
             const { context } = error as { context: Record<string, unknown> };
             assert.equal(context.reason, "empty_model_response");
-            assert.equal(context.providerCode, "reasoning_only_response");
+            assert.equal(context.providerCode, expectedCode);
             return true;
           });
         } else {
@@ -211,24 +241,33 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
         }
         const count = scenario === "check" ? 4 : 3;
         assert.equal(requests.length, count);
+        assert.deepEqual(continuationSteps, [3]);
         assert.deepEqual(flags, Array(count).fill(true));
         assert.deepEqual(streaming, Array(count).fill(modelStreaming === "on"));
         assert.deepEqual(tools, [`delete:${job}`, ...(scenario === "check" ? ["list"] : [])]);
         assert.equal(events.filter((e) => e.type === SessionEventType.TurnStarted).length, 1);
         const completed = events.filter((e) => e.type === SessionEventType.TurnComplete);
         const errors = events.filter((e) => e.type === SessionEventType.TurnError);
-        assert.equal(errors.length, scenario === "repeat" ? 1 : 0);
-        assert.equal(completed.length, scenario === "repeat" ? 0 : 1);
+        assert.equal(errors.length, exhausted ? 1 : 0);
+        assert.equal(completed.length, exhausted ? 0 : 1);
 
         const steps = events.filter((e) => e.type === SessionEventType.ModelComplete);
         assert.equal(steps.length, count);
         assert.equal(steps[1]!.payload.stopReason, "stop");
-        assert.equal(steps[1]!.payload.usage.outputTokens, 7);
-        if (scenario === "repeat") {
-          assert.equal(steps[2]!.payload.usage.outputTokens, 7);
+        assert.equal(steps[1]!.payload.usage.outputTokens, blank ? 4 : 7);
+        if (blank) {
+          assert.equal(steps[1]!.payload.content, "");
+          assert.equal(removed[0], steps[1]!.payload.contextSample?.assistantMessageId);
+        }
+        if (exhausted) {
+          assert.ok(JSON.stringify(errors[0]!.payload).includes(expectedCode));
+          assert.ok(JSON.stringify(messages).includes(expectedCode));
+          const secondBlank = scenario === "mixed" ? !blank : blank;
+          if (scenario === "zero") assert.equal(steps[2]!.payload.stopReason, "unknown");
+          else assert.equal(steps[2]!.payload.usage.outputTokens, secondBlank ? 4 : 7);
         } else {
           assert.equal(completed[0]!.payload.response, answer);
-          assert.equal(completed[0]!.payload.usage?.reasoningTokens, 7);
+          if (!blank) assert.equal(completed[0]!.payload.usage?.reasoningTokens, 7);
           assert.equal(completed[0]!.payload.usage?.modelRequestCount, count);
         }
 
@@ -246,5 +285,8 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
         assert.ok(!JSON.stringify(requests[1]!.messages).includes(reminder));
         assert.ok(!JSON.stringify([messages, parts, events]).includes(reminder));
         assert.equal(new Set(messages.filter((m) => m.role === "user").map((m) => m.id)).size, 1);
-        assert.ok(parts.some((p) => p.type === "reasoning" && p.text === reasoning));
+        assert.equal(
+          parts.some((p) => p.type === "reasoning" && p.text === reasoning),
+          !blank || scenario === "mixed",
+        );
       });

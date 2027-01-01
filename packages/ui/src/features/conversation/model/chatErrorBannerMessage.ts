@@ -42,6 +42,13 @@ export function isModelConfigMissingError(error: Pick<LCodeUiError, "code" | "me
   return Boolean(error.code && MODEL_CONFIG_MISSING_CODES.has(error.code));
 }
 
+export function isBlankStopResponse(error: Pick<LCodeUiError, "attribution">): boolean {
+  return (
+    error.attribution?.reason === "empty_model_response" &&
+    error.attribution.providerErrorCode === "blank_stop_response"
+  );
+}
+
 const COMPACT_RAPID_REFILL_MESSAGE_PREFIX = "Autocompact stopped because the context refilled";
 
 export function isCompactRapidRefillBreakerError(error: LCodeUiError): boolean {
@@ -109,6 +116,9 @@ export function resolveChatErrorBannerDisplayMessage(
   }
 
   // 只有 Core 确认续写耗尽才提示核对已执行的操作，普通空响应不能据此推断已续写。
+  if (isBlankStopResponse(error)) {
+    return intl.formatMessage({ id: "chat.error.blankStopResponse" });
+  }
   if (error.attribution?.providerErrorCode === "reasoning_only_response") {
     return intl.formatMessage({ id: "lcode.error.reasoningOnlyResponse" });
   }

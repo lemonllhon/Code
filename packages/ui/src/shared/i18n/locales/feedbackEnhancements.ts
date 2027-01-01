@@ -25,6 +25,9 @@ export const feedbackEnhancementsZhCN: Record<string, string> = {
   ...extensionRoiHealthZhCN,
   ...memoryGovernanceZhCN,
   ...statusPanelContextReadoutZhCN,
+  "chat.error.blankStopResponse":
+    "自动续写一次后，模型仍未返回有效内容。当前进度已保留，可继续任务。",
+  "chat.error.continueTask": "继续",
   "feedback.submit.openGitHubIssues": "去 GitHub Issues",
   "feedback.suggestion.title": "优化建议",
   "feedback.suggestion.submit": "提交建议",
@@ -51,6 +54,9 @@ export const feedbackEnhancementsEnUS: Record<string, string> = {
   ...extensionRoiHealthEnUS,
   ...memoryGovernanceEnUS,
   ...statusPanelContextReadoutEnUS,
+  "chat.error.blankStopResponse":
+    "The model returned no usable content after one automatic continuation. Your progress is saved. You can continue the task.",
+  "chat.error.continueTask": "Continue",
   "feedback.submit.openGitHubIssues": "GitHub Issues",
   "feedback.suggestion.title": "Suggest an improvement",
   "feedback.suggestion.submit": "Submit suggestion",

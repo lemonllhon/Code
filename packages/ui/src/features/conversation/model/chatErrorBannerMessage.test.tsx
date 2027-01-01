@@ -98,6 +98,35 @@ test("reasoning-only continuation guidance uses the structured code for live and
   }
 });
 
+test("blank stop guidance needs the structured continuation error, including restored errors", () => {
+  const attribution = {
+    source: "provider",
+    reason: "empty_model_response",
+    providerErrorCode: "blank_stop_response",
+  };
+  for (const payload of [
+    { message: "Turn execution failed", data: { lcode: { error: { attribution } } } },
+    { message: "Model returned no text", attribution },
+  ]) {
+    const error = normalizeLCodeUiError(payload);
+    assert.match(
+      resolveChatErrorBannerDisplayMessage(error, makeIntl("zh-CN")),
+      /自动续写一次.*未返回有效内容.*进度已保留.*继续/u,
+    );
+    assert.match(
+      resolveChatErrorBannerDisplayMessage(error, makeIntl("en-US")),
+      /no usable content.*one automatic continuation.*progress.*saved.*continue/iu,
+    );
+  }
+  assert.equal(
+    resolveChatErrorBannerDisplayMessage(
+      { code: "ModelError", message: "blank_stop_response" },
+      makeIntl("en-US"),
+    ),
+    "blank_stop_response",
+  );
+});
+
 test("legacy empty responses do not imply a continuation, login failure or safe replay", () => {
   const error = {
     code: "InvalidModelResponse",

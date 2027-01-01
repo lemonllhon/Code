@@ -75,9 +75,9 @@ export interface TurnRequestState {
   /** 仅跨轮 KV-Cache 锚点保活带入的历史 overlay 引用；全量 compact 替换其锚点时自动丢弃，不追到新摘要尾部。 */
   carriedOverlayEntries?: ReadonlySet<RuntimeMessageEntry>;
   outputTokenContinuationCount: number;
-  /** 连续空回复共用计数，只有思考时最多续写一次，结束原因变化不能增加次数。 */
+  /** 连续空答共用计数，正常空停止和仅思考共用一次续写，保留首次归因。 */
   incompleteEmptyContinuationCount?: number;
-  reasoningOnlyContinuationUsed?: true;
+  emptyStopContinuation?: "reasoning" | "blank";
 }
 
 export interface RegularTurnLoopState {
@@ -104,7 +104,7 @@ export interface RegularTurnLoopState {
     afterWork: boolean;
     batches: number;
     steps: number;
-    checkpoint: "available" | "active" | "resume" | "used";
+    checkpoint: "available" | "active" | "resume" | "resume-pending" | "used";
     checkpointInput?: MessageId;
   };
   checklistProgressRechecked?: boolean;

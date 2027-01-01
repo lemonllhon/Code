@@ -246,6 +246,7 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
         input.runtime.generateText(
           attemptState.options!,
           attemptState.resolved.generateTextTransport,
+          input.request.emptyStopContinuation,
         ),
       );
       // options 构造成功不等于 runtime 已接受请求；同步 setup 异常会在调用点直接抛出。

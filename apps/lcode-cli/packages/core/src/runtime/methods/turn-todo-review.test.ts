@@ -79,6 +79,7 @@ test("checklist projection preserves exceptional finishes and provider-executed 
   for (const finishReason of ["length", "unknown", "content-filter", "error"])
     assert.equal(isOrdinaryChecklistReply({ ...result, finishReason }), false);
   assert.equal(isOrdinaryChecklistReply({ ...result, nativeIncomplete: true }), false);
+  assert.equal(isOrdinaryChecklistReply({ ...result, text: "", blankStop: true }), false);
   assert.equal(
     isOrdinaryChecklistReply({
       ...result,
@@ -160,12 +161,24 @@ test("a committed checklist restores work instructions once, even across request
   assert.equal(finish(s), false, "one extra progress check per turn");
 });
 
+test("a pending checklist restores the task once without granting an extra progress step", async () => {
+  const s = await checkpoint([write("pending")]);
+  assert.deepEqual(await prepare(s), catalog);
+  await prepare(s);
+  const entries = JSON.stringify(s.turnRequestState.entries);
+  assert.equal(entries.split("The checklist update is complete").length - 1, 1);
+  assert.match(entries, /Normal tools are available again/);
+  assert.equal(finish(s), false);
+});
+
 test("ordinary, missing, mixed, cleared or failed writes cannot arm a progress continuation", async () => {
   for (const s of [
     working([[write("in_progress")]]),
+    working([[write("pending")]]),
     await checkpoint([write()]),
     await checkpoint([write("completed")]),
-    await checkpoint([write("pending")]),
+    await checkpoint([write("pending"), work]),
+    await checkpoint([write("pending", false)]),
     await checkpoint([write("in_progress", false)]),
     await checkpoint([write("in_progress"), { ...work, success: false }]),
   ]) {
@@ -197,10 +210,16 @@ test("new instructions, restricted requests, provider tools and cancellation sup
     { turnAbortSignal: AbortSignal.abort() },
     { pendingStreamRecoveryRequest: {} },
   ]) {
-    const s = await checkpoint();
-    Object.assign(s, change);
-    await prepare(s);
-    assert.equal(finish(s), false);
+    for (const status of ["pending", "in_progress"] as const) {
+      const s = await checkpoint([write(status)]);
+      Object.assign(s, change);
+      assert.deepEqual(await prepare(s), catalog);
+      assert.doesNotMatch(
+        JSON.stringify(s.turnRequestState.entries),
+        /The checklist update is complete/,
+      );
+      assert.equal(finish(s), false);
+    }
   }
   for (const [tools, recovering] of [
     [catalog, true],
@@ -213,6 +232,7 @@ test("new instructions, restricted requests, provider tools and cancellation sup
   for (const result of [
     { finishReason: "length" },
     { nativeIncomplete: true as const },
+    { blankStop: true as const },
     { toolCalls: [{ name: "provider", id: "owned", input: {}, providerExecuted: true }] },
   ]) {
     const s = await checkpoint();
