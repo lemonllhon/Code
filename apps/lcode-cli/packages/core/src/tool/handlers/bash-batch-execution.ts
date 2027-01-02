@@ -23,7 +23,7 @@ import {
   sanitizeBatchEnvKey,
   type NormalizedBatchJob,
 } from "./bash-batch-validate.js";
-import { assertGitNetworkResultVisible } from "./bash-git-result-policy.js";
+import { assertBashGitPolicy } from "./bash-git-result-policy.js";
 import { MAX_INLINE_OUTPUT_BYTES } from "./bash-execution.js";
 import {
   applyBashReadFileStateEffects,
@@ -55,7 +55,7 @@ export async function executeBashBatchHandler(
 
   const jobs = normalizeAndValidateBatchJobs(parsed, context.toolCallId);
   for (const job of jobs) {
-    assertGitNetworkResultVisible(job.cmd);
+    assertBashGitPolicy(job.cmd, context, BASH_BATCH_TOOL_NAME);
   }
 
   const baseCwd = resolveToolWorkingDirectory(parsed.cwd, {

@@ -291,6 +291,11 @@ function createRuntimeToolExecutor(
     getWorkspaceRoot: () => runtime.workspaceRoot,
     // 恢复工作集时执行根目录可能变化，电脑控制仍由原会话绑定的工作区接管。
     cuaWorkspacePath: runtime.config.workspaceBinding?.workspacePath,
+    // 只有受管工作树依赖登记分支。普通组合项目也有 workspaceBinding，不能据此禁止切换分支。
+    isManagedWorktree: Boolean(
+      runtime.config.workspaceBinding?.executionBindingId ||
+      runtime.config.workspaceBinding?.executionSetRef,
+    ),
     workspaceIdentity: runtime.config.workspaceIdentity?.toString(),
     remoteSessionId: runtime.config.remoteSessionId,
     clientMode: runtime.config.clientMode,

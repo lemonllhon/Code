@@ -31,7 +31,7 @@ import { createWorktreeClientLeases } from "./worktreeClientLeases.js";
 import { sameRuntimeWorkspacePath } from "./runtimeEnvironmentAuthorization.js";
 import {
   authorizeProjectContextRequest,
-  ExecutionSetRecoveryRequiredError,
+  projectContextErrorData,
   materializeProjectContext,
 } from "./projectContextScope.js";
 import { isOwnedCheckoutScope } from "#src/foundation/process/ownedCheckoutScope.js";
@@ -2476,9 +2476,7 @@ export function createLCodeAgentService(
                   await client.respondError(request.id, {
                     code: -32603,
                     message: error instanceof Error ? error.message : String(error),
-                    ...(error instanceof ExecutionSetRecoveryRequiredError
-                      ? { data: error.data }
-                      : {}),
+                    ...projectContextErrorData(error),
                   });
                   return;
                 }
@@ -2518,8 +2516,8 @@ export function createLCodeAgentService(
               client.respondError(request.id, {
                 code: -32603,
                 message: error instanceof Error ? error.message : String(error),
-                // 项目预检在偏好解析之前完成，也要保留结构化工作集恢复原因。
-                ...(error instanceof ExecutionSetRecoveryRequiredError ? { data: error.data } : {}),
+                // 项目预检在偏好解析之前完成，也要保留已验证的工作树与工作集故障原因。
+                ...projectContextErrorData(error),
               }),
             )
             .catch(reportResponseFailure);
@@ -5105,7 +5103,7 @@ export function createLCodeAgentService(
         await pending.client.respondError(pending.protocolRequestId, {
           code: -32603,
           message: error instanceof Error ? error.message : String(error),
-          ...(error instanceof ExecutionSetRecoveryRequiredError ? { data: error.data } : {}),
+          ...projectContextErrorData(error),
         });
         return;
       }

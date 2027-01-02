@@ -607,7 +607,8 @@ function WorkflowOwnerRecoveryFixture() {
     persistV4ComposerDraft(workspacePath, undefined, sessionId, { text: "Existing draft" });
     const requests: boolean[] = [];
     const commands: CommandEnvelope[] = [];
-    const checkoutRecovery = query.has("checkout-recovery");
+    const bindingChanged = query.has("binding-changed");
+    const checkoutRecovery = query.has("checkout-recovery") || bindingChanged;
     const switches: string[] = [];
     let checkoutChanged = checkoutRecovery;
     let logEpoch = "observed";
@@ -615,6 +616,17 @@ function WorkflowOwnerRecoveryFixture() {
     const sendCommand: V4ConversationContextValue["sendCommand"] = async (envelope) => {
       commands.push(envelope);
       if (checkoutChanged && envelope.type === "sendText") {
+        if (bindingChanged) {
+          checkoutChanged = false;
+          return {
+            commandId: envelope.commandId,
+            status: "rejected",
+            revisionAtDecision: 1,
+            reasonCode: "guard.worktreeBinding.branch-changed",
+            message:
+              "Worktree ownership or branch has changed: expected task/example, found feature/new",
+          };
+        }
         return {
           commandId: envelope.commandId,
           status: "rejected",

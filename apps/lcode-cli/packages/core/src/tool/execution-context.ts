@@ -182,6 +182,7 @@ export interface ToolExecutionContext {
   workingDirectory: string;
   workspaceRoot: string;
   cuaWorkspacePath?: string;
+  isManagedWorktree?: boolean;
   workspaceIdentity?: string;
   remoteSessionId?: string;
   clientMode?: "desktop-continuous" | "web-remote-replayable";

@@ -32,6 +32,8 @@ export function WorktreeDiscardControl({
 }) {
   const { intl } = useLCodeIntl();
   const [open, setOpen] = useState(defaultOpen);
+  // 切换分支后仍只确认删除登记的任务分支。重试时健康投影可能已消失，沿用 Host 冻结的保留范围。
+  const switched = binding.health?.kind === "branch-changed" || binding.deletion?.preservedCheckout;
   return (
     <div className="space-y-2 border-t border-border pt-3">
       <Button
@@ -59,7 +61,11 @@ export function WorktreeDiscardControl({
               {intl.formatMessage({ id: "worktree.discardTitle" })}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {intl.formatMessage({ id: "worktree.discardDescription" })}
+              {intl.formatMessage({
+                id: switched
+                  ? "worktree.discardSwitchedDescription"
+                  : "worktree.discardDescription",
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {binding.environmentRef ? (

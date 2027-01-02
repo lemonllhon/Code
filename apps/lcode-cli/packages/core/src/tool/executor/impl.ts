@@ -86,6 +86,7 @@ export class ToolExecutorImpl implements ToolExecutor {
           options.workingDirectory ??
           "."),
       cuaWorkspacePath: options.cuaWorkspacePath,
+      isManagedWorktree: options.isManagedWorktree,
       workspaceIdentity: options.workspaceIdentity,
       remoteSessionId: options.remoteSessionId,
       clientMode: options.clientMode,

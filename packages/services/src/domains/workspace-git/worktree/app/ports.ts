@@ -82,7 +82,7 @@ export interface WorktreeGit extends WorktreeGitPort {
   listWorktrees(root: string): Promise<Array<{ path: string; branch?: string }>>;
   resolveTarget(root: string, branch: string): Promise<{ head: string; path?: string }>;
   registered(root: string, path: string): Promise<boolean>;
-  assertIdle(path: string): Promise<void>;
+  assertIdle(path: string, intent?: "remove"): Promise<void>;
   snapshot(
     binding: WorktreeBinding,
     acknowledgeIgnored: boolean,

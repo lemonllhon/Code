@@ -9,6 +9,7 @@ import {
   executionSetRecoveryFaultSchema,
   lcodeProtocolMethods,
   projectContextForDefinition,
+  worktreeBindingFaultSchema,
   type LCodeProtocolRequest,
   type LCodeWorkspaceRef,
 } from "@lcode/shared";
@@ -97,10 +98,41 @@ test("project context maps every member to real worktree directories and rejects
     ),
     /another source/,
   );
+  await command(binding.checkoutPath, "switch", "-c", "topic");
+  const changed = (error: unknown) => {
+    assert.ok(error instanceof Error && "data" in error);
+    assert.equal(
+      worktreeBindingFaultSchema.parse(error.data).reasonCode,
+      "guard.worktreeBinding.branch-changed",
+    );
+    assert.ok(error.message.includes(binding.branch));
+    return true;
+  };
+  await assert.rejects(
+    authorizeProjectContextRequest(workspace, "chat", { workspacePath: repo }, service),
+    changed,
+  );
+  await assert.rejects(materializeProjectContext(snapshot, workspace, "chat", service), changed);
+  await assert.rejects(
+    materializeProjectContext(
+      snapshot,
+      { ...workspace, workspaceIdentity: "foreign" },
+      "chat",
+      service,
+    ),
+    (error: unknown) =>
+      error instanceof Error && !("data" in error) && !error.message.includes(binding.branch),
+  );
+  await command(binding.checkoutPath, "switch", binding.branch);
+  await authorizeProjectContextRequest(workspace, "chat", { workspacePath: repo }, service);
+  assert.equal(
+    (await materializeProjectContext(snapshot, workspace, "chat", service))?.executionBindingId,
+    binding.id,
+  );
 });
 
-test("reverse project admission returns a recovery fault for a missing set membership", async (t) => {
-  const { root, repo, service: worktrees } = await fixture(t);
+test("reverse project admission distinguishes a missing set membership from a changed task branch", async (t) => {
+  const { root, repo, service: worktrees, command } = await fixture(t);
   const origin = { workspacePath: repo };
   const setOwner = createProjectExecutionSetService({ dataDir: join(root, "sets"), worktrees });
   const set = await setOwner.prepare({
@@ -129,6 +161,7 @@ test("reverse project admission returns a recovery fault for a missing set membe
   const requests = new Emitter<LCodeProtocolRequest>();
   const missing = Promise.withResolvers<{ message: string; data?: unknown }>();
   const foreign = Promise.withResolvers<{ message: string; data?: unknown }>();
+  const changed = Promise.withResolvers<{ message: string; data?: unknown }>();
   let preferencesReads = 0;
   setDataBaseDir(root);
   const client = {
@@ -142,7 +175,7 @@ test("reverse project admission returns a recovery fault for a missing set membe
       slashCommands: [],
     }),
     respondError: async (id: number, error: { message: string; data?: unknown }) =>
-      (id === 1 ? missing : foreign).resolve(error),
+      (id === 1 ? missing : id === 2 ? foreign : changed).resolve(error),
   } as unknown as LCodeProtocolClient;
   t.mock.method(LCodeAgentProcessManager.prototype, "getClient", async () => client);
   const agent = createLCodeAgentService({
@@ -184,6 +217,24 @@ test("reverse project admission returns a recovery fault for a missing set membe
     missingSessionAttachment: true,
   });
   assert.match(blocked.message, /not attached/);
+  const task = await worktrees.prepare({
+    ...origin,
+    taskId: "unattached",
+    requestId: "prepare-task",
+    setupCommands: [],
+  });
+  await command(task.checkoutPath, "switch", "-c", "topic");
+  send(3, {
+    workspacePath: task.workspacePath,
+    workspaceKey: task.workspacePath,
+    executionBindingId: task.id,
+    originWorkspacePath: repo,
+  });
+  const drifted = await changed.promise;
+  assert.deepEqual(worktreeBindingFaultSchema.parse(drifted.data), {
+    reasonCode: "guard.worktreeBinding.branch-changed",
+    message: drifted.message,
+  });
   assert.equal(preferencesReads, 0);
   assert.deepEqual(await setOwner.get(target), before);
 });

@@ -129,6 +129,7 @@ export function createToolExecutionContext(input: {
     workingDirectory: deps.getWorkingDirectory(),
     workspaceRoot,
     cuaWorkspacePath: deps.cuaWorkspacePath ?? workspaceRoot,
+    isManagedWorktree: deps.isManagedWorktree,
     workspaceIdentity: deps.workspaceIdentity,
     remoteSessionId: deps.remoteSessionId,
     lspMemberId: deps.directoryInstructionTarget?.memberId,

@@ -1,4 +1,8 @@
-import type { LCodeWorkspaceRef } from "@lcode/shared";
+import {
+  resolveWorktreeBindingHealthKind,
+  worktreeBindingFaultSchema,
+  type LCodeWorkspaceRef,
+} from "@lcode/shared";
 import { ConversationTopicPublisher } from "./conversation-topic-publisher.js";
 import { hydratePublisher, type HydrationGateway } from "./v4-gateway-hydration.js";
 import { tryReuseDeferredHydratedPublisher } from "./v4-gateway-publishers.js";
@@ -7,10 +11,26 @@ import { type V4GatewayState } from "./v4-gateway-state.js";
 import { V4SubscribeSessionUnavailableError } from "./cold-session-resume.js";
 import { sourceCheckoutFailureCode } from "./commands/checkout-input-recovery.js";
 
-export function resumeCheckoutCode(error: unknown): string | undefined {
-  return error instanceof V4SubscribeSessionUnavailableError
-    ? sourceCheckoutFailureCode(error.cause)
-    : undefined;
+export function resumeActivationFault(error: unknown, sessionId: string) {
+  if (
+    !(error instanceof V4SubscribeSessionUnavailableError) ||
+    error.sessionId !== sessionId ||
+    error.reasonCode !== "fault.subscribe.resumeFailed"
+  )
+    return undefined;
+  const cause = error.cause;
+  // 受管树与源目录的修复权限不同。含冲突字段的故障不能退回源目录分支确认。
+  if (
+    cause instanceof Error &&
+    "reasonCode" in cause &&
+    typeof cause.reasonCode === "string" &&
+    resolveWorktreeBindingHealthKind(cause.reasonCode)
+  ) {
+    const fault = worktreeBindingFaultSchema.safeParse(cause);
+    return fault.success ? fault.data : undefined;
+  }
+  const reasonCode = sourceCheckoutFailureCode(cause);
+  return reasonCode ? { reasonCode, message: error.message } : undefined;
 }
 
 export type ColdReadyGateway = HydrationGateway &
@@ -143,7 +163,7 @@ export function ensureColdReadyPublisher(
         origin === "scopedSend" &&
         workspace &&
         !wasDeferred &&
-        resumeCheckoutCode(error) === "SOURCE_CHECKOUT_CHANGED" &&
+        resumeActivationFault(error, sessionId)?.reasonCode === "SOURCE_CHECKOUT_CHANGED" &&
         gateway.host.loadPersistedEvents &&
         isCurrent() &&
         (await gateway.host.observeColdSessionForRead?.(sessionId, workspace))?.status ===

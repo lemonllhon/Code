@@ -2,6 +2,7 @@ import {
   MEDIA_BUDGET_CURRENT_ATTACHMENT_TOO_LARGE_ERROR_CODE,
   MEDIA_BUDGET_CURRENT_IMAGE_TOO_LARGE_ERROR_CODE,
   MEDIA_BUDGET_CURRENT_VIDEO_TOO_LARGE_ERROR_CODE,
+  resolveWorktreeBindingHealthKind,
 } from "@lcode/shared";
 import type { IntlInstance } from "@/shared/i18n/IntlProvider.js";
 import type { LCodeUiError } from "@/shared/lib/lcodeUiError.js";
@@ -75,6 +76,10 @@ export function resolveChatErrorBannerDisplayMessage(
   intl: IntlInstance,
   checkout = resolveSourceCheckoutError(error),
 ): string {
+  const bindingHealth = resolveWorktreeBindingHealthKind(error.code);
+  if (bindingHealth) {
+    return intl.formatMessage({ id: `chat.error.worktreeBinding.${bindingHealth}` });
+  }
   if (isModelConfigMissingError(error)) {
     return intl.formatMessage({ id: "chat.error.noAvailableModel" });
   }

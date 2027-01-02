@@ -158,6 +158,7 @@ export interface ToolExecutorOptions {
   setWorkingDirectory?: (cwd: string) => Promise<void> | void;
   getWorkspaceRoot?: () => string;
   cuaWorkspacePath?: string;
+  isManagedWorktree?: boolean;
   getMemoryRoot?: () => string | undefined;
   getMemoryWorkspaceIdentity?: () => string | undefined;
   selectMemoryCandidates?: (query: string) => readonly string[];
@@ -282,6 +283,7 @@ export interface ToolExecutorDeps {
   setWorkingDirectory?: (cwd: string) => Promise<void> | void;
   getWorkspaceRoot: () => string;
   cuaWorkspacePath?: string;
+  isManagedWorktree?: boolean;
   workspaceIdentity?: string;
   remoteSessionId?: string;
   clientMode?: "desktop-continuous" | "web-remote-replayable";

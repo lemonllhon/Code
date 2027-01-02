@@ -1,4 +1,11 @@
 export const worktreeFlexibilityZhCN: Record<string, string> = {
+  "chat.error.worktreeBinding.branch-changed":
+    "任务工作树的分支已改变。请查看详情，检查未提交的修改，在该工作树目录切回登记的分支后重新发送。",
+  "chat.error.worktreeBinding.missing": "未找到本会话的工作树。请恢复工作树目录后重新发送。",
+  "chat.error.worktreeBinding.ownership-changed":
+    "工作树的 Git 登记或目录归属已改变。请核对并恢复后重新发送。",
+  "chat.error.worktreeBinding.unavailable":
+    "暂时无法检查本会话的工作树。请查看详情，解决问题后重新发送。",
   "chat.error.sourceCheckoutChanged":
     "当前目录的 Git 分支已从「{expected}」切换为「{current}」，本会话此前在「{expected}」上执行。",
   "chat.error.sourceCheckoutMissing": "未找到 Git 工作树。请检查项目目录后重试。",
@@ -77,12 +84,29 @@ export const worktreeFlexibilityZhCN: Record<string, string> = {
   "worktree.quickSettings.review": "提交审核",
   "worktree.quickSettings.environment": "新工作树环境",
   "worktree.flex.protect": "保留此工作树，跳过清理",
+  "worktree.discardSwitchedDescription":
+    "只删除下列任务分支（含未合并的提交），保留其他分支。下列目录及其中的忽略文件、快照、此工作树的所有聊天记录（含分叉和已移出列表的会话）、会话诊断文件及托管环境的私有数据和缓存将永久删除。",
+  "worktree.deleteSwitchedChanges":
+    "工作树有未提交的改动。请先提交或用 Stash 保存改动，包括未跟踪文件，再重试删除。",
+  "worktree.deleteBranchInUse": "任务分支正在其他目录使用。请先在该目录切换分支，再重试删除。",
+  "worktree.deletePreservedBranchChanged":
+    "删除期间，要保留的分支或提交发生了变化。请先检查并保存新改动。",
+  "worktree.locked": "工作树已锁定。请先核对锁定原因，确认安全后解锁并重试。",
+  "worktree.gitOperationPending": "Git 操作尚未结束（{marker}）。请检查操作状态，完成后重试。",
   "worktree.health.missing": "工作树目录缺失，请恢复目录后重新检查。",
   "worktree.health.branch-changed": "分支已在外部改变，请切回登记的分支后重新检查。",
   "worktree.health.ownership-changed": "Git 登记或目录归属已改变，请核对工作树。",
   "worktree.health.unavailable": "工作树检查失败，请查看原因并重试。",
 };
 export const worktreeFlexibilityEnUS: Record<string, string> = {
+  "chat.error.worktreeBinding.branch-changed":
+    "The task branch changed. Review the details and check for uncommitted changes. In the worktree directory, switch back to the registered branch and send again.",
+  "chat.error.worktreeBinding.missing":
+    "This session’s worktree is missing. Restore the worktree directory and send again.",
+  "chat.error.worktreeBinding.ownership-changed":
+    "The worktree’s Git registration or directory ownership has changed. Restore it and send again.",
+  "chat.error.worktreeBinding.unavailable":
+    "Could not check this session’s worktree. Review the details, fix the issue, and send again.",
   "chat.error.sourceCheckoutChanged":
     "Git checkout changed from “{expected}” to “{current}”. This session was using “{expected}”.",
   "chat.error.sourceCheckoutMissing":
@@ -167,6 +191,18 @@ export const worktreeFlexibilityEnUS: Record<string, string> = {
   "worktree.quickSettings.review": "Commit review",
   "worktree.quickSettings.environment": "New worktree environment",
   "worktree.flex.protect": "Keep this worktree; skip cleanup",
+  "worktree.discardSwitchedDescription":
+    "Delete the task branch below, including unmerged commits, and keep the other branch. This permanently deletes the listed directories and ignored files, snapshots, all related chats (including forks and chats removed from the list), their diagnostic files, and the managed environment’s private data and caches.",
+  "worktree.deleteSwitchedChanges":
+    "Commit or stash all worktree changes, including untracked files, then retry deletion.",
+  "worktree.deleteBranchInUse":
+    "The task branch is in use elsewhere. Switch branches in the other directory, then retry deletion.",
+  "worktree.deletePreservedBranchChanged":
+    "The branch to keep or its commit changed during deletion. Review and save the new work first.",
+  "worktree.locked":
+    "This worktree is locked. Check why it was locked before unlocking it and trying again.",
+  "worktree.gitOperationPending":
+    "A Git operation is in progress ({marker}). Check its status and retry when it finishes.",
   "worktree.health.missing": "Worktree directory missing. Restore it and check again.",
   "worktree.health.branch-changed":
     "The branch changed externally. Restore the registered branch and check again.",

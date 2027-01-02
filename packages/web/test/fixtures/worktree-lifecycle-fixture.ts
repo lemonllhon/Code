@@ -4,7 +4,7 @@ export function createWorktreeLifecycleFixture(
   calls: { method: string; params: unknown }[],
   binding: WorktreeBinding,
   config: () => {
-    failArchive: boolean;
+    failArchive: boolean | string;
     ignoredCount: number;
     holdArchive: boolean;
     releaseArchive: () => void;
@@ -25,7 +25,9 @@ export function createWorktreeLifecycleFixture(
       discard?: { branch: string; checkoutPath: string };
     }) => {
       calls.push({ method: "archive", params });
-      if (config().failArchive) throw new Error("fixture-archive-failed");
+      const failure = config().failArchive;
+      if (failure)
+        throw new Error(typeof failure === "string" ? failure : "fixture-archive-failed");
       if (params.discard) {
         if (config().holdArchive) {
           binding.status = "deleting";

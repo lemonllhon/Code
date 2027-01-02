@@ -4,13 +4,17 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import {
   projectContextSnapshotSchema,
   executionSetRecoveryFaultSchema,
+  createWorktreeBindingFault,
   replaceRemoteWorkspaceIdentityPath,
   resolveWorkspaceKey,
   isExecutionSetReferenceExtension,
   type LCodeWorkspaceRef,
   type ProjectContextSnapshot,
 } from "@lcode/shared";
-import type { IWorktreeService } from "#src/domains/workspace-git/worktree/contract.js";
+import type {
+  IWorktreeService,
+  WorktreeBinding,
+} from "#src/domains/workspace-git/worktree/contract.js";
 import {
   ExecutionSetSessionNotAttachedError,
   type ProjectExecutionSetHostService,
@@ -20,7 +24,7 @@ import {
   sameRuntimeWorkspacePath,
 } from "./runtimeEnvironmentAuthorization.js";
 
-export class ExecutionSetRecoveryRequiredError extends Error {
+class ExecutionSetRecoveryRequiredError extends Error {
   readonly data;
 
   constructor(cause: unknown) {
@@ -36,6 +40,29 @@ export class ExecutionSetRecoveryRequiredError extends Error {
         : {}),
     });
   }
+}
+
+class WorktreeBindingError extends Error {
+  readonly data;
+
+  constructor(health: NonNullable<WorktreeBinding["health"]>) {
+    const data = createWorktreeBindingFault(health);
+    super(data.message);
+    this.data = data;
+  }
+}
+
+export function projectContextErrorData(error: unknown) {
+  return error instanceof ExecutionSetRecoveryRequiredError || error instanceof WorktreeBindingError
+    ? { data: error.data }
+    : {};
+}
+
+function requireReadyBinding(binding: WorktreeBinding) {
+  if (binding.status === "ready") return;
+  // 健康投影把切走分支也标为 missing。只在身份核验通过后转交真实原因，不能据此推断目录已删除。
+  if (binding.health) throw new WorktreeBindingError(binding.health);
+  throw new Error("Project worktree binding is no longer ready");
 }
 
 export async function authorizeProjectContextRequest(
@@ -100,6 +127,7 @@ export async function authorizeProjectContextRequest(
     (binding.originalWorkspaceIdentity ?? "") !== (workspace.originWorkspaceIdentity ?? "")
   )
     throw new Error("scope-mismatch: project context binding differs");
+  requireReadyBinding(binding);
 }
 
 async function canonicalMemberSourcePath(sourcePath: string): Promise<string> {
@@ -173,10 +201,11 @@ export async function materializeProjectContext(
     if (
       !binding ||
       binding.id !== workspace.executionBindingId ||
-      binding.status !== "ready" ||
+      (binding.workspaceIdentity?.trim() ?? "") !== (workspace.workspaceIdentity?.trim() ?? "") ||
       !sameRuntimeWorkspacePath(binding.workspacePath, workspace.workspacePath)
     )
       throw new Error("Project worktree binding is no longer ready");
+    requireReadyBinding(binding);
     for (const member of next.members) {
       const canonicalSource = await canonicalMemberSourcePath(member.sourcePath);
       const child = relative(binding.repositoryRoot, canonicalSource);

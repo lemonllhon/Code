@@ -26,6 +26,23 @@ function makeIntl(locale: "zh-CN" | "en-US"): IntlInstance {
   };
 }
 
+test("worktree binding errors explain how to recover the task directory before resending", () => {
+  for (const [kind, zh, en] of [
+    [
+      "branch-changed",
+      /工作树目录.*切回登记的分支.*重新发送/u,
+      /worktree directory.*registered branch.*send again/iu,
+    ],
+    ["missing", /恢复.*工作树目录/u, /restore.*worktree directory/iu],
+    ["ownership-changed", /Git 登记.*目录归属/u, /Git registration.*ownership/iu],
+    ["unavailable", /无法检查.*工作树/u, /check.*worktree/iu],
+  ] as const) {
+    const error = { code: `guard.worktreeBinding.${kind}`, message: "Send failed" };
+    assert.match(resolveChatErrorBannerDisplayMessage(error, makeIntl("zh-CN")), zh);
+    assert.match(resolveChatErrorBannerDisplayMessage(error, makeIntl("en-US")), en);
+  }
+});
+
 test("U02: resolveChatErrorBannerDisplayMessage localizes compact_rapid_refill_breaker in zh-CN and en-US", () => {
   const attributedError = {
     code: "ModelContextExceeded",

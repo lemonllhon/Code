@@ -196,15 +196,28 @@ function semanticExitOneInterpretation(commandName: string): string | undefined 
   return undefined;
 }
 
-export function gitSemanticSubcommandName(argv: readonly string[]): string | undefined {
+const GIT_OPTIONS_WITH_VALUE = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--config-env",
+]);
+
+export function gitSemanticSubcommandIndex(argv: readonly string[]): number {
   for (let index = 1; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === undefined) continue;
     if (arg.startsWith("-")) {
-      if (arg === "-C" || arg === "-c") index += 1;
+      if (GIT_OPTIONS_WITH_VALUE.has(arg)) index += 1;
       continue;
     }
-    return arg;
+    return index;
   }
-  return undefined;
+  return -1;
+}
+
+export function gitSemanticSubcommandName(argv: readonly string[]): string | undefined {
+  return argv[gitSemanticSubcommandIndex(argv)];
 }

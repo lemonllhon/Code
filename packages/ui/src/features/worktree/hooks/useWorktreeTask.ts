@@ -34,6 +34,28 @@ export function useWorktreeTask(
         return runningMessage;
       if (message === "Task branch changed during deletion; preserve the newer work")
         return deleteChangedMessage;
+      if (message === "Worktree branch has changed during deletion; preserve the newer work")
+        return intl.formatMessage({ id: "worktree.deletePreservedBranchChanged" });
+      if (
+        message ===
+        "Switched worktree has uncommitted changes; commit or stash them before deleting"
+      )
+        return intl.formatMessage({ id: "worktree.deleteSwitchedChanges" });
+      if (
+        message ===
+          "Task branch is checked out in another worktree; switch branches before deleting" ||
+        message ===
+          "Task branch is checked out in the original project; switch branches before deleting"
+      )
+        return intl.formatMessage({ id: "worktree.deleteBranchInUse" });
+      const inProgress = "Git operation is already in progress: ";
+      if (message.startsWith(inProgress)) {
+        const marker = message.slice(inProgress.length);
+        // Git 工作树锁需要用户确认用途，等待其他 Git 命令结束不会自动解锁。
+        return marker === "locked"
+          ? intl.formatMessage({ id: "worktree.locked" })
+          : intl.formatMessage({ id: "worktree.gitOperationPending" }, { marker });
+      }
       const marker = "Target checkout cannot be updated without overwriting local changes.";
       if (
         message === "Target HEAD changed; create and review a new integration" ||

@@ -122,6 +122,9 @@ const calls: { method: string; params: unknown }[] = [];
 if (new URLSearchParams(location.search).has("missingCheckout")) {
   binding.status = "missing";
   binding.health = { kind: "missing", message: "Checkout removed outside LCode" };
+} else if (new URLSearchParams(location.search).has("switchedCheckout")) {
+  binding.status = "missing";
+  binding.health = { kind: "branch-changed", message: "Worktree branch changed" };
 }
 const creationService = createWorktreeCreationFixture(binding, calls);
 const candidate = "c".repeat(40);

@@ -81,8 +81,14 @@ export function createWorktreeGit(port: WorktreeGitPort): WorktreeGit {
     const branch = rawRef.startsWith("refs/heads/") ? rawRef.slice("refs/heads/".length) : "";
     return { root, commonDirectory, head, branch };
   }
-  async function assertIdle(path: string) {
+  async function assertIdle(path: string, intent?: "remove") {
+    // 切换分支后即使状态干净，锁和进行中的 Git 操作也会阻止安全移除。必须在清理会话前检查。
+    const privateDir =
+      intent === "remove"
+        ? resolve(path, await command(path, ["rev-parse", "--git-dir"]))
+        : undefined;
     for (const marker of [
+      ...(privateDir ? ["locked", "BISECT_START", "sequencer"] : []),
       "MERGE_HEAD",
       "CHERRY_PICK_HEAD",
       "REVERT_HEAD",
@@ -91,7 +97,9 @@ export function createWorktreeGit(port: WorktreeGitPort): WorktreeGit {
       "index.lock",
     ]) {
       // 修复依据：去掉 --path-format=absolute，对 --git-path 返回值按 cwd 做 resolve，兼容旧版远端 Git。
-      const candidate = resolve(path, await command(path, ["rev-parse", "--git-path", marker]));
+      const candidate = privateDir
+        ? join(privateDir, marker)
+        : resolve(path, await command(path, ["rev-parse", "--git-path", marker]));
       try {
         await access(candidate);
       } catch (error) {

@@ -27,7 +27,7 @@ import {
 } from "./bash-output.js";
 import { applyBashReadFileStateEffects } from "./bash-read-file-state.js";
 import { attachToolExecutionTelemetry } from "./tool-perf.js";
-import { assertGitNetworkResultVisible } from "./bash-git-result-policy.js";
+import { assertBashGitPolicy } from "./bash-git-result-policy.js";
 import { analyzeBashCommand } from "./bash-command-parser.js";
 import {
   analysisContainsEmbeddedSearchShellFunction,
@@ -50,7 +50,7 @@ export async function executeBashHandler(
   timeoutPolicy: BashTimeoutPolicy,
 ): Promise<BashOutput> {
   const parsed = BashInputSchema.parse(input) as BashInput;
-  assertGitNetworkResultVisible(parsed.command);
+  assertBashGitPolicy(parsed.command, context, "Bash");
   const executionPort = context.executionPort;
 
   if (!executionPort) {

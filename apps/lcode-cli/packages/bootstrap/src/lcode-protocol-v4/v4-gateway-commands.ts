@@ -19,9 +19,19 @@ import { ensurePublisher } from "./v4-gateway-publishers.js";
 import {
   cancelDeferredPrewarm,
   ensureColdReadyPublisher,
-  resumeCheckoutCode,
+  resumeActivationFault,
 } from "./v4-gateway-cold-ready.js";
 import type { V4CommandAdmission } from "./commands/types.js";
+
+function validateActivationScope(
+  gateway: V4GatewayState,
+  sessionId: string,
+  workspace: LCodeWorkspaceRef,
+) {
+  const guard = gateway.host.validateConversationReadScope;
+  if (!guard) throw new Error("Cold command workspace validation is unavailable");
+  return guard.call(gateway.host, sessionId, workspace, true);
+}
 
 function activationFailure(
   gateway: V4GatewayState,
@@ -30,16 +40,16 @@ function activationFailure(
   error: unknown,
 ): CommandAck {
   // 冷恢复把检出异常包装成订阅失败。输入还未入队，必须向发送方保留能指导恢复的原始错误码。
-  const checkout = resumeCheckoutCode(error);
+  const fault = resumeActivationFault(error, sessionId);
   const reasonCode = (error as { reasonCode?: unknown } | null)?.reasonCode;
   return {
     commandId,
     status: "rejected",
     reasonCode:
-      checkout ??
+      fault?.reasonCode ??
       (typeof reasonCode === "string" ? reasonCode : "fault.command.activationUnavailable"),
     revisionAtDecision: gateway.publishers.get(sessionId)?.getSnapshot().revision ?? 0,
-    message: error instanceof Error ? error.message : String(error),
+    message: fault?.message ?? (error instanceof Error ? error.message : String(error)),
   };
 }
 
@@ -80,6 +90,14 @@ export async function handleCommand(
       try {
         await ready;
       } catch (error) {
+        // 并发命令共用会话恢复结果，失败时也要先核对本次请求的身份才能返回分支详情。
+        if (envelope.activationWorkspace) {
+          try {
+            await validateActivationScope(gateway, sessionId, envelope.activationWorkspace);
+          } catch (scopeError) {
+            return activationFailure(gateway, sessionId, envelope.commandId, scopeError);
+          }
+        }
         return activationFailure(gateway, sessionId, envelope.commandId, error);
       }
     }
@@ -94,11 +112,8 @@ export async function handleCommand(
       (!deferred.checkoutOnly || envelope.type === "adoptSourceCheckout")
     ) {
       try {
-        if (envelope.activationWorkspace) {
-          const guard = gateway.host.validateConversationReadScope;
-          if (!guard) throw new Error("Cold command workspace validation is unavailable");
-          await guard.call(gateway.host, sessionId, envelope.activationWorkspace, true);
-        }
+        if (envelope.activationWorkspace)
+          await validateActivationScope(gateway, sessionId, envelope.activationWorkspace);
         if (envelope.type === "adoptSourceCheckout") {
           // 重新激活会再次被原分支校验挡住。只允许这一代只读投影显式修复基准，仍由 inbox 判重。
           cancelDeferredPrewarm(gateway, sessionId);
@@ -139,10 +154,8 @@ export async function handleCommand(
       };
     const workspace = envelope.activationWorkspace;
     if (sessionId && workspace && envelope.type === "sendText") {
-      const guard = gateway.host.validateConversationReadScope;
       try {
-        if (!guard) throw new Error("Cold command workspace validation is unavailable");
-        await guard.call(gateway.host, sessionId, workspace, true);
+        await validateActivationScope(gateway, sessionId, workspace);
         const declined = await activateColdCommandSession(
           gateway,
           sessionId,

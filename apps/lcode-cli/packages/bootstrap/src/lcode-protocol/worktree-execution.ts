@@ -1,6 +1,7 @@
 import type { SessionId } from "@lcode/contracts";
 import { negotiatePreparationDecisions, prepareRepairExecution } from "./preparation-repair.js";
 import {
+  createWorktreeBindingFault,
   lcodeProtocolMethods,
   lcodeWorkspaceRefSchema,
   worktreeExecutionBindingSchema,
@@ -49,7 +50,7 @@ function bindingWorkspace(binding: WorktreeExecutionBinding): LCodeWorkspaceRef 
   };
 }
 
-function assertReadyBinding(
+function assertBindingOwner(
   binding: WorktreeExecutionBinding | null,
   taskId: string,
   independent = false,
@@ -63,13 +64,28 @@ function assertReadyBinding(
         binding.ownerRef.repositoryId !== member.repositoryId
       : independent
         ? binding.ownerRef?.kind !== "worktree"
-        : binding.taskId !== taskId) ||
-    binding.status !== "ready"
+        : binding.taskId !== taskId)
   ) {
-    throw new Error(
-      `Worktree execution binding is unavailable: ${binding?.error ?? binding?.status ?? "missing"}`,
-    );
+    throw new Error("Worktree execution binding is unavailable");
   }
+}
+
+function assertReadyBinding(binding: WorktreeExecutionBinding, request?: LCodeWorkspaceRef) {
+  if (binding.status === "ready") return;
+  if (request && binding.health) {
+    const { executionBindingId, workspacePath, workspaceIdentity } = request;
+    if (
+      (executionBindingId && executionBindingId !== binding.id) ||
+      ((workspacePath !== binding.workspacePath ||
+        workspaceIdentity !== binding.workspaceIdentity) &&
+        (workspacePath !== binding.originalWorkspacePath ||
+          workspaceIdentity !== binding.originalWorkspaceIdentity))
+    )
+      throw new Error("Worktree execution binding is unavailable");
+    const fault = createWorktreeBindingFault(binding.health);
+    throw Object.assign(new Error(fault.message), { reasonCode: fault.reasonCode });
+  }
+  throw new Error(`Worktree execution binding is unavailable: ${binding.error ?? binding.status}`);
 }
 
 export async function prepareProtocolExecution(
@@ -141,7 +157,7 @@ export async function prepareProtocolExecution(
     worktreeExecutionBindingSchema,
     { timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
   );
-  assertReadyBinding(
+  assertBindingOwner(
     binding,
     existingBinding?.bindingOwnerTaskId ?? input.taskId,
     Boolean(existingBinding && !existingBinding.bindingOwnerTaskId),
@@ -149,6 +165,7 @@ export async function prepareProtocolExecution(
   );
   if (existingBinding && binding.id !== existingBinding.bindingId)
     throw new Error("Existing worktree binding mismatch");
+  assertReadyBinding(binding);
   if (
     !existingBinding &&
     input.execution.environmentPolicy === "managed" &&
@@ -324,7 +341,7 @@ export async function restoreProtocolExecution(
     { timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
   );
   // 独立树没有伪造根会话；自身 alias/真实父子链与独立 owner 必须一起对账。
-  assertReadyBinding(
+  assertBindingOwner(
     binding,
     reference.bindingOwnerTaskId ?? input.taskId,
     reference.independentWorktree,
@@ -343,6 +360,8 @@ export async function restoreProtocolExecution(
       "Persisted worktree execution path or binding identity does not match its owner",
     );
   }
+  // 健康错误含分支信息。先对账真实 owner、来源及落盘执行目录，避免用别的绑定解释冷恢复失败。
+  assertReadyBinding(binding, reference.executionSetMember ? undefined : input.workspace);
   // 环境引用对账（spec: specs/worktree-runtime-environments.md §8.1）：
   // 持久化引用带 environmentRef 而当前 binding 缺失或不一致 → 拒绝恢复，不回退原目录；
   // 旧会话（无环境引用）走原路径不报错。

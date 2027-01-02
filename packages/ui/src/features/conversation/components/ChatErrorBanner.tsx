@@ -5,6 +5,7 @@
  */
 import { useState } from "react";
 import {
+  resolveWorktreeBindingHealthKind,
   TID_CHAT_ERROR_DETAILS_BUTTON,
   TID_CHAT_ERROR_BANNER,
   TID_CHAT_ERROR_HOOK_ICON,
@@ -83,16 +84,16 @@ export function ChatErrorBanner({
   const modelConfigMissing = isModelConfigMissingError(error);
   const booleanThinkingRejected = isBooleanThinkingRequestError(error);
   const walletRejected = resolveProviderBusinessErrorCode(error) === "wallet_request_not_supported";
-  const checkout = modelConfigMissing ? null : resolveSourceCheckoutError(error);
-  const routingMessage =
-    modelConfigMissing || checkout ? undefined : formatRoutingErrorMessage(error, intl);
+  const bindingHealth = resolveWorktreeBindingHealthKind(error.code);
+  const checkout = modelConfigMissing || bindingHealth ? null : resolveSourceCheckoutError(error);
+  const hasSetupError = Boolean(modelConfigMissing || bindingHealth || checkout);
+  const routingMessage = hasSetupError ? undefined : formatRoutingErrorMessage(error, intl);
   const speedFailureMessage =
-    modelConfigMissing || checkout || routingMessage
-      ? undefined
-      : formatSpeedFailureErrorMessage(error, intl);
+    hasSetupError || routingMessage ? undefined : formatSpeedFailureErrorMessage(error, intl);
   const suggestedDefaultSpeed =
     speedFailureMessage && onSwitchToDefaultSpeed ? resolveSuggestedDefaultSpeed(error) : undefined;
   const wrapMessage = Boolean(
+    bindingHealth ||
     routingMessage ||
     isBlankStopResponse(error) ||
     error.attribution?.reasoningFailure ||

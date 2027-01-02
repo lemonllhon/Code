@@ -1,3 +1,4 @@
+import { resolveWorktreeBindingHealthKind } from "@lcode/shared";
 import type { CommandAck } from "@lcode/shared/lcode-protocol-v4";
 import type { LCodeUiError } from "@/shared/lib/lcodeUiError.js";
 
@@ -27,9 +28,13 @@ export function toSendSubmissionError(
   sessionId: string | null,
 ): LCodeUiError {
   const detail = error instanceof Error ? error.message : String(error);
+  const code = error instanceof CommandFailure ? error.reasonCode : undefined;
+  // 受管工作树需要在任务目录修复。只把 Host 诊断放在详情，避免源目录的兼容解析误开放切换或采用分支。
+  if (code && resolveWorktreeBindingHealthKind(code)) {
+    return { code, message: fallback, detail, ...(sessionId ? { taskId: sessionId } : {}) };
+  }
   // 冷恢复在接收输入前失败，没有 control.lastError。仅凭本会话的明确回执开放
   // 检出恢复，避免普通发送错误的诊断文本碰巧含有分支描述就能触发 Git 操作。
-  const code = error instanceof CommandFailure ? error.reasonCode : undefined;
   if (
     sessionId &&
     (code === "SOURCE_CHECKOUT_CHANGED" ||

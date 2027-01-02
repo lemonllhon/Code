@@ -74,3 +74,24 @@ test("send refusals preserve existing provider-not-ready behavior", () => {
     detail: message,
   });
 });
+
+test("worktree binding refusals retain diagnostics without enabling source checkout actions", () => {
+  const message = "Git checkout changed from task/example to main. This session uses task/example.";
+  for (const kind of ["branch-changed", "missing", "ownership-changed", "unavailable"]) {
+    const reasonCode = `guard.worktreeBinding.${kind}`;
+    const failure = createCommandFailure({ reasonCode, message }, "Failed");
+    const error = toSendSubmissionError(failure, "Failed", "s");
+    assert.equal(error.code, reasonCode);
+    assert.equal(error.taskId, "s");
+    assert.equal(error.message, "Failed");
+    assert.ok(error.detail?.includes(message));
+    assert.equal(resolveSourceCheckoutError(error), null);
+  }
+  for (const failure of [
+    new Error("guard.worktreeBinding.branch-changed"),
+    createCommandFailure({ reasonCode: "guard.worktreeBinding.unknown", message }, "Failed"),
+    createCommandFailure({ reasonCode: "guard.worktreeRecoveryRequired", message }, "Failed"),
+  ]) {
+    assert.equal(toSendSubmissionError(failure, "Failed", "s").code, "SEND_FAILED");
+  }
+});

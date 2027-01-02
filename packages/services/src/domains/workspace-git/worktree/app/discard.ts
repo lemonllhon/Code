@@ -11,6 +11,7 @@ import { removeManagedCheckout } from "./removeCheckout.js";
 import { releaseBindingRuntime } from "./runtimeEnvironment.js";
 import { retryConfirmedWorktreeOperation } from "./transientRetry.js";
 import { assertDiscardResourcesAbsent, inspectDiscardRepository } from "./discardRepository.js";
+import { inspectDiscardCheckout } from "./discardCheckout.js";
 
 /** 永久删除由生命周期 owner 收口；先阻止新消费者、停止真实进程，最后提交删除墓碑。 */
 export function createWorktreeDiscard(
@@ -61,14 +62,9 @@ export function createWorktreeDiscard(
         throw new Error(
           "Task branch is checked out in the original project; switch branches before deleting",
         );
-      const exists = await store.exists(value.checkoutPath);
-      const registered =
-        repository && (await git.registered(value.repositoryRoot, value.checkoutPath));
-      if (exists) {
-        if (!registered && !value.deletion && !value.snapshot)
-          throw new Error("Worktree ownership is missing; preserve the existing directory");
-        if (registered) await ready(value);
-      }
+      const { registered, preservedCheckout } = repository
+        ? await inspectDiscardCheckout(context, value, ready)
+        : { registered: false, preservedCheckout: undefined };
       if (operation && repository) {
         await store.assertManagedPath(operation.checkoutPath);
         const expectedOperationCheckout = await store.defaultCheckout(operation.id);
@@ -116,6 +112,7 @@ export function createWorktreeDiscard(
           deletion: {
             requestId: params.requestId,
             branchHead: branchHead || undefined,
+            ...(preservedCheckout ? { preservedCheckout } : {}),
             ...(!repository ? { repositoryMissing: true as const } : {}),
           },
           updatedAt: new Date().toISOString(),
@@ -188,11 +185,7 @@ export function createWorktreeDiscard(
           waitMs: 250,
         });
         if (!repository) await assertDiscardResourcesAbsent(context, value, operation);
-        if (
-          (await store.exists(value.checkoutPath)) &&
-          (await git.registered(value.repositoryRoot, value.checkoutPath))
-        )
-          await ready(value);
+        else await inspectDiscardCheckout(context, value, ready);
         if (operation && (await store.exists(operation.checkoutPath)))
           integrationLease = await coordinator.acquire({
             workspacePath: operation.checkoutPath,
@@ -244,7 +237,11 @@ export function createWorktreeDiscard(
             repositoryRoot: value.repositoryRoot,
           });
         }
-        if (repository) await removeManagedCheckout(context, value);
+        if (repository) {
+          // 会话清理期间仍可能有外部 Git 操作，不能把新切换的分支当作已确认的任务分支强删。
+          await inspectDiscardCheckout(context, value, ready);
+          await removeManagedCheckout(context, value);
+        }
         await context.fault("discard.after-remove");
         const currentHead = repository
           ? await git.command(value.repositoryRoot, [
@@ -274,9 +271,13 @@ export function createWorktreeDiscard(
           await releaseBindingRuntime(context, value, requestId, "discard", phase);
         }
         if (!repository) await assertDiscardResourcesAbsent(context, value, operation);
+        // 旧版遍历所有绑定时严格校验删除记录。重试所需的分支信息不可留在已完成的墓碑中。
+        const deletion = { ...value.deletion! };
+        delete deletion.preservedCheckout;
         value = {
           ...value,
           status: "deleted",
+          deletion,
           snapshot: undefined,
           forkSnapshot: undefined,
           error: undefined,

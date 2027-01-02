@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { projectContextSnapshotSchema } from "./projectContext.js";
 import { worktreeRecoverySchema } from "./worktreeRecovery.js";
+import { worktreeHealthKindSchema } from "./worktreeBindingFault.js";
+export * from "./worktreeBindingFault.js";
 import {
   worktreeRepairScopeSchema,
   worktreePreparationRepairScopeSchema,
@@ -162,7 +164,7 @@ export const worktreeExecutionBindingSchema = z
     protected: z.boolean().optional(),
     health: z
       .object({
-        kind: z.enum(["missing", "branch-changed", "ownership-changed", "unavailable"]),
+        kind: worktreeHealthKindSchema,
         message: z.string(),
       })
       .strict()
@@ -228,6 +230,7 @@ export const worktreeExecutionBindingSchema = z
       .object({
         requestId: text,
         branchHead: text.optional(),
+        preservedCheckout: z.strictObject({ branch: text, head: text }).optional(),
         sessionIds: z.array(text).optional(),
         repositoryMissing: z.literal(true).optional(),
       })

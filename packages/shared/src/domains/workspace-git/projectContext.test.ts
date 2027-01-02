@@ -3,6 +3,47 @@ import test from "node:test";
 import { buildProjectContextSnapshot, formatProjectContextSnapshot } from "./projectContext.js";
 import { projectDefinitionSchema, supportsProjectCombinationRule } from "./projectDefinitions.js";
 import { buildRemoteWorkspaceIdentity } from "../runtime-environment/remote-workspace-identity.js";
+import {
+  resolveWorktreeBindingHealthKind,
+  worktreeBindingFaultSchema,
+  worktreeExecutionBindingSchema,
+} from "../../lcode-protocol/index.js";
+
+test("the discard journal validates a preserved branch and commit together and still reads legacy records", () => {
+  const journal = worktreeExecutionBindingSchema.shape.deletion;
+  const old = { requestId: "delete" };
+  assert.deepEqual(journal.parse(old), old);
+  const frozen = { ...old, preservedCheckout: { branch: "topic", head: "abc123" } };
+  assert.deepEqual(journal.parse(frozen), frozen);
+  assert.equal(
+    journal.safeParse({ ...old, preservedCheckout: { branch: "topic" } }).success,
+    false,
+  );
+});
+
+test("only known single-worktree health faults cross project admission", () => {
+  const message = "Check the registered branch";
+  for (const kind of ["branch-changed", "missing", "ownership-changed", "unavailable"]) {
+    const reasonCode = `guard.worktreeBinding.${kind}`;
+    assert.equal(resolveWorktreeBindingHealthKind(reasonCode), kind);
+    assert.ok(worktreeBindingFaultSchema.safeParse({ reasonCode, message }).success);
+  }
+  for (const reasonCode of [
+    undefined,
+    "guard.worktreeRecoveryRequired",
+    "guard.worktreeBinding.other",
+  ]) {
+    assert.equal(resolveWorktreeBindingHealthKind(reasonCode), undefined);
+    assert.equal(worktreeBindingFaultSchema.safeParse({ reasonCode, message }).success, false);
+  }
+  const reasonCode = "guard.worktreeBinding.missing";
+  assert.equal(
+    worktreeBindingFaultSchema.safeParse({ reasonCode, message, extra: true }).success,
+    false,
+  );
+  assert.equal(worktreeBindingFaultSchema.safeParse({ reasonCode, message: "" }).success, false);
+});
+
 test("primary execution member is frozen separately from the historical project anchor", () => {
   const project = {
     id: "p",
