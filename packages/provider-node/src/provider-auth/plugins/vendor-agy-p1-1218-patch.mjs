@@ -91,6 +91,46 @@ class BusyError extends Error {`,
       this.currentSelectionKey = null`,
   );
 
+  // 空目录是在 prompt 派发前发现的；只重建无待续接结果的新会话，不更换请求模型。
+  source = replacePinned(
+    source,
+    "async function takeSpare(agyPath, workDir) {",
+    `async function startSelectedProc(proc, start, createCold, eligible) {
+  try {
+    await start()
+    return proc
+  } catch (error) {
+    await proc.stop()
+    if (!eligible || error?.code !== "degraded_session") throw error
+  }
+  const cold = createCold()
+  try {
+    await cold.start()
+    return cold
+  } catch (error) {
+    await cold.stop()
+    throw error
+  }
+}
+async function takeSpare(agyPath, workDir) {`,
+  );
+  source = replacePinned(
+    source,
+    `  const proc = spare ?? new Proc(agyPath, key, { ...opts, resume })
+  try {
+    if (spare) await spare.adopt(key, { ...opts, resume })
+    else await proc.start()
+  } catch (error) {
+    await proc.stop().catch(() => {})
+    throw error
+  }`,
+    `  const initial = spare ?? new Proc(agyPath, key, { ...opts, resume })
+  const proc = await startSelectedProc(initial,
+    () => spare ? spare.adopt(key, { ...opts, resume }) : initial.start(),
+    () => new Proc(agyPath, key, { ...opts, resume: null }),
+    !resume && !opts.hasToolResults)`,
+  );
+
   // 3) 折叠循环（foldOverfull / foldLooping）护栏：仅阻止减消息折叠复用超半窗或背靠背循环会话，保留原位清理 tool_result。
   source = replacePinned(
     source,

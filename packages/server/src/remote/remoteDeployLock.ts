@@ -188,7 +188,9 @@ export async function acquireRemoteDeployLock(
       let stdoutBuffer = "";
       let settled = false;
       let timeout: ReturnType<typeof setTimeout> | undefined;
+      let disconnect: { dispose(): void } | undefined;
       const cleanup = () => {
+        disconnect?.dispose();
         stream.stdout.off("data", onStdout);
         if (timeout) {
           clearTimeout(timeout);
@@ -221,6 +223,17 @@ export async function acquireRemoteDeployLock(
       // 先安装 deadline 再订阅 stdout；某些 stream 在注册 data listener 时会同步吐出缓冲 marker。
       // 若顺序相反，marker 已 resolve 后才创建的 timer 会残留到 deadline。
       timeout = setTimeout(onTimeout, acquireTimeoutMs);
+      // SSH socket 先于 exec channel 关闭时，不能把断线当作正常的远端锁竞争。
+      disconnect = backend.onDidDisconnect?.((event) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(event.error ?? new Error("[deploy-lock] connection ended before acquisition"));
+      });
+      if (settled) {
+        disconnect?.dispose();
+        return;
+      }
       stream.stdout.on("data", onStdout);
       void close.promise.then((code) => {
         if (settled) {
@@ -318,7 +331,12 @@ export async function withRemoteDeployLock<T>(
     if (!outcome.ok) {
       throw new AggregateError(
         [outcome.error, error],
-        "remote deployment and deploy-lock release both failed",
+        outcome.error instanceof Error &&
+          "code" in outcome.error &&
+          outcome.error.code === "ECONNRESET"
+          ? "remote deployment interrupted by SSH connection reset (ECONNRESET); deploy-lock release unconfirmed"
+          : "remote deployment and deploy-lock release both failed",
+        { cause: outcome.error },
       );
     }
     throw error;

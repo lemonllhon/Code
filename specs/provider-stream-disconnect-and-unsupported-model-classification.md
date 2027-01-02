@@ -45,6 +45,10 @@ flowchart LR
 3. **CLI `timeout_error` 与 `network_error_retryable` / `Peer disconnected`**：在无状态码或 HTTP 200 SSE 边界分别归类为可重试的 `timeout` 与 `network_error`；在 `400/401/403/409` 下保持原 4xx 非网络分类；原有 `upstream-http2-stream-recovery.test.ts` 的 `no-code` / `near-code` 断言全部保持通过。
 4. **Core 流恢复**：流中途已输出推理内容后发生 `Peer disconnected` 或 `network_error` / `timeout`，`isRetryableStreamRecoveryFailure` 返回 `true` 且 `classifyStreamRecoveryFailure` 归类为 `provider_network_error` / `provider_timeout`。
 
+## #58 带 HTTP 500 的对端断连
+
+当驱动以 HTTP 500、`server_error` 和确切的对端断连信号结束流时，分类为网络断连，保留 HTTP 状态供诊断。其他 500、确定性 4xx 和工具回执不明不从此路径取得恢复资格；是否恢复仍由原步骤协调器和工具账本决定。
+
 ## #29 隐私缓冲尚未交付时断流
 
 Runner 收到非空推理或有效正文后停止本次物理请求的直接重试。按[隐私回放规则](privacy-reasoning-replay.md)，签名可能迟到，文本占位符也可能跨块。断流时这些内容必须丢弃，Core 不能把未收到内容等同于没有越过重试边界。

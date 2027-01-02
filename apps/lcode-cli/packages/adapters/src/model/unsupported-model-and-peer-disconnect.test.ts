@@ -68,7 +68,7 @@ test("mislabeled HTTP 500 or SSE server_error with unsupported model rejection f
 });
 
 test("mid-stream Peer disconnected and timeout_error classify as retryable network/timeout on SSE boundary", () => {
-  for (const status of [undefined, 200] as const) {
+  for (const status of [undefined, 200, 500] as const) {
     const peerDisconnect = new ProviderBusinessError({
       providerId: "oauth:plugin-lemon-codex",
       providerKind: "openai",

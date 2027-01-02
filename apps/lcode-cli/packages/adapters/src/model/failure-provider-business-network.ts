@@ -55,6 +55,10 @@ export function isRetryableProviderBusinessNetworkFailure(
     return true;
   }
 
+  // 驱动也会用 HTTP 500 包装同一断流；不能把普通服务端错误或未确认的工具回执一并放行。
+  if (effectiveStatusCode === 500 && providerCode === "server_error" && isPrematureTransportClose(error)) {
+    return true;
+  }
   return isProviderBusinessInternalNetworkFailure(error);
 }
 

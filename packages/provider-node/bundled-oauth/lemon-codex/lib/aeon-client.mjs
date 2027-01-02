@@ -1071,23 +1071,28 @@ function classifyToolObservation(env, threadId, turnId, hasAnswer) {
 
 // 回执丢失时，原 Attach 可能已有完整的回合终稿。核实期间不发送 RPC、不向外输出增量，
 // 不把工具请求、历史回放或超时当作确认。只将可核实的两个事件交还给同一个事件处理器。
-async function observeCompletedToolTurn(body, ctl, pending, budgetMs) {
+async function observeCompletedToolTurn(body, ctl, pending, budgetMs, reopen) {
   const { threadId, turnId } = pending;
   if (!turnId || !threadId || budgetMs <= 0 || ctl.signal.aborted) return;
   const timer = setTimeout(() => ctl.abort(), budgetMs);
   let answer;
   let count = 0;
   try {
-    for await (const env of iterNdjsonEnvelopes(body, {
-      signal: ctl.signal,
-      maxBytes: 1024 * 1024,
-    })) {
-      if (ctl.signal.aborted || ++count > 256) return;
-      const kind = classifyToolObservation(env, threadId, turnId, Boolean(answer));
-      if (kind === "skip") continue;
-      if (kind === "complete") return [answer, env];
-      if (kind !== "answer") return;
-      answer = env;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      for await (const env of iterNdjsonEnvelopes(body, {
+        signal: ctl.signal,
+        maxBytes: 1024 * 1024,
+      })) {
+        if (ctl.signal.aborted || ++count > 256) return;
+        const kind = classifyToolObservation(env, threadId, turnId, Boolean(answer));
+        if (kind === "skip") continue;
+        if (kind === "complete") return [answer, env];
+        if (kind !== "answer") return;
+        answer = env;
+      }
+      // 原观察流可在回执丢失时一同结束；只对完全空的流重连，不能拼接不完整证据。
+      if (count || attempt || ctl.signal.aborted) return;
+      body = (await reopen()).body;
     }
   } catch {
     // 旁路读取失败不能覆盖首次写入的不确定状态，外层优先处理用户取消。
@@ -1646,9 +1651,9 @@ export async function* executeAeonChildStream(
       ? `${conversationPrefixHash}\u0000${routeServiceName}`
       : conversationPrefixHash;
 
-  async function openAttach(tid, ctl) {
+  async function openAttach(tid, ctl, maxAttempts = 2) {
     let attachRes;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         attachRes = await fetchImpl(grpcUrl, {
           method: "POST",
@@ -1663,7 +1668,7 @@ export async function* executeAeonChildStream(
         break;
       } catch (err) {
         checkNetworkConfiguration(err);
-        if (attempt === 0 && isTransientTransportError(err, ctl.signal)) {
+        if (attempt + 1 < maxAttempts && isTransientTransportError(err, ctl.signal)) {
           continue;
         }
         throw err;
@@ -2391,6 +2396,7 @@ export async function* executeAeonChildStream(
                 attachCtl,
                 matchedPending,
                 Math.min(5000, ttl / 2),
+                () => openAttach(threadId, attachCtl, 1),
               );
               if (verifiedCompletion && !signal?.aborted) break;
             }
