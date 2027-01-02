@@ -29,6 +29,7 @@ export async function deployRemoteLanguageServersIfPresent(params: {
   force: boolean;
   installer: RemoteAssetInstaller;
   loggers: DeployLoggers;
+  signal?: AbortSignal;
 }): Promise<void> {
   if (!params.expectedSha256) {
     return;
@@ -42,6 +43,7 @@ export async function deployRemoteLanguageServersIfPresent(params: {
       componentId,
       platformArch: params.platformArch,
       expectedIdentity: { sha256: params.expectedSha256 },
+      signal: params.signal,
     });
     if (!identity.shouldDeploy) {
       const missingLspPaths = await findMissingRemotePaths(

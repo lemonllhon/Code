@@ -84,6 +84,7 @@ async function shouldSkipLCodeAgentDeploy(params: {
   force: boolean;
   installer: RemoteAssetInstaller;
   loggers: DeployLoggers;
+  signal?: AbortSignal;
 }): Promise<boolean> {
   if (params.force) {
     return false;
@@ -101,6 +102,7 @@ async function shouldSkipLCodeAgentDeploy(params: {
     platformArch: params.platformArch,
     expectedIdentity: { sha256: params.expectedArtifactSha256 },
     previousRemoteAppVersion: params.previousRemoteAppVersion,
+    signal: params.signal,
   });
   if (identityDecision.shouldDeploy) {
     params.loggers.logWarn(
@@ -258,6 +260,7 @@ export async function deployLCodeAgentRuntime(
     force: explicitForce,
     installer: options.installer,
     loggers,
+    signal: options.signal,
   });
 
   if (!skippedGlm) {
@@ -338,5 +341,6 @@ export async function deployLCodeAgentRuntime(
     force: explicitForce,
     installer: options.installer,
     loggers,
+    signal: options.signal,
   });
 }

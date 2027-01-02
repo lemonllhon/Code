@@ -87,6 +87,7 @@ export async function deployNodeRuntime(
     expectedVersion,
     force: options.force,
     fallbackDeployWhenVersionUnknown: true,
+    signal: options.signal,
   });
   if (!decision.shouldDeploy) {
     loggers.log("node runtime already matches, skip");
@@ -132,6 +133,7 @@ export async function deployNodePtyPrebuilds(
     expectedVersion,
     force: options.force,
     fallbackDeployWhenVersionUnknown: !onlyIfMissing,
+    signal: options.signal,
   });
   if (decision.shouldDeploy) {
     const sourceRelativePath = `node-pty/${platformArch}/pty.node`;
@@ -218,6 +220,7 @@ async function shouldDeployVersionedComponent(
     expectedVersion?: string | null;
     force?: boolean;
     fallbackDeployWhenVersionUnknown: boolean;
+    signal?: AbortSignal;
   },
 ): Promise<DeployDecision> {
   if (options.force) {
@@ -240,7 +243,11 @@ async function shouldDeployVersionedComponent(
       : { shouldDeploy: false };
   }
 
-  const remoteMeta = await readRemoteAssetComponentMeta(backend, options.componentId);
+  const remoteMeta = await readRemoteAssetComponentMeta(
+    backend,
+    options.componentId,
+    options.signal,
+  );
   if (!remoteMeta) {
     return {
       shouldDeploy: true,

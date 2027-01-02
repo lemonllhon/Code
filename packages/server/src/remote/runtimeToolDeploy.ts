@@ -49,6 +49,7 @@ export async function deployMiseRuntime(
       componentId: "mise",
       platformArch: options.platformArch,
       expectedIdentity: { sha256 },
+      signal: options.signal,
     });
     let needsInstall = identity.shouldDeploy;
     if (!needsInstall) {
@@ -160,6 +161,7 @@ export async function deployExecdRuntimeIfAvailable(
     componentId: EXECD_COMPONENT_ID,
     platformArch: options.platformArch,
     expectedIdentity: { sha256 },
+    signal: options.signal,
   });
   const needsInstall = identity.shouldDeploy || !(await backend.exists(remoteBinaryPath));
   if (needsInstall) {

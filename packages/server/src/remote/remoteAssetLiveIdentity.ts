@@ -70,9 +70,14 @@ export async function checkRemoteAssetComponentIdentity(
     platformArch: string;
     expectedIdentity: RemoteAssetComponentIdentity;
     previousRemoteAppVersion?: string;
+    signal?: AbortSignal;
   },
 ): Promise<RemoteAssetComponentIdentityDecision> {
-  const remoteMeta = await readRemoteAssetComponentMeta(backend, options.componentId);
+  const remoteMeta = await readRemoteAssetComponentMeta(
+    backend,
+    options.componentId,
+    options.signal,
+  );
   if (!remoteMeta) {
     return {
       shouldDeploy: true,
@@ -131,9 +136,27 @@ export async function checkRemoteAssetComponentIdentity(
 export async function readRemoteAssetComponentMeta(
   backend: IRemoteBackend,
   componentId: string,
+  signal?: AbortSignal,
 ): Promise<RemoteAssetComponentMeta | null> {
+  const metaPath = buildRemoteAssetComponentMetaPath(componentId);
+  let content: string;
   try {
-    const content = await backend.readFile(buildRemoteAssetComponentMetaPath(componentId));
+    content = await backend.readFile(metaPath);
+  } catch (readError) {
+    if (signal?.aborted) {
+      throw readError;
+    }
+    if ((readError as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      return null;
+    }
+    // 原因：SSH 断连或主动取消也会导致 readFile 抛错（如 code=-1 / ECONNRESET / backend 已释放）；
+    // 旧实现空 catch 返回 null，会让部署流程误判为 remote component meta missing 并继续发起下载或上传。
+    // 修复依据：仅在 backend.exists 确认远端通道仍存活时按缺失/不可读处理，传输或取消错误继续向上抛。
+    await backend.exists(metaPath);
+    return null;
+  }
+
+  try {
     const parsed = JSON.parse(content) as Partial<RemoteAssetComponentMeta>;
     if (
       typeof parsed.id !== "string" ||
@@ -156,7 +179,9 @@ export async function readRemoteAssetComponentMeta(
         : {}),
       platformArch: parsed.platformArch,
     };
-  } catch {
+  } catch (_parseIgnored) {
+    // 元数据 JSON 损坏或截断时返回 null，触发上层按缺失元数据修复并重写合法 marker。
+    void _parseIgnored;
     return null;
   }
 }

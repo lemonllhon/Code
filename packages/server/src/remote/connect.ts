@@ -135,17 +135,19 @@ export async function connectRemote(
 
   let removeAbortListener: () => void = () => undefined;
   try {
-    const connecting = connectRemoteUnchecked(backend, options);
-    if (!signal) {
-      return await connecting;
-    }
+    if (!signal) return await connectRemoteUnchecked(backend, options);
+    // 取消时先经派生 AbortController 同步触发上传停止与锁释标写入，再在同 tick 释放 backend 并拒绝调用方。
+    const connectAbort = new AbortController();
+    const connecting = connectRemoteUnchecked(backend, { ...options, signal: connectAbort.signal });
     const aborted = new Promise<never>((_resolve, reject) => {
       const onAbort = () => {
+        const abortError = createRemoteConnectAbortError(signal);
+        connectAbort.abort(abortError);
         // 窗口 Host 合并后不能再通过杀独立 SSH Host 进程来取消连接；如果这里只
         // 结束 logical waiter，detect/deploy/upload 会继续占用旧凭据和连接。连接初始化尚未
         // 对外发布，可以安全释放它独占的 backend，并让调用方立即结束等待。
         disposeBackendOnce();
-        reject(createRemoteConnectAbortError(signal));
+        reject(abortError);
       };
       signal.addEventListener("abort", onAbort, { once: true });
       removeAbortListener = () => signal.removeEventListener("abort", onAbort);

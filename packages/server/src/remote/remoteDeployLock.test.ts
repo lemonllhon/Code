@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
-import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { IRemoteBackend, StdioStream } from "./backend.js";
 import { createCloseEventController } from "./closeEvent.js";
-import { acquireRemoteDeployLock } from "./remoteDeployLock.js";
+import { acquireRemoteDeployLock, withRemoteDeployLock } from "./remoteDeployLock.js";
 
 async function fixture(t: TestContext, ignoreDestroy = false) {
   const root = await mkdtemp(join(tmpdir(), "lcode-deploy-lock-"));
@@ -175,5 +175,121 @@ test("concurrent deployments acquire only after the previous owner releases its 
   assert.notEqual(second.ownerToken, first.ownerToken);
   assert.equal(await readFile(join(lockDir, "owner"), "utf8"), second.ownerToken);
   await second.release();
+  assert.deepEqual(await readdir(f.root), []);
+});
+
+test("half-open connection without client heartbeats self-expires and removes the remote lock", async (t) => {
+  const f = await fixture(t, true);
+  const lockDir = join(f.root, ".deploy.lock").replaceAll("\\", "/");
+  const handle = await acquireRemoteDeployLock(f.backend, {
+    lockDir,
+    ownerToken: "half-open-owner",
+    heartbeatIntervalMs: 60_000,
+    holderLeaseSeconds: 2,
+    staleSeconds: 5,
+  });
+  assert.equal(await readFile(join(lockDir, "owner"), "utf8"), "half-open-owner");
+  // 不关闭 stdin、也不发送心跳，模拟远端 sshd 处于半开 TCP 连接且未收到 EOF。
+  const exitCode = await bounded(f.closed[0]!);
+  assert.notEqual(exitCode, 0);
+  assert.deepEqual(await readdir(f.root), []);
+  await assert.rejects(handle.release(), /already exited/);
+});
+
+test("active client heartbeats keep the lock alive past the lease window and block concurrent waiters", async (t) => {
+  const f = await fixture(t);
+  const lockDir = join(f.root, ".deploy.lock").replaceAll("\\", "/");
+  const owner = await acquireRemoteDeployLock(f.backend, {
+    lockDir,
+    ownerToken: "live-owner",
+    heartbeatIntervalMs: 300,
+    holderLeaseSeconds: 2,
+    staleSeconds: 3,
+  });
+  try {
+    // 等待方超时窗口跨越单个 lease 周期；持续心跳必须维持锁目录有效且不被抢占。
+    await assert.rejects(
+      acquireRemoteDeployLock(f.backend, {
+        lockDir,
+        ownerToken: "blocked-waiter",
+        acquireTimeoutMs: 3200,
+        holderLeaseSeconds: 2,
+        staleSeconds: 3,
+      }),
+      /timed out.*waiter=blocked-waiter.*existing lock directory observed/,
+    );
+    await bounded(f.closed[1]!);
+    assert.equal(await readFile(join(lockDir, "owner"), "utf8"), "live-owner");
+  } finally {
+    await bounded(owner.release());
+  }
+  await bounded(f.closed[0]!);
+  assert.deepEqual(await readdir(f.root), []);
+});
+
+test("waiter reclaims an orphaned stale lock directory within a single acquisition attempt", async (t) => {
+  const f = await fixture(t);
+  const lockDir = join(f.root, ".deploy.lock").replaceAll("\\", "/");
+  await mkdir(lockDir);
+  const ownerPath = join(lockDir, "owner");
+  await writeFile(ownerPath, "dead-sigkill-owner");
+  const staleDate = new Date(Date.now() - 10_000);
+  await utimes(ownerPath, staleDate, staleDate);
+  await utimes(lockDir, staleDate, staleDate);
+
+  const handle = await bounded(
+    acquireRemoteDeployLock(f.backend, {
+      lockDir,
+      ownerToken: "recovered-owner",
+      acquireTimeoutMs: 5000,
+      holderLeaseSeconds: 10,
+      staleSeconds: 3,
+    }),
+  );
+  assert.equal(await readFile(ownerPath, "utf8"), "recovered-owner");
+  await bounded(handle.release());
+  await bounded(f.closed[0]!);
+  assert.deepEqual(await readdir(f.root), []);
+});
+
+test("abort signal cancels lock waiting without disturbing another owner and releases held lock cleanly", async (t) => {
+  const f = await fixture(t);
+  const lockDir = join(f.root, ".deploy.lock").replaceAll("\\", "/");
+  await mkdir(lockDir);
+  await writeFile(join(lockDir, "owner"), "other-active-owner");
+
+  const waitAbort = new AbortController();
+  const waiting = acquireRemoteDeployLock(f.backend, {
+    lockDir,
+    ownerToken: "aborted-waiter",
+    acquireTimeoutMs: 10_000,
+    signal: waitAbort.signal,
+  });
+  await f.started;
+  const cancelError = Object.assign(new Error("远程连接已取消"), { name: "AbortError" });
+  waitAbort.abort(cancelError);
+  await assert.rejects(waiting, (error) => error === cancelError);
+  await bounded(f.closed[0]!);
+  assert.equal(await readFile(join(lockDir, "owner"), "utf8"), "other-active-owner");
+  await rm(lockDir, { recursive: true, force: true });
+
+  const holdAbort = new AbortController();
+  await assert.rejects(
+    withRemoteDeployLock(
+      f.backend,
+      {
+        lockDir,
+        ownerToken: "aborted-holder",
+        signal: holdAbort.signal,
+      },
+      async () => {
+        assert.equal(await readFile(join(lockDir, "owner"), "utf8"), "aborted-holder");
+        holdAbort.abort(cancelError);
+        throw cancelError;
+      },
+    ),
+    (error) => error === cancelError,
+  );
+  await bounded(f.closed[1]!);
   assert.deepEqual(await readdir(f.root), []);
 });

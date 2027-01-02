@@ -33,12 +33,12 @@ fi
 # 只删除固定安装目录下的部署锁与辅助文件，保留组件、会话和项目文件。
 rm -rf -- "$deploy_root/.deploy.lock"
 find "$deploy_root" -maxdepth 1 -type f \
-  \( -name '.deploy.lock.holder-*.sh' -o -name '.deploy.lock.control-*' \) -delete
+  \( -name '.deploy.lock.holder-*.sh' -o -name '.deploy.lock.control-*' -o -name '.deploy.lock.heartbeat-*' \) -delete
 find "$deploy_root" -maxdepth 1 -type d -name '.deploy.lock.stale-*' -exec rm -rf -- {} +
 if [ -d "$deploy_root/asset-cache/components" ]; then
   # 旧心跳可能把 lock 目录重新 touch 成普通文件，两种形态都只在 platform/component/cache 三层清理。
   find "$deploy_root/asset-cache/components" -mindepth 3 -maxdepth 3 \
-    \( -name '*.lock' -o -name '*.lock.holder-*.sh' -o -name '*.lock.control-*' -o -name '*.lock.stale-*' \) \
+    \( -name '*.lock' -o -name '*.lock.holder-*.sh' -o -name '*.lock.control-*' -o -name '*.lock.heartbeat-*' -o -name '*.lock.stale-*' \) \
     \( -type d -o -type f \) -exec rm -rf -- {} +
 fi
 printf '旧部署进程和锁已清理。更新到修复版 LCode 后重新连接。\n'

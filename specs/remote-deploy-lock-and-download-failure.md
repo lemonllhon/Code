@@ -63,6 +63,57 @@ sequenceDiagram
 
 旧客户端留下的 holder 脚本不会在新客户端启动时被自动终止。恢复必须由该远端用户先停止重连，核对安装目录的 owner 和对应 holder 进程；确认是遗留部署后结束这些确切进程，再清理该安装目录的 `.deploy.lock`。保留服务器资源、会话与项目文件。无法确认占锁者时保留锁，不通过删除活跃锁抢占安装目录。
 
+## 客户端驱动部署锁租约与取消收口（2027-01-02）
+
+### 根因与产品规则
+
+- 旧实现中远端锁脚本在持锁后每 30 秒单方面 `touch "$owner_file"`，不验证客户端是否仍在线。发生弱网 `ECONNRESET`、半开 TCP 连接或客户端退出时 FIN 丢包后，远端 `sshd`（默认 `ClientAliveInterval 0`，`tcp_retries2 ≈ 15 分钟`，空闲 `tcp_keepalive_time = 7200 秒`）不会立刻关闭 `stdin`，导致孤儿脚本持续刷新 `$owner_file`，彻底废掉 `600s` 过期锁回收；且 `600s` 过期阈值远大于 `120s` 等锁上限，即使脚本被 `SIGKILL` 也需连续超时多次才能恢复。
+- **唯一所有者与客户端驱动租约**：远端锁脚本仍是锁目录的唯一所有者，但续租改为**客户端驱动**：
+  - 客户端持锁期间每隔 `15s` 向锁 `exec` 通道 `stdin` 发送 `lcode-deploy-lock-heartbeat:<ownerToken>\n`；释放、通道关闭、backend 断连或取消信号触发时立即停止心跳定时器并忽略迟到写流错误。
+  - 远端后台读 `stdin` 子进程按行循环读取：收到本 owner 的合法心跳行时，仅向本 owner 专属的 `.heartbeat-<ownerToken>` 辅助文件原子写入单调递增序号（绝不直接写 `$lock_dir` 或 `$owner_file`）；收到 `release`、非法控制行或 `EOF` 时原子发布 `$control_file` 并退出。
+  - 远端主循环仅在确认 `$owner_file` 仍匹配 `$owner_token` 且观测到新心跳序号时，使用 `touch -c "$owner_file"` 刷新锁时间戳；若连续 `75s`（5× 心跳周期，且大于 `45s` SSH keepalive 判定窗口）未收到客户端心跳，远端脚本自行过期退出并按既有 owner 比对清理自己的锁目录与辅助文件。
+  - 等锁方的过期锁回收阈值调整为 `90s`（严格大于 `75s` 持有者自过期，且严格小于 `120s` 默认等锁上限）：旧/新客户端仍活跃续租时不会抢锁；若持有者因 `SIGKILL` 无法自清理，重连方在单次 `120s` 等待内即可原子回收过期锁。
+- **取消/退出时的有序释锁**：
+  - `deployServer` 与 `RemoteDownloadAssetInstaller` 将连接 `AbortSignal` 透传到 `withRemoteDeployLock` / `acquireRemoteDeployLock`。等锁期间取消立即结束 `stdin` 并退出等待；持锁期间取消时同步停止心跳并尽力先向 `stdin` 写入 `releaseMarker\n` 并关闭 `stdin`。
+  - `connectRemote` 在外部 `signal` 中止时，先通过内部派生 `AbortController` 同步触发上传中止与锁释标写入，再在同 tick 内执行 `backend.dispose()` 并拒绝调用方；取消导致的部署中断保留原始取消错误，不伪报为“部署与解锁同时失败”。
+- **元数据读取不吞传输/取消错误**：
+  - `readRemoteAssetComponentMeta` 仅把远端明确缺失或损坏的元数据文件视作 `null`；遇到连接中断（如 `code -1`、`ECONNRESET`、`ETIMEDOUT`）、backend 已释放或连接已取消时必须向上抛错，禁止伪装成 `remote component meta missing` 触发无效重传。
+- **维护脚本同步**：`scripts/cleanup-remote-deploy.sh` 同步清理 `.deploy.lock.heartbeat-*` 与 `*.lock.heartbeat-*` 辅助文件。
+
+```mermaid
+sequenceDiagram
+    participant Host as 窗口 Host (connectRemote)
+    participant Lock as 远端锁脚本 (唯一 owner)
+    participant FS as ~/.lcode/server/.deploy.lock
+    Host->>Lock: exec 锁脚本（附 signal / 120s deadline）
+    Lock->>FS: mkdir + 写 owner
+    Lock-->>Host: lcode-deploy-lock-acquired:<token>
+    loop 持锁期间每 15s
+        Host->>Lock: stdin: lcode-deploy-lock-heartbeat:<token>
+        Lock->>Lock: 后台 reader 递增 .heartbeat-<token>
+        Lock->>FS: 校验 owner 匹配后 touch -c owner
+    end
+    alt 主动取消 / 应用退出
+        Host->>Lock: connectAbort 先同步写 releaseMarker + stdin.end()
+        Host->>Host: 同 tick 执行 backend.dispose() 并 reject
+        Lock->>FS: 校验 owner 匹配后删除锁与辅助文件
+    else 半开 TCP / 弱网断线（无 EOF）
+        Note over Host,Lock: 客户端停止发心跳
+        Lock->>Lock: 75s 无新心跳 → 自行过期退出
+        Lock->>FS: 校验 owner 匹配后删除锁与辅助文件
+        Note over FS: 若进程被 SIGKILL，90s 后新 waiter 原子回收（< 120s 等锁上限）
+    end
+```
+
+### 追加验收（2027-01-02）
+
+1. 模拟半开 TCP（本地销毁流不送达远端且不发 EOF）：停止客户端心跳后，远端锁脚本在租约到期后自行释放锁并退出，不残留 `.deploy.lock`、`.control-*`、`.heartbeat-*` 或子进程。
+2. 模拟正常活跃部署（持续发送心跳跨越单个租约窗口）：锁保持有效，不自我过期，也不被并发 waiter 抢占；正常 release 后立刻清理。
+3. 模拟远端锁目录孤儿（无活跃心跳、mtime 超过 `staleSeconds`）：新 waiter 在单次等待窗口内原子回收过期锁并成功取得新锁。
+4. 模拟 `connectRemote` / `withRemoteDeployLock` 持锁期间或等锁期间取消：外部 `signal` 触发时先向锁 `stdin` 写入 `releaseMarker` 再释放 backend，且调用方收到取消错误而非泛化解锁失败。
+5. 模拟 `readRemoteAssetComponentMeta` 遭遇 `code -1` / `ECONNRESET` / 已释放 backend：向上抛出传输错误而非返回 `null`；文件不存在（`code 1` / `ENOENT`）或损坏 JSON 仍返回 `null`。
+6. `scripts/cleanup-remote-deploy.sh` 回归验证一并清理 `.deploy.lock.heartbeat-*` 与组件 `*.lock.heartbeat-*` 文件。
+
 ## 验证记录（2026-10-14）
 
 - 先在真实 POSIX 临时目录复现等待者收到 EOF 后不退出、客户端超时后远端仍等待；修改后验证取消、独立 deadline、EOF 释放、幂等释放和真实并发 owner 顺序。

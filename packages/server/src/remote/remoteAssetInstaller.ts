@@ -868,7 +868,11 @@ export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
     const checksumMismatchMessage = `[remote-assets] sha256 mismatch for ${component.id}@${component.version}`;
     return withRemoteDeployLock(
       this.backend,
-      { lockDir, acquireTimeoutMs: this.options.componentLockAcquireTimeoutMs },
+      {
+        lockDir,
+        acquireTimeoutMs: this.options.componentLockAcquireTimeoutMs,
+        signal: this.options.signal,
+      },
       async (lock) => {
         throwIfRemoteAssetInstallAborted(this.options.signal);
         if (!forceRefresh && (await this.backend.exists(readyPath)))

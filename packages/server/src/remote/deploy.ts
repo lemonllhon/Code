@@ -275,7 +275,7 @@ export async function deployServer(
         : undefined;
 
     if (previousRemoteAppVersion !== undefined) {
-      const glmMeta = await readRemoteAssetComponentMeta(backend, "glm");
+      const glmMeta = await readRemoteAssetComponentMeta(backend, "glm", options?.signal);
       if (!glmMeta?.sha256 || glmMeta.appVersion !== previousRemoteAppVersion) {
         // 仅当远端 glm.json 未记录升级前服务端版本时持久化待对齐标记，本机 SHA 缓存保持复用。
         await markRemoteAssetComponentRefreshPending(backend, {
@@ -432,18 +432,21 @@ export async function deployServer(
       : await checkServerDeployDecision(backend, {
           platformArch,
           expectedSha256: expectedServerBundleSha256,
+          signal: options?.signal,
         });
     return deployWithDecision(decision, expectedServerBundleSha256);
   };
 
   // 根因：原先在获锁前先执行一次 checkServerDeployDecision，获锁后又无条件重跑一次，每次连接重复发起 4 次 SSH 探测。
-  // 修复依据：直接进入远端 install-root lock，在互斥边界内单次读取远端当前状态决策部署。
+  // 修复依据：直接进入远端 install-root lock，在互斥边界内单次读取远端当前状态决策部署，并透传取消信号以优先释锁。
   return withRemoteDeployLock(
     backend,
     {
       acquireTimeoutMs: options?.deployLockAcquireTimeoutMs,
+      signal: options?.signal,
     },
     async () => {
+      options?.signal?.throwIfAborted();
       return deployUsingCurrentRemoteState();
     },
   );
@@ -463,6 +466,7 @@ async function checkServerDeployDecision(
   options: {
     platformArch: string;
     expectedSha256: string | null;
+    signal?: AbortSignal;
   },
 ): Promise<ServerDeployDecision> {
   // 文件与版本探测失败可能是断连或取消，不能把连接错误吞掉后继续部署。
@@ -517,6 +521,7 @@ async function checkServerDeployDecision(
       componentId: SERVER_BUNDLE_COMPONENT_ID,
       platformArch: options.platformArch,
       expectedIdentity: { sha256: options.expectedSha256 },
+      signal: options.signal,
     });
     if (identityDecision.shouldDeploy) {
       return identityDecision;

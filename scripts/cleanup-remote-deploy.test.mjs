@@ -38,11 +38,13 @@ async function fixture(t, remains) {
     ".deploy.lock/owner",
     ".deploy.lock.holder-abcd.sh",
     ".deploy.lock.control-abcd",
+    ".deploy.lock.heartbeat-abcd",
     ".deploy.lock.stale-abcd/owner",
     "asset-cache/components/linux-x64/mise/hash.lock/owner",
     "asset-cache/components/linux-x64/mise/other.lock",
     "asset-cache/components/linux-x64/mise/hash.lock.holder-abcd.sh",
     "asset-cache/components/linux-x64/mise/hash.lock.control-abcd",
+    "asset-cache/components/linux-x64/mise/hash.lock.heartbeat-abcd",
     "asset-cache/components/linux-x64/mise/hash/.ready",
     "asset-cache/components/linux-x64/mise/hash/bin/mise",
     "agents/glm/lcode.cjs",
@@ -87,11 +89,13 @@ test("operator cleanup limits process signals to its UID and removes only deploy
     ".deploy.lock/owner",
     ".deploy.lock.holder-abcd.sh",
     ".deploy.lock.control-abcd",
+    ".deploy.lock.heartbeat-abcd",
     ".deploy.lock.stale-abcd/owner",
     "asset-cache/components/linux-x64/mise/hash.lock/owner",
     "asset-cache/components/linux-x64/mise/other.lock",
     "asset-cache/components/linux-x64/mise/hash.lock.holder-abcd.sh",
     "asset-cache/components/linux-x64/mise/hash.lock.control-abcd",
+    "asset-cache/components/linux-x64/mise/hash.lock.heartbeat-abcd",
   ])
     assert.equal(await exists(join(f.base, path)), false, path);
   for (const path of [
