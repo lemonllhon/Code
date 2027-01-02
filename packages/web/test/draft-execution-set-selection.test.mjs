@@ -71,8 +71,7 @@ test(
         await page.evaluate(() => window.__projectlessSend.archiveWorkset());
         await page.waitForFunction(
           () =>
-            document.querySelector('[data-testid="draft-execution-mode"]').textContent ===
-            "独立工作树",
+            document.querySelector('[data-testid="draft-execution-mode"]').textContent === "工作树",
         );
         const fallback = await sent("After archiving");
         assert.equal(fallback.mode, "worktree");
@@ -270,7 +269,7 @@ test(
       );
       await sets.waitFor();
       assert.equal(await mode.isEnabled(), true, "sidebar preset is mutable");
-      await selectMode(mobile ? "Worktree" : "独立工作树");
+      await selectMode(mobile ? "Worktree" : "工作树");
       assert.equal(
         (await page.evaluate(() => globalThis.__worktreeFixture.draft())).executionSetId,
         undefined,

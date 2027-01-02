@@ -19,8 +19,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  SelectGroup,
-  SelectLabel,
 } from "@/components/ui/select.js";
 import { DraftExecutionSettingsPopover } from "./DraftExecutionSettingsPopover.js";
 import { WorktreeBaseBranchPicker } from "./WorktreeBaseBranchPicker.js";
@@ -72,12 +70,11 @@ function DraftExecutionControls({
   const scope = resolution.draftScope;
   const selection = useDraftExecutionStore((store) => store.drafts[scope]);
   const choose = useDraftExecutionStore((store) => store.choose);
-  const [modeOpen, setModeOpen] = useState(false);
   const { sets, capability, executionSetId, worktreeSupported: supportedRepository } = resolution;
   const existing = useProjectWorktrees(
     workspacePath,
     workspaceIdentity,
-    resolution.repository && (modeOpen || Boolean(selection?.existingBinding)),
+    resolution.repository && Boolean(selection?.existingBinding),
   );
   const selectedBranch =
     existing.bindings.find((binding) => binding.id === selection?.existingBinding?.bindingId)
@@ -88,7 +85,6 @@ function DraftExecutionControls({
     workspaceIdentity?.trim() || workspacePath,
     reuse.selectOccupiedBranch,
   );
-  const reusable = existing.bindings.filter(reuse.selectable);
   const { loading, update } = useSettings();
   const [savingMode, setSavingMode] = useState(false);
   const [modeError, setModeError] = useState<{ scope: string; message: string } | null>(null);
@@ -167,20 +163,15 @@ function DraftExecutionControls({
       >
         {showMode && (
           <Select
+            // 复用已有工作树时保留非模式值，确保再次点击「源目录」仍触发 onValueChange 清除 existingBinding。
             value={
               selection?.existingBinding
                 ? `binding:${selection.existingBinding.bindingId}`
                 : displayMode
             }
-            onOpenChange={setModeOpen}
             disabled={frozen || loading || savingMode}
             onValueChange={(mode) => {
-              if (mode.startsWith("binding:")) {
-                setModeError(null);
-                void reuse
-                  .selectExistingById(mode.slice(8))
-                  .catch((reason) => setModeError({ scope, message: getErrorMessage(reason) }));
-              } else void saveMode(mode as "local" | "worktree" | "executionSet");
+              void saveMode(mode as "local" | "worktree" | "executionSet");
             }}
           >
             <SelectTrigger
@@ -219,24 +210,7 @@ function DraftExecutionControls({
                   {intl.formatMessage({ id: "worktree.mode.worktree" })}
                 </SelectItem>
               )}
-              {/* 中文依据：没有可复用工作集时应隐藏入口，不能把缺少资源呈现成灰色操作或空说明。 */}
-              {reusable.length ? (
-                <SelectGroup>
-                  <SelectLabel>
-                    {intl.formatMessage({ id: "worktree.flex.existingWorktrees" })}
-                  </SelectLabel>
-                  {reusable.map((binding) => (
-                    <SelectItem
-                      key={binding.id}
-                      value={`binding:${binding.id}`}
-                      title={binding.checkoutPath}
-                    >
-                      {binding.branch}
-                      {binding.displayName ? ` · ${binding.displayName}` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              ) : null}
+              {/* 中文依据：执行方式菜单只提供源目录/工作树/工作集；没有可复用工作集时隐藏入口，不留灰色占位。 */}
               {!sets.loading && sets.ready.length > 0 ? (
                 <SelectItem value="executionSet">
                   {intl.formatMessage({ id: "worktree.mode.executionSet" })}

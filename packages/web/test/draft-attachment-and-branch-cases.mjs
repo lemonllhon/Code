@@ -162,7 +162,7 @@ export async function runBranchDeletionCases({ t, page, url, calls, select }) {
             if (dark) document.documentElement.classList.add("dark");
             document.documentElement.style.setProperty("--ui-font-size", "18px");
           }, english);
-          if (worktree) await select("draft-execution-mode", english ? "Worktree" : "独立工作树");
+          if (worktree) await select("draft-execution-mode", english ? "Worktree" : "工作树");
           const trigger = page.getByTestId(
             worktree ? "worktree-base-trigger" : "git-branch-switcher-trigger",
           );
@@ -254,7 +254,7 @@ export async function runBranchDeletionCases({ t, page, url, calls, select }) {
   await t.test("基线删除需确认，占用分支不能删除，手机也可操作", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(url);
-    await select("draft-execution-mode", "独立工作树");
+    await select("draft-execution-mode", "工作树");
     await page.getByTestId("worktree-base-trigger").click();
     const remove = (name) =>
       page.locator(`[data-testid="git-branch-delete"][data-branch-name="${name}"]`);

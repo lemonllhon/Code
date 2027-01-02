@@ -10,7 +10,7 @@ export async function assertNarrowExecutionPriorityPopover(page) {
   const inherit = rules.getByRole("button", { name: "继承全局", exact: true });
   const custom = rules.getByRole("button", { name: "自定义优先级", exact: true });
   assert.equal(await popover.count(), 0);
-  assert.equal(await trigger.getAttribute("title"), "继承全局 · 源目录 → 独立工作树 → 工作集");
+  assert.equal(await trigger.getAttribute("title"), "继承全局 · 源目录 → 工作树 → 工作集");
   assert.match(await trigger.innerText(), /继承全局/);
   await trigger.click();
   assert.equal(await rules.getByRole("button", { pressed: true }).count(), 1);
@@ -27,7 +27,7 @@ export async function assertNarrowExecutionPriorityPopover(page) {
       window.__sessionConfiguration.settings.local.projectExecutionPreferences["/fixture/repo"]
         .executionPreference?.order?.[1] === "executionSet",
   );
-  assert.equal(await trigger.getAttribute("title"), "自定义优先级 · 源目录 → 工作集 → 独立工作树");
+  assert.equal(await trigger.getAttribute("title"), "自定义优先级 · 源目录 → 工作集 → 工作树");
   assert.equal(await custom.getAttribute("aria-pressed"), "true");
   assert.equal(await popover.getByRole("combobox").count(), 0);
   const bounds = await popover.boundingBox();
@@ -36,7 +36,7 @@ export async function assertNarrowExecutionPriorityPopover(page) {
   await popover.getByText("全局优先顺序", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await popover.waitFor({ state: "hidden" });
-  assert.equal(await trigger.getAttribute("title"), "继承全局 · 源目录 → 独立工作树 → 工作集");
+  assert.equal(await trigger.getAttribute("title"), "继承全局 · 源目录 → 工作树 → 工作集");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 }
 

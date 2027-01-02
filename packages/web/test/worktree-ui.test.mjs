@@ -195,7 +195,7 @@ test("工作树选择、策略、生命周期与实际文件目录交互", { tim
   await t.test("模式保存项目值、基线保存草稿，不创建树、不切分支；读取失败可重试", async () => {
     await load();
     assert.match(await page.getByTestId("draft-execution-mode").innerText(), /源目录/);
-    await select("draft-execution-mode", "独立工作树");
+    await select("draft-execution-mode", "工作树");
     await configure({ failBranches: true });
     await page.getByTestId("worktree-base-trigger").click();
     await page.getByText("fixture-branches-failed").waitFor();

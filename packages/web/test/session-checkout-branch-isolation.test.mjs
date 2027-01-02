@@ -15,7 +15,7 @@ test(
     );
     const controls = page.getByTestId("draft-execution-controls");
     await controls.getByTestId("draft-execution-mode").click();
-    await page.getByRole("option", { name: "独立工作树", exact: true }).click();
+    await page.getByRole("option", { name: "工作树", exact: true }).click();
     await controls.getByTestId("worktree-base-trigger").click();
     const row = page
       .getByTestId("worktree-base-picker")
@@ -58,7 +58,7 @@ test(
       const controls = page.getByTestId("draft-execution-controls");
       await controls.getByTestId("draft-execution-mode").click();
       await page
-        .getByRole("option", { name: width === 390 ? "Worktree" : "独立工作树", exact: true })
+        .getByRole("option", { name: width === 390 ? "Worktree" : "工作树", exact: true })
         .click();
       const trigger = controls.getByTestId("worktree-base-trigger");
       await trigger.click();
@@ -167,7 +167,7 @@ test(
       // 切换到独立工作树模式后，选择基线与新工作树分支名不触发源目录切分支。
       await mode.click();
       await page
-        .getByRole("option", { name: width === 390 ? "Worktree" : "独立工作树", exact: true })
+        .getByRole("option", { name: width === 390 ? "Worktree" : "工作树", exact: true })
         .click();
       await controls.getByTestId("worktree-base-trigger").click();
       await page

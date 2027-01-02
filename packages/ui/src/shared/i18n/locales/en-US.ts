@@ -8306,7 +8306,6 @@ const enUS: Record<string, string> = {
   "settings.worktrees.deleteEmptySet": "Delete empty workset record",
   "worktree.set.deletionResult": "Deleted {deleted} worksets; {failed} failed.",
   "worktree.set.chatCount": "{count} chats",
-  "worktree.flex.existingWorktrees": "Reuse an existing worktree",
   "settings.worktrees.deleteEmptySetHint":
     "Delete the empty archived record “{name}”? It has no repositories or chats. No files will be deleted. This record cannot be restored.",
   "settings.worktrees.executionSetUnavailable":

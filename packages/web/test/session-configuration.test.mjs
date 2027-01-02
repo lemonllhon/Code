@@ -95,7 +95,7 @@ test(
         );
         assert.deepEqual((await probe()).submission.modelSelection, defaults);
         await page.getByTestId("configuration-tab-execution").click();
-        assert.match(await page.getByTestId("global-execution-mode").innerText(), /独立工作树/);
+        assert.match(await page.getByTestId("global-execution-mode").innerText(), /工作树/);
         assert.match(
           await page.getByTestId("settings-git-commit-review-mode-select").innerText(),
           /仅生成草稿/,

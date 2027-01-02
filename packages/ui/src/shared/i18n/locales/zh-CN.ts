@@ -7765,7 +7765,7 @@ const zhCN: Record<string, string> = {
   "worktree.projectSettingsDescription":
     "这里可设置任务完成后的提交审核。执行方式在输入框上方选择，项目会记住该选择，已有会话保持原执行位置。",
   "worktree.mode.local": "源目录",
-  "worktree.mode.worktree": "独立工作树",
+  "worktree.mode.worktree": "工作树",
   "worktree.mode.executionSet": "工作集",
   "worktree.set.choose": "选择工作集",
   "worktree.set.unavailable": "所选工作集当前不可用，请选择其他工作集或执行方式。",
@@ -7903,7 +7903,6 @@ const zhCN: Record<string, string> = {
   "settings.worktrees.deleteEmptySet": "删除空工作集记录",
   "worktree.set.deletionResult": "已删除 {deleted} 个工作集，失败 {failed} 个。",
   "worktree.set.chatCount": "{count} 个会话",
-  "worktree.flex.existingWorktrees": "复用已有工作树",
   "settings.worktrees.deleteEmptySetHint":
     "删除“{name}”这条已归档的空记录？它没有仓库或会话，不会删除文件。删除后无法恢复此记录。",
   "settings.worktrees.executionSetUnavailable":

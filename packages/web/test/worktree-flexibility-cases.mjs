@@ -6,7 +6,7 @@ export async function runWorktreeFlexibilityCases({ t, page, url, calls }) {
   await t.test("工作树完整管理：新分支名与起点分别保存且仅改变草稿", async () => {
     await page.goto(url, { waitUntil: "networkidle", timeout: 45000 });
     await page.getByTestId("draft-execution-mode").click();
-    await page.getByRole("option", { name: "独立工作树", exact: true }).click();
+    await page.getByRole("option", { name: "工作树", exact: true }).click();
     await page.getByTestId("worktree-base-trigger").click();
     const picker = page.locator('[data-testid="worktree-base-picker"][data-state="open"]');
     await picker.getByText("L-GO", { exact: true }).click();
@@ -24,7 +24,7 @@ export async function runWorktreeFlexibilityCases({ t, page, url, calls }) {
   await t.test("工作树完整管理：输入标签基线并回车仅改变草稿", async () => {
     await page.goto(url, { waitUntil: "networkidle", timeout: 45000 });
     await page.getByTestId("draft-execution-mode").click();
-    await page.getByRole("option", { name: "独立工作树", exact: true }).click();
+    await page.getByRole("option", { name: "工作树", exact: true }).click();
     await page.getByTestId("worktree-base-trigger").click();
     const customBase = page.getByTestId("worktree-custom-base");
     const baseRef = page.getByTestId("worktree-base-ref");

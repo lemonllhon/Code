@@ -15,7 +15,7 @@ export async function runBranchPickerCases({ t, page, url, calls, select }) {
       0,
     );
     await search.press("Escape");
-    await select("draft-execution-mode", "独立工作树");
+    await select("draft-execution-mode", "工作树");
     await page.getByTestId("worktree-base-trigger").click();
     const base = page.locator('[data-testid="git-branch-row"][data-branch-name="feature"]');
     await base.waitFor();
@@ -53,7 +53,7 @@ export async function runBranchPickerCases({ t, page, url, calls, select }) {
   await t.test("占用说明导航到对应管理页；返回、归档和外部工作树均保持保护", async () => {
     for (const worktree of [false, true]) {
       await page.goto(`${url}?occupiedBranch`);
-      if (worktree) await select("draft-execution-mode", "独立工作树");
+      if (worktree) await select("draft-execution-mode", "工作树");
       const trigger = page.getByTestId(
         worktree ? "worktree-base-trigger" : "git-branch-switcher-trigger",
       );

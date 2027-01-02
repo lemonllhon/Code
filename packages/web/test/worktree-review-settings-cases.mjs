@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 export async function preferWorktree(page, english = false) {
   await page.getByTestId("global-execution-mode").click();
   const up = page.getByRole("button", {
-    name: english ? "Move Worktree up" : "上移独立工作树",
+    name: english ? "Move Worktree up" : "上移工作树",
     exact: true,
   });
   await up.waitFor();
@@ -41,7 +41,7 @@ export async function runWorktreeReviewSettingsCases({
         for (const kind of ["default", "pinned", "timeline", "grouped", "overlay"]) {
           const row = page.getByTestId(`sidebar-row-${kind}`);
           const badge = row.getByTestId("task-worktree-badge");
-          assert.equal(await badge.getAttribute("aria-label"), english ? "Worktree" : "独立工作树");
+          assert.equal(await badge.getAttribute("aria-label"), english ? "Worktree" : "工作树");
           assert.equal(await badge.getAttribute("role"), "img");
           assert.equal(await badge.isVisible(), true);
           assert.equal(
@@ -75,13 +75,13 @@ export async function runWorktreeReviewSettingsCases({
       await mode.click();
       assert.deepEqual((await page.getByRole("option").allTextContents()).slice(0, 2), [
         "源目录",
-        "独立工作树",
+        "工作树",
       ]);
       assert.equal(await page.getByRole("option", { name: "工作集", exact: true }).count(), 0);
       assert.match(await page.getByTestId("draft-execution-mode-source").innerText(), /全局默认/);
       await page.keyboard.press("Escape");
       await configure({ failSave: true });
-      await select("draft-execution-mode", "独立工作树");
+      await select("draft-execution-mode", "工作树");
       await page.getByRole("alert").getByText("fixture-save-failed", { exact: true }).waitFor();
       assert.equal(await mode.innerText(), "源目录");
       assert.equal(
@@ -92,14 +92,14 @@ export async function runWorktreeReviewSettingsCases({
       assert.equal(await page.getByText("fixture-save-failed", { exact: true }).count(), 0);
       await fixture("chooseScope");
       await configure({ failSave: false });
-      await select("draft-execution-mode", "独立工作树");
-      assert.equal(await mode.innerText(), "独立工作树");
+      await select("draft-execution-mode", "工作树");
+      assert.equal(await mode.innerText(), "工作树");
       // 项目设置提供默认值。显式选择只覆盖本次草稿，重置后恢复项目默认。
       assert.equal((await fixture("draft"))?.mode, "worktree");
       await fixture("chooseDraft", { mode: "local" });
       await mode.getByText("源目录", { exact: true }).waitFor();
       await fixture("resetDraft");
-      await mode.getByText("独立工作树", { exact: true }).waitFor();
+      await mode.getByText("工作树", { exact: true }).waitFor();
       const updates = (await calls()).filter((call) => call.method === "settings.update");
       assert.deepEqual(updates.at(-1).params, {
         projectExecutionPreferences: { "/fixture/repo": { executionMode: "worktree" } },
@@ -111,7 +111,7 @@ export async function runWorktreeReviewSettingsCases({
       await fixture("begin");
       await fixture("externalMode", "local");
       await preferWorktree(page);
-      assert.equal(await mode.innerText(), "独立工作树");
+      assert.equal(await mode.innerText(), "工作树");
       assert.equal(await mode.isDisabled(), true);
       await fixture("fail");
       assert.equal(await mode.isDisabled(), true);
@@ -128,7 +128,7 @@ export async function runWorktreeReviewSettingsCases({
     await configure({ holdSave: true, failSave: true });
     const mode = page.getByTestId("draft-execution-mode");
     await mode.click();
-    await page.getByRole("option", { name: "独立工作树", exact: true }).click();
+    await page.getByRole("option", { name: "工作树", exact: true }).click();
     assert.equal(await mode.isDisabled(), true);
     await fixture("chooseScope", "remote-b");
     await fixture("releaseSave");
@@ -150,7 +150,7 @@ export async function runWorktreeReviewSettingsCases({
             (dark) => document.documentElement.classList.toggle("dark", dark),
             dark,
           );
-          await select("draft-execution-mode", english ? "Worktree" : "独立工作树");
+          await select("draft-execution-mode", english ? "Worktree" : "工作树");
           await fixture("chooseDraft", { baseRef: longBase });
           const mode = page.getByTestId("draft-execution-mode");
           const base = page.getByTestId("worktree-base-trigger");
@@ -173,7 +173,7 @@ export async function runWorktreeReviewSettingsCases({
             await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
             true,
           );
-          assert.equal(await mode.innerText(), english ? "Worktree" : "独立工作树");
+          assert.equal(await mode.innerText(), english ? "Worktree" : "工作树");
           await mode.click();
           assert.match(
             await page.getByTestId("draft-execution-mode-source").innerText(),

@@ -75,9 +75,7 @@ test(
       assert.ok(sourceBox.width <= 385);
       await page.keyboard.press("Escape");
       await controls.getByTestId("draft-execution-mode").click();
-      await page
-        .getByRole("option", { name: mobile ? "Worktree" : "独立工作树", exact: true })
-        .click();
+      await page.getByRole("option", { name: mobile ? "Worktree" : "工作树", exact: true }).click();
       await trigger.click();
       await panel.getByTestId("project-policy-environmentPolicy").waitFor();
       await assertInlineSettingsRows(panel);
@@ -266,14 +264,14 @@ test(
     );
     const controls = page.getByTestId("draft-execution-controls");
     await controls.getByTestId("draft-execution-mode").click();
-    const option = page.getByRole("option", { name: "独立工作树", exact: true });
+    const option = page.getByRole("option", { name: "工作树", exact: true });
     await option.click();
     await page.evaluate(() => globalThis.__worktreeCapabilityRead.release());
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
     assert.equal(await controls.getByText("当前目录不支持工作树", { exact: true }).count(), 0);
-    assert.equal(await controls.getByTestId("draft-execution-mode").innerText(), "独立工作树");
+    assert.equal(await controls.getByTestId("draft-execution-mode").innerText(), "工作树");
     await page.close();
   },
 );
@@ -324,9 +322,7 @@ test(
       );
       await controls.getByTestId("draft-execution-mode").waitFor();
       await controls.getByTestId("draft-execution-mode").click();
-      await page
-        .getByRole("option", { name: mobile ? "Worktree" : "独立工作树", exact: true })
-        .click();
+      await page.getByRole("option", { name: mobile ? "Worktree" : "工作树", exact: true }).click();
       await controls.getByTestId("worktree-base-trigger").waitFor();
       const remoteIdentity = await page.evaluate(
         () => globalThis.__worktreeFixture.remoteMixedIdentity,

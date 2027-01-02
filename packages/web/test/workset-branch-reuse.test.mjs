@@ -13,7 +13,7 @@ test("占用分支可选择整个就绪工作集，关掉复用后保留各仓�
   const draft = page.getByTestId("draft-execution-controls");
   const mode = draft.getByTestId("draft-execution-mode");
   await mode.click();
-  await page.getByRole("option", { name: "独立工作树", exact: true }).click();
+  await page.getByRole("option", { name: "工作树", exact: true }).click();
   await draft.getByTestId("collaboration-base-trigger").click();
   const repositories = page.getByTestId("collaboration-base-repository");
   assert.equal(await repositories.count(), 2);
@@ -38,7 +38,7 @@ test("占用分支可选择整个就绪工作集，关掉复用后保留各仓�
   assert.equal(await reuse.getAttribute("aria-checked"), "true");
 
   await reuse.click();
-  await mode.getByText("独立工作树", { exact: true }).waitFor();
+  await mode.getByText("工作树", { exact: true }).waitFor();
   const reopened = await selection();
   assert.equal(reopened.executionSetId, undefined);
   assert.deepEqual(reopened.baseRefs, reused.baseRefs);

@@ -52,27 +52,21 @@ test(
         await page.evaluate(() => window.__projectlessSend.removeWorksetMember());
         await mode.click();
         await page.getByRole("option", { name: "工作集", exact: true }).waitFor();
-        assert.equal(
-          await page.getByRole("option", { name: "独立工作树", exact: true }).count(),
-          0,
-        );
+        assert.equal(await page.getByRole("option", { name: "工作树", exact: true }).count(), 0);
         await page.getByRole("option", { name: "工作集", exact: true }).click();
         await page.getByTestId("draft-execution-set").waitFor();
         await page.getByRole("listbox").waitFor({ state: "detached" });
         await page.evaluate(() => window.__projectlessSend.setGitState("repo"));
         await mode.press("Enter");
-        await page.getByRole("option", { name: "独立工作树", exact: true }).click();
-        await page.getByText("独立工作树", { exact: true }).first().waitFor();
+        await page.getByRole("option", { name: "工作树", exact: true }).click();
+        await page.getByText("工作树", { exact: true }).first().waitFor();
         await page.getByRole("listbox").waitFor({ state: "detached" });
         await page.evaluate(() => window.__projectlessSend.setGitState("missing"));
         await input.fill("Explicit choice");
         assert.equal(await send.isDisabled(), true);
         await mode.press("ArrowDown");
         await page.getByRole("listbox").waitFor();
-        assert.equal(
-          await page.getByRole("option", { name: "独立工作树", exact: true }).count(),
-          0,
-        );
+        assert.equal(await page.getByRole("option", { name: "工作树", exact: true }).count(), 0);
         await page.getByRole("option", { name: "源目录", exact: true }).click();
         await send.click();
         await page.waitForFunction(() =>

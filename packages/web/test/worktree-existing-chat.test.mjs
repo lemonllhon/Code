@@ -35,20 +35,29 @@ test(
 );
 
 test(
-  "location menu directly reuses a managed worktree without changing project defaults or creating files",
+  "location menu only lists execution modes and clears an active worktree reuse when switching back to source",
   { timeout: 90000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
     for (const width of [1280, 390]) {
+      const english = width === 390;
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       page.setDefaultTimeout(10000);
       await page.goto(
-        `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?occupiedBranch${width === 390 ? "&english&independentReady" : ""}`,
+        `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?occupiedBranch${english ? "&english&independentReady" : ""}`,
       );
       const controls = page.getByTestId("draft-execution-controls");
       const mode = controls.getByTestId("draft-execution-mode");
       await mode.click();
-      await page.getByRole("option", { name: "worktree/task", exact: true }).click();
+      assert.deepEqual(
+        await page.getByRole("option").allTextContents(),
+        english ? ["Source folders", "Worktree"] : ["源目录", "工作树"],
+      );
+      assert.equal(await page.getByText(/复用已有工作树|Reuse an existing worktree/).count(), 0);
+      await page.keyboard.press("Escape");
+
+      await controls.getByTestId("git-branch-switcher-trigger").click();
+      await page.getByTestId("git-branch-row").filter({ hasText: "worktree/task" }).click();
       await controls
         .getByTestId("git-branch-switcher-trigger")
         .getByText("worktree/task", { exact: true })
@@ -65,8 +74,12 @@ test(
         0,
       );
       await mode.click();
+      assert.deepEqual(
+        await page.getByRole("option").allTextContents(),
+        english ? ["Source folders", "Worktree"] : ["源目录", "工作树"],
+      );
       await page
-        .getByRole("option", { name: width === 390 ? "Source folders" : "源目录", exact: true })
+        .getByRole("option", { name: english ? "Source folders" : "源目录", exact: true })
         .click();
       await page.waitForFunction(() => !globalThis.__worktreeFixture.draft()?.existingBinding);
       assert.equal(
@@ -166,8 +179,14 @@ test(
       const controls = page.getByTestId("draft-execution-controls");
       const modeTrigger = controls.getByTestId("draft-execution-mode");
       await modeTrigger.click();
-      await page.getByRole("option", { name: "worktree/task", exact: true }).waitFor();
-      assert.equal(await page.getByRole("option").count(), 3);
+      assert.deepEqual(
+        await page.getByRole("option").allTextContents(),
+        mobile ? ["Source folders", "Worktree"] : ["源目录", "工作树"],
+      );
+      assert.equal(
+        await page.getByRole("option", { name: "worktree/task", exact: true }).count(),
+        0,
+      );
       assert.equal(
         await page
           .getByRole("option", { name: mobile ? "Existing worktree" : "已有工作树", exact: true })
@@ -213,9 +232,7 @@ test(
       );
       assert.equal(await controls.getByTestId("draft-execution-mode").isEnabled(), true);
       await controls.getByTestId("draft-execution-mode").click();
-      await page
-        .getByRole("option", { name: mobile ? "Worktree" : "独立工作树", exact: true })
-        .click();
+      await page.getByRole("option", { name: mobile ? "Worktree" : "工作树", exact: true }).click();
       await controls.getByTestId("worktree-base-trigger").waitFor();
       assert.equal(
         (await page.evaluate(() => globalThis.__worktreeFixture.draft())).existingBinding,
@@ -238,72 +255,63 @@ test(
   },
 );
 
-for (const entry of ["branch", "location"])
-  test(
-    `${entry} lookup cannot modify a draft after switching workspace identity`,
-    { timeout: 90000 },
-    async (t) => {
-      const { browser, port } = await startWorkflowProgressBrowser(t);
-      const page = await browser.newPage();
-      page.setDefaultTimeout(10000);
-      page.setDefaultNavigationTimeout(45000);
-      await page.goto(`http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?occupiedBranch`);
-      const controls = page.getByTestId("draft-execution-controls");
-      await controls
-        .getByTestId(entry === "branch" ? "git-branch-switcher-trigger" : "draft-execution-mode")
-        .click();
-      const candidate =
-        entry === "branch"
-          ? page.getByTestId("git-branch-row").filter({ hasText: "worktree/task" })
-          : page.getByRole("option", { name: "worktree/task", exact: true });
-      await candidate.waitFor();
-      await page.evaluate(() => {
-        globalThis.__worktreeFixture.holdList = true;
-      });
-      const count = await page.evaluate(
-        () => globalThis.__worktreeFixture.calls.filter((call) => call.method === "list").length,
-      );
-      await candidate.click();
-      await page.waitForFunction(
-        (count) =>
-          globalThis.__worktreeFixture.calls.filter((call) => call.method === "list").length >
-          count,
-        count,
-      );
-      await page.evaluate(() =>
-        globalThis.__worktreeFixture.chooseScope("other-workspace-identity"),
-      );
-      await page.evaluate(
-        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-      );
-      await page.evaluate(() => {
-        globalThis.__worktreeFixture.holdList = false;
-        globalThis.__worktreeFixture.releaseList();
-      });
-      await page.evaluate(
-        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-      );
-      assert.equal(await controls.getByTestId("draft-existing-worktree").count(), 0);
-      assert.equal(
-        (await page.evaluate(() => globalThis.__worktreeFixture.calls)).filter(
-          (call) => call.method === "switchBranch",
-        ).length,
-        0,
-      );
-      assert.equal(
-        (await page.evaluate(() => globalThis.__worktreeFixture.draft()))?.existingBinding,
-        undefined,
-      );
-      assert.equal(
-        (await page.evaluate(() => globalThis.__worktreeFixture.draft("other-workspace-identity")))
-          ?.existingBinding,
-        undefined,
-      );
-    },
-  );
+test(
+  "branch lookup cannot modify a draft after switching workspace identity",
+  { timeout: 90000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10000);
+    page.setDefaultNavigationTimeout(45000);
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?occupiedBranch`);
+    const controls = page.getByTestId("draft-execution-controls");
+    await controls.getByTestId("git-branch-switcher-trigger").click();
+    const candidate = page.getByTestId("git-branch-row").filter({ hasText: "worktree/task" });
+    await candidate.waitFor();
+    await page.evaluate(() => {
+      globalThis.__worktreeFixture.holdList = true;
+    });
+    const count = await page.evaluate(
+      () => globalThis.__worktreeFixture.calls.filter((call) => call.method === "list").length,
+    );
+    await candidate.click();
+    await page.waitForFunction(
+      (count) =>
+        globalThis.__worktreeFixture.calls.filter((call) => call.method === "list").length > count,
+      count,
+    );
+    await page.evaluate(() => globalThis.__worktreeFixture.chooseScope("other-workspace-identity"));
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    await page.evaluate(() => {
+      globalThis.__worktreeFixture.holdList = false;
+      globalThis.__worktreeFixture.releaseList();
+    });
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    assert.equal(await controls.getByTestId("draft-existing-worktree").count(), 0);
+    assert.equal(
+      (await page.evaluate(() => globalThis.__worktreeFixture.calls)).filter(
+        (call) => call.method === "switchBranch",
+      ).length,
+      0,
+    );
+    assert.equal(
+      (await page.evaluate(() => globalThis.__worktreeFixture.draft()))?.existingBinding,
+      undefined,
+    );
+    assert.equal(
+      (await page.evaluate(() => globalThis.__worktreeFixture.draft("other-workspace-identity")))
+        ?.existingBinding,
+      undefined,
+    );
+  },
+);
 
 test(
-  "registered external worktrees are directly selectable in branch switcher and execution mode menu",
+  "registered external worktrees are directly selectable in branch switcher without cluttering execution mode menu",
   { timeout: 90000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
@@ -316,6 +324,11 @@ test(
           `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?occupiedBranch&attachedExternal`,
         );
         const controls = page.getByTestId("draft-execution-controls");
+        await controls.getByTestId("draft-execution-mode").click();
+        assert.deepEqual(await page.getByRole("option").allTextContents(), ["源目录", "工作树"]);
+        assert.equal(await page.getByRole("option", { name: "external", exact: true }).count(), 0);
+        await page.keyboard.press("Escape");
+
         await controls.getByTestId("git-branch-switcher-trigger").click();
         await page.getByTestId("git-branch-row").filter({ hasText: "external" }).click();
         await controls
@@ -333,22 +346,9 @@ test(
           false,
         );
 
-        await controls.getByTestId("git-branch-switcher-trigger").click();
-        await page.getByTestId("git-branch-row").filter({ hasText: "L-GO" }).click();
-        await controls
-          .getByTestId("git-branch-switcher-trigger")
-          .getByText("L-GO", { exact: true })
-          .waitFor();
         await controls.getByTestId("draft-execution-mode").click();
-        await page.getByRole("option", { name: "external", exact: true }).click();
-        await controls
-          .getByTestId("git-branch-switcher-trigger")
-          .getByText("external", { exact: true })
-          .waitFor();
-        assert.deepEqual(
-          (await page.evaluate(() => globalThis.__worktreeFixture.draft())).existingBinding,
-          { bindingId: "external-binding" },
-        );
+        await page.getByRole("option", { name: "源目录", exact: true }).click();
+        await page.waitForFunction(() => !globalThis.__worktreeFixture.draft()?.existingBinding);
       } finally {
         await page.close();
       }
