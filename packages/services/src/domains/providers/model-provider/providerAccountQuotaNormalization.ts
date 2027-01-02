@@ -220,7 +220,7 @@ export function lastSuccessfulReading(
   };
 }
 
-function windowSource(window: ProviderAccountQuotaWindow): string {
+export function windowSource(window: ProviderAccountQuotaWindow): string {
   // 沿用原窗口身份，只比较原来源字段；不制造新 resource id、账期或覆盖水位。
   return JSON.stringify([
     /^window-|^group-|^bucket-/u.test(window.id) ? window.name : undefined,

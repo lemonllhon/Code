@@ -1,5 +1,13 @@
 import { RoutingError } from "./error.js";
-import type { RoutingFailureInfo } from "@lcode/shared/provider-routing";
+import {
+  cooldownStage,
+  cooldownStageHint,
+  isUnscopedRateLimit,
+  providerCooldownDelay,
+  type HttpCooldownFeedback,
+} from "./http-cooldown.js";
+import type { RoutingFailureInfo, RoutingWindow } from "@lcode/shared/provider-routing";
+import { compareQuotaRecovery, mergeQuotaHints } from "./quota-recovery.js";
 
 export interface RoutingRecoveryEntry {
   revision: number;
@@ -204,6 +212,7 @@ export class RoutingRecovery {
         phase: "cooling",
         revision: entry.revision + 1,
         retryAt: entry.retryAt,
+        ...(cooldownStage(entry.recoveryHint) ? { recoveryHint: entry.recoveryHint } : {}),
       };
       retired = true;
     }
@@ -216,15 +225,52 @@ export class RoutingRecovery {
   /** 证明内容由原 adapter 解释；恢复只改变冷却版本，绝不退款或清除额度借记。 */
   recoveryHint(key: string): string | undefined {
     const entry = this.get(key);
-    return entry?.phase === "cooling" ? entry.recoveryHint : undefined;
+    return entry?.phase === "cooling" && !cooldownStage(entry.recoveryHint)
+      ? entry.recoveryHint
+      : undefined;
   }
   recover(key: string, expectedHint: string): boolean {
     const entry = this.get(key);
-    if (!expectedHint || entry?.phase !== "cooling" || entry.recoveryHint !== expectedHint)
-      return false;
+    if (!expectedHint || !entry || this.recoveryHint(key) !== expectedHint) return false;
     this.state[key] = { revision: entry.revision + 1, retryAt: 0, phase: "healthy" };
     this.compact();
     return true;
+  }
+  observeQuotaRecovery(
+    key: string,
+    windows: readonly RoutingWindow[],
+    now: number,
+    readStartedAt?: number,
+  ): boolean {
+    const entry = this.get(key);
+    if (entry?.phase !== "cooling" || !entry.recoveryHint) return false;
+    const hint = entry.recoveryHint;
+    const result = compareQuotaRecovery(hint, windows, now, readStartedAt);
+    if (result === true) return this.recover(key, hint);
+    if (result) entry.recoveryHint = result;
+    return false;
+  }
+  failHttp(
+    permit: RoutingRecoveryPermit,
+    keys: readonly string[],
+    now: number,
+    feedback: HttpCooldownFeedback,
+    recoveryHint?: string,
+  ): void {
+    if (!isUnscopedRateLimit(feedback)) {
+      this.fail(permit, keys, now + providerCooldownDelay(feedback), recoveryHint);
+      return;
+    }
+    for (const key of keys) {
+      // 只有取得本代探测许可的请求能升级退避。首轮并发失败仍按同一档合并截止时间。
+      const failures = cooldownStage(this.matches(permit, key)?.recoveryHint);
+      this.fail(
+        permit,
+        [key],
+        now + providerCooldownDelay(feedback, failures),
+        cooldownStageHint(failures),
+      );
+    }
   }
   fail(
     permit: RoutingRecoveryPermit,
@@ -243,7 +289,11 @@ export class RoutingRecovery {
       if (previous?.phase === "cooling" && previous.failedFrom === permit.versions[key]) {
         previous.retryAt = Math.max(previous.retryAt, retryAt);
         // 并发非额度故障不能被另一个请求的额度恢复证明清除。
-        if (previous.recoveryHint !== recoveryHint) delete previous.recoveryHint;
+        if (previous.recoveryHint !== recoveryHint) {
+          const merged = mergeQuotaHints(previous.recoveryHint, recoveryHint);
+          if (merged) previous.recoveryHint = merged;
+          else delete previous.recoveryHint;
+        }
         continue;
       }
       if ((previous?.revision ?? 0) !== permit.versions[key]) continue;
@@ -261,6 +311,7 @@ export class RoutingRecovery {
     if (entry.outcome === "success") {
       entry.phase = "healthy";
       entry.retryAt = 0;
+      delete entry.recoveryHint;
       entry.revision++;
       delete entry.probe;
     } else if (entry.outcome === "failed" || entry.outcome === "cancelled") {

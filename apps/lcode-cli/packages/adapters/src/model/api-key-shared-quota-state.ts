@@ -7,14 +7,24 @@ import {
   MAX_MONTHLY_QUOTA_DELAY_MS,
   MAX_RATE_LIMIT_DELAY_MS,
 } from "@lcode/provider";
+import { uniqueQuotaResources } from "./api-key-quota-recovery.js";
 const amount = z.number().finite().nonnegative();
 const identifier = z.string().min(1).max(256);
 const counts = z.record(z.string(), amount);
 const windowSchema = apiKeyQuotaSnapshotSchema.shape.windows.element.extend({
   resourceId: z.string().min(1).max(4096),
 });
-export const sharedWindowsSchema = z.array(windowSchema).max(100);
+export const sharedWindowsSchema = z
+  .array(windowSchema)
+  .max(100)
+  .refine(uniqueQuotaResources, "Duplicate quota resource");
+const privateWindows = {
+  keyWindows: sharedWindowsSchema.optional(),
+  modelWindows: sharedWindowsSchema.optional(),
+};
 export const sharedInputSchema = z.strictObject({
+  ...privateWindows,
+  quotaReadStartedAt: amount.optional(),
   providerId: z.string().min(1),
   poolId: identifier,
   explicitPool: z.boolean().optional(),
@@ -136,6 +146,7 @@ export function parseSharedQuotaState(input: unknown): SharedQuotaState {
 }
 export const sharedFeedbackSchema = z
   .strictObject({
+    ...privateWindows,
     outcome: z.enum(["success", "failed", "cancelled", "unknown"]).optional(),
     statusCode: z.number().int().min(400).max(599).optional(),
     quotaExhausted: z.boolean().optional(),
@@ -173,10 +184,12 @@ export const emptySharedQuotaState = (): SharedQuotaState => ({
 export const resourceKey = (window: { resourceId: string; instanceId: string }) =>
   JSON.stringify([window.resourceId, window.instanceId]);
 export function expireUnsent(state: SharedQuotaState, now: number): void {
+  // 取消会回收已无人引用的健康版本。整批都要带上其他在途许可，防止旧拒绝重新锁住刚恢复的 Key。
+  let recovery: RoutingRecovery | undefined;
   for (const lease of Object.values(state.leases))
     if (lease.state === "reserved" && lease.expiresAt <= now) {
       lease.state = "expired";
-      if (lease.recoveryPermit) new RoutingRecovery(state.recovery).cancel(lease.recoveryPermit);
+      if (lease.recoveryPermit) (recovery ??= sharedRecovery(state)).cancel(lease.recoveryPermit);
     }
 }
 export function sharedHeld(state: SharedQuotaState, key: string): number {
@@ -198,16 +211,22 @@ export function sharedHeld(state: SharedQuotaState, key: string): number {
   }
   return total;
 }
+export function poolRecoveryWindows(state: SharedQuotaState) {
+  return Object.values(state.current).map((key) => state.resources[key]!.window);
+}
 export function mergeSharedWindows(
   state: SharedQuotaState,
   windows: z.infer<typeof windowSchema>[],
   coverage?: number,
+  now = Date.now(),
+  readStartedAt?: number,
 ): void {
   if (
     coverage !== undefined &&
     (!Number.isSafeInteger(coverage) || coverage < 0 || coverage > state.sequence)
   )
     throw new RoutingError("owner-stale");
+  const observed: string[] = [];
   for (const input of windows) {
     const key = resourceKey(input),
       previous = state.resources[key];
@@ -227,14 +246,15 @@ export function mergeSharedWindows(
     const { coversThroughSeq: _localWatermark, ...window } = input;
     if (coverage !== undefined && coverage < (previous?.coveredThrough ?? 0))
       throw new RoutingError("owner-stale");
-    const remaining =
-      coverage !== undefined && coverage > (previous?.coveredThrough ?? 0)
-        ? window.remaining
-        : previous?.window.remaining === undefined
-          ? window.remaining
-          : window.remaining === undefined
-            ? previous.window.remaining
-            : Math.min(previous.window.remaining, window.remaining);
+    // 同账期无更新覆盖证明时，只能收紧余额和已用百分比；百分比单独出现也适用。
+    const advanced = coverage !== undefined && coverage > (previous?.coveredThrough ?? 0);
+    if (previous && !advanced) {
+      if (previous.window.remaining !== undefined)
+        window.remaining = Math.min(previous.window.remaining, window.remaining ?? Infinity);
+      if (previous.window.usedPercent !== undefined)
+        window.usedPercent = Math.max(previous.window.usedPercent, window.usedPercent ?? 0);
+    }
+    const { remaining } = window;
     const blind = !active ? state.unassigned?.[window.unit ?? ""] : undefined;
     const foldedThrough = previous?.foldedThrough ?? blind?.through ?? 0;
     const coveredThrough = Math.max(previous?.coveredThrough ?? 0, coverage ?? 0);
@@ -245,10 +265,11 @@ export function mergeSharedWindows(
           ? false
           : (previous?.foldedUnknown ?? blind?.unknown ?? false),
       foldedThrough,
-      window: { ...window, ...(remaining !== undefined ? { remaining } : {}) },
-      coveredThrough: Math.max(previous?.coveredThrough ?? 0, coverage ?? 0),
+      window,
+      coveredThrough,
     };
     if (window.kind === "informational") continue;
+    if (!previous || window.revision > previous.window.revision) observed.push(key);
     // 响应头新增窗口也必须约束原在途请求；否则先用空快照派发可漏掉整笔消费。
     for (const lease of Object.values(state.leases)) {
       if (lease.state === "cancelled" || lease.state === "expired") continue;
@@ -274,5 +295,14 @@ export function mergeSharedWindows(
         : routingDemand(undefined, window.resourceId, window.unit, lease.actualTokens);
       if (actual !== undefined && !Object.hasOwn(lease.actual, key)) lease.actual[key] = actual;
     }
+  }
+  // 只让本次实际更新的当前窗口作证；无关刷新不能给迟到的旧响应补上新的读取时间。
+  if (observed.length && state.recovery.pool?.recoveryHint) {
+    const updates = observed
+      .filter(
+        (key) => state.current[JSON.stringify(state.resources[key]!.window.resourceId)] === key,
+      )
+      .map((key) => state.resources[key]!.window);
+    sharedRecovery(state).observeQuotaRecovery("pool", updates, now, readStartedAt);
   }
 }

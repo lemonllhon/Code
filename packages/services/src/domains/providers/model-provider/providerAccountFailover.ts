@@ -6,14 +6,11 @@ import {
   type RoutingRecoveryPermit,
   type RoutingRequest,
   type RoutingScheduler,
+  type HttpCooldownFeedback,
 } from "@lcode/provider";
 import { PROVIDER_ROUTING_FAILOVER_HEADER } from "@lcode/shared";
 import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
-import {
-  codexCreditHint,
-  codexCreditResponse,
-  observeZcodePlanRefusal,
-} from "./providerAccountCreditRecovery.js";
+import { codexCreditResponse, observeZcodePlanRefusal } from "./providerAccountCreditRecovery.js";
 
 type Cached = ReturnType<ProviderAccountQuotas["peek"]>;
 const MAX_REST = 35 * 86400000;
@@ -82,7 +79,12 @@ async function readQuotaBodyFacts(
       value?.base_resp?.status_code,
     ].some((candidate) => {
       const code = normalizeCode(candidate);
-      return code !== undefined && ACCOUNT_QUOTA_EXHAUSTION_CODES.has(code);
+      // 真实 OAuth 账号提供重置时间时可确认归属。只返回 usage_limit_reached 的网关仍走渠道探测。
+      return (
+        code !== undefined &&
+        (ACCOUNT_QUOTA_EXHAUSTION_CODES.has(code) ||
+          (code === "usage_limit_reached" && resetAt !== undefined))
+      );
     });
     return { resetAt, quotaExhaustedCode };
   } catch {
@@ -143,12 +145,14 @@ export async function normalizeAccountQuotaResponse(
   if (response.status === 429 && !readRateLimitScope(response.headers)) {
     const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
     if (!contentType || contentType.includes("json") || contentType.includes("text/plain")) {
-      const { quotaExhaustedCode } = await readQuotaBodyFacts(response, now);
+      const { quotaExhaustedCode, resetAt } = await readQuotaBodyFacts(response, now);
       if (quotaExhaustedCode) {
         const headers = new Headers(response.headers);
         headers.delete(CREDIT_MARKER);
         headers.delete(PROVIDER_ROUTING_FAILOVER_HEADER);
         headers.set("x-lcode-rate-limit-scope", "key");
+        if (resetAt !== undefined)
+          headers.set("x-lcode-quota-reset-at", String(Math.ceil(resetAt)));
         if (
           !headers.has("retry-after") &&
           !headers.has("retry-after-ms") &&
@@ -232,33 +236,31 @@ export function recordAccountRejection(input: {
   >;
   resources: { account: string; provider: string; model: string; shared: string[] };
   affected: (scope: string | undefined, status: number) => string[];
-  quota: () => Cached;
+  failHttp: (feedback: HttpCooldownFeedback) => void;
   now: number;
   flags?: { requestRejected?: boolean; modelRefused?: boolean };
 }): void {
   const { channel, account, model, response, recovery, permit, blocked, resources, now, flags } =
     input;
   const scope = readRateLimitScope(response.headers);
-  if ([401, 402, 403].includes(response.status) && scope && scope !== "key") {
+  if ([401, 403].includes(response.status) && scope && scope !== "key") {
     // 明确的请求拒绝不能禁用凭据；其余范围只登记对应资源，避免波及同账号的其他模型。
     if (scope !== "request" && !flags?.requestRejected)
       recovery.fail(
         permit,
         input.affected(scope, response.status),
-        now +
-          (response.status === 402
-            ? resolveCreditFailureDelayMs(channel, response, now)
-            : readRateLimitHint(response.headers, now).delayMs),
+        now + readRateLimitHint(response.headers, now).delayMs,
       );
     return;
   }
   if (response.status === 402) {
-    recovery.fail(
-      permit,
-      [resources.account],
-      now + resolveCreditFailureDelayMs(channel, response, now),
-      channel === "codex" ? codexCreditHint(input.quota()) : undefined,
-    );
+    if (scope === "request" || (flags?.requestRejected && scope && scope !== "key")) return;
+    input.failHttp({
+      statusCode: 402,
+      rateLimitScope: scope ?? "key",
+      retryAfterMs: resolveCreditFailureDelayMs(channel, response, now),
+    });
+    return;
   }
   const zcodeHandled = observeZcodePlanRefusal(
     channel,
@@ -286,11 +288,14 @@ export function recordAccountRejection(input: {
     });
   }
   if (!zcodeHandled && (response.status === 429 || response.status >= 500)) {
-    recovery.fail(
-      permit,
-      input.affected(readRateLimitScope(response.headers), response.status),
-      now + readRateLimitHint(response.headers, now).delayMs,
-    );
+    // hint.scope 缺省会回填 provider，不能因此把中转的未知范围 429 当作明确渠道限流。
+    const hint = readRateLimitHint(response.headers, now);
+    input.failHttp({
+      statusCode: response.status,
+      rateLimitScope: scope,
+      retryAfterMs: hint.delayMs,
+      quotaResetAt: hint.resetAt,
+    });
   }
 }
 

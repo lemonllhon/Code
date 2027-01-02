@@ -56,6 +56,7 @@ export interface QuotaHost {
     shared?: boolean,
   ): Promise<T>;
   closed(): boolean;
+  observeQuotaRead?(account: StoredAccount): void;
   observeUsage?(
     account: StoredAccount,
     signal: AbortSignal,

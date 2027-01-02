@@ -6,6 +6,12 @@ import { RoutingScheduler } from "./scheduler.js";
  * 缺省策略为 reliable-first；OAuth invocation 携带 Token 上界和兼容键，未确认流不按 TTL 淘汰。
  * 完整事件顺序见 specs/provider-routing-hardening.md，domain 不实现文件锁或 HTTP。
  * 冷却到期只允许同资源一个 probe，finish 与归一 success 共同确认恢复。
+ * HTTP 失败沿 RoutingRecovery.failHttp 传入原始限流范围、重试延迟及明确额度事实。
+ * 未指定范围的普通 429 仍阻断整条渠道，首次最多 30 秒，由同一个 owner 记录探测失败次数。
+ * 未启用调度的兼容窗口可用 providerCooldownDelay(feedback) 计算首次等待时长。
+ * 对有明确归属的额度拒绝，把 quotaRecoveryHint(windows, now) 随失败传入。
+ * 原调度器只对同一身份的可信新窗口调用 observeQuotaRecovery，不能借此清空消费或切换账号。
+ * 私有 Key 和模型窗口通过独立字段流转，文件 owner 只作恢复比对，不把私有额度记入共享账本。
  * adapter 可在 fail 中提供有界恢复证明基线；更新的权威事实才能用 recoveryHint/recover 提前解除对应冷却。
  * recover 按证明和版本 CAS，拒绝迟到故障；不改变 ledger 或未知消费，混合故障使证明失效。
  * 已确认物理结束的取消退回 cooling 并保留未知借记；unknown/未结束仍阻断，不按 TTL 清除。

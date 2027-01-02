@@ -1,4 +1,10 @@
-import { MAX_RATE_LIMIT_DELAY_MS, readRateLimitHint, readRateLimitScope } from "@lcode/provider";
+import {
+  MAX_RATE_LIMIT_DELAY_MS,
+  providerCooldownDelay,
+  readRateLimitHint,
+  readRateLimitScope,
+  type SharedQuotaFeedback,
+} from "@lcode/provider";
 import type { ApiKeyObserveOptions } from "./api-key-lease.js";
 
 /** 单把 API Key 明确余额/额度耗尽且未返回重置时间时的默认冷却时长（5 分钟）。 */
@@ -85,7 +91,7 @@ export async function detectApiKeyQuotaExhaustion(response: Response): Promise<b
   }
 }
 
-export function resolveApiKeyQuotaCooldown(
+function resolveApiKeyQuotaCooldown(
   headers: Pick<Headers, "get" | "has">,
   status: number,
   wallNow = Date.now(),
@@ -105,6 +111,31 @@ export function resolveApiKeyQuotaCooldown(
   };
 }
 
+/** 普通 429 的推定范围与上游明确声明的 provider 不能混用，否则整个渠道可能被一条长等待锁住。 */
+export function apiKeyHttpFeedback(
+  status: number,
+  headers: Headers,
+  options: ApiKeyObserveOptions | undefined,
+  explicitPool: boolean,
+  now = Date.now(),
+): SharedQuotaFeedback & { retryAfterMs: number } {
+  const quotaExhausted = status === 402 || options?.quotaExhausted === true;
+  const statusCode = quotaExhausted && status < 400 ? 402 : status;
+  const explicitScope = readRateLimitScope(headers);
+  const hint = quotaExhausted
+    ? resolveApiKeyQuotaCooldown(headers, statusCode, now)
+    : readRateLimitHint(headers, now);
+  return {
+    statusCode,
+    ...(quotaExhausted ? { quotaExhausted: true } : {}),
+    retryAfterMs: hint.delayMs,
+    ...(hint.resetAt === undefined ? {} : { quotaResetAt: hint.resetAt }),
+    rateLimitScope: quotaExhausted
+      ? (explicitScope ?? (explicitPool ? "pool" : "key"))
+      : explicitScope,
+  };
+}
+
 export function resolveApiKeyObservePolicy(input: {
   status: number;
   headers: Headers;
@@ -115,9 +146,11 @@ export function resolveApiKeyObservePolicy(input: {
   now: number;
 }):
   | "revoke"
+  | "request"
   | undefined
   | {
       scope: string;
+      feedback: SharedQuotaFeedback;
       delayMs: number;
       resetAt?: number;
       affected?: string;
@@ -133,19 +166,17 @@ export function resolveApiKeyObservePolicy(input: {
     !(input.routed && input.status >= 500 && input.status <= 599)
   )
     return;
-  const explicitScope = readRateLimitScope(input.headers);
+  const feedback = apiKeyHttpFeedback(
+    input.status,
+    input.headers,
+    input.options,
+    Boolean(input.quotaPoolId),
+    input.now,
+  );
+  const scope = feedback.rateLimitScope ?? (input.status === 429 ? "provider" : "model");
   // 只有凭据本身失效才摘除整把 Key；请求级拒绝不改变健康度，其他作用域只隔离相关资源。
-  if (explicitScope === "request") return;
-  if (auth && !quotaExhausted && (!explicitScope || explicitScope === "key")) return "revoke";
-  const hint = readRateLimitHint(input.headers, input.now);
-  const scope = quotaExhausted
-    ? (explicitScope ?? (input.quotaPoolId ? "pool" : "key"))
-    : !explicitScope && input.status !== 429
-      ? "model"
-      : hint.scope;
-  const { delayMs, resetAt } = quotaExhausted
-    ? resolveApiKeyQuotaCooldown(input.headers, input.status, input.now)
-    : hint;
+  if (scope === "request") return "request";
+  if (auth && !quotaExhausted && (!feedback.rateLimitScope || scope === "key")) return "revoke";
   const affected =
     scope === "key"
       ? input.resources.key
@@ -157,8 +188,9 @@ export function resolveApiKeyObservePolicy(input: {
   const poolScoped = (scope === "pool" || scope === "shared") && Boolean(input.quotaPoolId);
   return {
     scope,
-    delayMs,
-    resetAt,
+    feedback,
+    delayMs: input.routed ? feedback.retryAfterMs : providerCooldownDelay(feedback),
+    resetAt: feedback.quotaResetAt,
     affected,
     rejected:
       (quotaExhausted || input.status === 429 || auth) &&

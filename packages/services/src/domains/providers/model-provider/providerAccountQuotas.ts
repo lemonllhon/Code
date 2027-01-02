@@ -358,6 +358,14 @@ export class ProviderAccountQuotas {
       lastReady,
       value,
     });
+    if (value.status === "ready" && !value.stale && !value.partial) {
+      // 拒绝与下一次发送间可能发生多次刷新。同步交给唯一调度器，观察失败不能回滚真实额度。
+      try {
+        this.host.observeQuotaRead?.(latest);
+      } catch {
+        log.warn(undefined, "额度恢复核验失败，保留原冷却", { channelId });
+      }
+    }
     if (retryable)
       log.warn(undefined, "额度读取暂不可验证，路由将在退避后自动刷新", {
         channelId,

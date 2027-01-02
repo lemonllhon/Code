@@ -1,4 +1,4 @@
-import { applySharedRecoveryFeedback } from "./api-key-shared-quota-feedback.js";
+import { applySharedRecoveryFeedback, settleSharedUsage } from "./api-key-shared-quota-feedback.js";
 import {
   claimSharedProbe,
   cancelSharedProbes,
@@ -30,6 +30,7 @@ import {
   emptySharedQuotaState,
   expireUnsent,
   mergeSharedWindows,
+  poolRecoveryWindows,
   resourceKey,
   sharedHeld,
   sharedInputSchema,
@@ -40,8 +41,8 @@ import {
   type SharedQuotaState,
 } from "./api-key-shared-quota-state.js";
 
-const MAX_ISSUED_AT_SKEW_MS = 5000;
-const DEFAULT_CAPACITY = 4096,
+const MAX_ISSUED_AT_SKEW_MS = 5000,
+  DEFAULT_CAPACITY = 4096,
   RESERVATION_TTL_MS = 30_000,
   MAX_FILE_BYTES = 8 * 1024 * 1024;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -150,19 +151,22 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
           }
           if (Object.keys(state.leases).length >= this.capacity)
             throw new RoutingError("quota-owner-capacity");
-          mergeSharedWindows(state, parsed.windows);
+          mergeSharedWindows(
+            state,
+            parsed.windows,
+            undefined,
+            this.now(),
+            parsed.quotaReadStartedAt,
+          );
           if (Object.keys(state.resources).length > DEFAULT_CAPACITY)
             throw new RoutingError("quota-owner-capacity");
           const demands: Record<string, number> = {};
           const explicitPool = parsed.explicitPool ?? !parsed.poolId.startsWith("key:");
           const quotaScope = explicitPool ? ("pool" as const) : ("key" as const);
           // 完整约束由文件 owner 提供；新进程的空快照不能漏掉已确认长窗。
-          for (const window of Object.values(state.current).map(
-            (key) => state.resources[key]!.window,
-          )) {
+          for (const window of poolRecoveryWindows(state)) {
             if (window.kind === "informational") continue;
-            const key = resourceKey(window),
-              current = state.resources[key]!.window;
+            const key = resourceKey(window);
             const held = sharedHeld(state, key);
             const tokens = parsed.request.tokens;
             const demand = routingDemand(
@@ -172,7 +176,7 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
               tokens,
             );
             assertSharedWindow({
-              window: current,
+              window,
               demand,
               held,
               now: this.now(),
@@ -181,7 +185,7 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
               scope: quotaScope,
               probe: claimSharedProbe(
                 state,
-                current,
+                window,
                 leaseId,
                 this.now(),
                 demand === undefined ||
@@ -189,8 +193,8 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
               ),
             });
             if (demand !== undefined) demands[key] = demand;
-            else if (sharedNeedsProbe(current, this.now()) && current.remaining !== undefined)
-              demands[key] = current.remaining;
+            else if (sharedNeedsProbe(window, this.now()) && window.remaining !== undefined)
+              demands[key] = window.remaining;
           }
           assertMissingHardReserveRules(parsed.reserveRules, state, quotaScope);
           // 跨进程也按真实租约动态记账；不能让旧 maxInFlight 再次把本地并发转换为模型重试。
@@ -207,6 +211,7 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
             leaseId,
             this.now(),
             explicitPool,
+            parsed,
           );
           if (Object.keys(state.recovery).length > DEFAULT_CAPACITY)
             throw new RoutingError("quota-owner-capacity");
@@ -336,10 +341,10 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
     tokens?: RoutingTokens,
     feedback?: SharedQuotaFeedback,
   ): Promise<void> {
-    const parsedFeedback = sharedFeedbackSchema.safeParse(feedback ?? {});
-    if (!parsedFeedback.success) return Promise.reject(new RoutingError("invalid-usage"));
+    const observation = sharedFeedbackSchema.safeParse(feedback ?? {}).data;
     // SDK 的部分反馈会显式携带 undefined；缺失量须保持未知，不能当非法值或零消费。
     if (
+      !observation ||
       Object.values(actual).some((n) => !Number.isFinite(n) || n < 0) ||
       Object.values(tokens ?? {}).some((n) => n !== undefined && (!Number.isFinite(n) || n < 0))
     )
@@ -349,27 +354,10 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
       "usage",
       () =>
         this.mutate(handle, (lease, state) => {
-          applySharedRecoveryFeedback(state, lease, parsedFeedback.data, this.now());
-          if (
-            Object.values(tokens ?? {}).some((value) => value !== undefined) ||
-            Object.keys(actual).length
-          )
-            lease.feedbackComplete = true;
-          if (tokens) {
-            const accepted = (lease.actualTokens ??= {});
-            for (const field of ["input", "output", "total"] as const)
-              if (tokens[field] !== undefined && !Object.hasOwn(accepted, field))
-                accepted[field] = tokens[field];
-          }
-          for (const key of new Set([...Object.keys(lease.demands), ...(lease.watched ?? [])])) {
-            const window = state.resources[key]!.window;
-            const value = Object.hasOwn(actual, window.resourceId)
-              ? actual[window.resourceId]
-              : routingDemand(undefined, window.resourceId, window.unit, lease.actualTokens);
-            if (value !== undefined && !Object.hasOwn(lease.actual, key)) lease.actual[key] = value;
-          }
+          applySharedRecoveryFeedback(state, lease, observation, this.now());
+          settleSharedUsage(state, lease, actual, tokens);
         }),
-      parsedFeedback.data,
+      observation,
     );
   }
   observe(
@@ -377,13 +365,28 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
     poolId: string,
     windows: readonly RoutingWindow[],
     coversThroughSeq?: number,
+    readStartedAt?: number,
   ): Promise<void> {
     sharedInputSchema.shape.providerId.parse(providerId);
     sharedInputSchema.shape.poolId.parse(poolId);
     const parsed = sharedWindowsSchema.parse(windows);
     return this.transaction(hash([providerId, poolId]), (state) =>
-      mergeSharedWindows(state, parsed, coversThroughSeq),
+      mergeSharedWindows(state, parsed, coversThroughSeq, this.now(), readStartedAt),
     );
+  }
+  observePrivateQuota(
+    providerId: string,
+    poolId: string,
+    keyId: string,
+    windows: readonly RoutingWindow[],
+  ): Promise<void> {
+    sharedInputSchema.shape.providerId.parse(providerId);
+    sharedInputSchema.shape.poolId.parse(poolId);
+    const key = "key:" + hash(sharedInputSchema.shape.keyId.parse(keyId));
+    const parsed = sharedWindowsSchema.parse(windows);
+    return this.transaction(hash([providerId, poolId]), (state) => {
+      sharedRecovery(state).observeQuotaRecovery(key, parsed, this.now());
+    });
   }
   async inspect(providerId: string, poolId: string) {
     const provider = await this.providerGate.inspect(providerId);

@@ -1,6 +1,8 @@
 export { RoutingScheduler, type RoutingReservation } from "./scheduler.js";
 export { readRoutingCacheFacts, type RoutingCacheFacts } from "./cache-facts.js";
 export { RoutingError } from "./error.js";
+export { providerCooldownDelay, type HttpCooldownFeedback } from "./http-cooldown.js";
+export { quotaRecoveryHint, readQuotaRecoveryExtra } from "./quota-recovery.js";
 export {
   RoutingRecovery,
   type RoutingRecoveryEntry,

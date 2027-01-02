@@ -1,5 +1,5 @@
 import type { Logger } from "@lcode/contracts";
-import { readRateLimitHint } from "@lcode/provider";
+import { MAX_RATE_LIMIT_DELAY_MS, readRateLimitHint, readRateLimitScope } from "@lcode/provider";
 import {
   PROVIDER_ROUTING_FAILOVER_HEADER,
   type RoutingFailureInfo,
@@ -23,7 +23,11 @@ export function routingFailure(
   cancelled = false,
 ): RoutingUsage {
   const values = new Headers(headers);
-  const scope = values.get("x-lcode-rate-limit-scope")?.trim().toLowerCase();
+  const hint = readRateLimitHint(values);
+  // 流内失败可能没有物理 429 回执。反馈协议只传时长和范围，须保留明确的额度期限约束。
+  const scope =
+    readRateLimitScope(values) ??
+    (statusCode === 429 && hint.resetAt !== undefined ? hint.scope : undefined);
   const codexCredit = statusCode === 402 && values.get("x-lcode-credit-exhausted") === "codex";
   const accountFailover = values.get(PROVIDER_ROUTING_FAILOVER_HEADER) === "account";
   return {
@@ -37,16 +41,9 @@ export function routingFailure(
     (statusCode === 402 && accountFailover) ||
     statusCode === 429 ||
     (statusCode !== undefined && statusCode >= 500)
-      ? { retryAfterMs: Math.min(86400000, readRateLimitHint(values).delayMs) }
+      ? { retryAfterMs: Math.min(MAX_RATE_LIMIT_DELAY_MS, hint.delayMs) }
       : {}),
-    ...(scope === "key" ||
-    scope === "shared" ||
-    scope === "pool" ||
-    scope === "model" ||
-    scope === "provider" ||
-    scope === "request"
-      ? { rateLimitScope: scope }
-      : {}),
+    ...(scope ? { rateLimitScope: scope } : {}),
   };
 }
 

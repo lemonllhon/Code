@@ -14,8 +14,7 @@ import { sharedQuotaStateSchema } from "./api-key-shared-quota-state.js";
 import type { ApiKeySharedRecoveryOwner } from "./api-key-shared-recovery-owner.js";
 const CAPACITY = 4096,
   MAX_FILE_BYTES = 8 * 1024 * 1024,
-  RESERVATION_TTL_MS = 30000,
-  FAILURE_BACKOFF_MS = 1000;
+  RESERVATION_TTL_MS = 30000;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const providerGateLeaseId = (poolKey: string, leaseId: string) => hash([poolKey, leaseId]);
 const leaseSchema = sharedQuotaStateSchema.shape.leases.valueType.pick({
@@ -234,11 +233,7 @@ export class ApiKeyProviderGate {
         const providerFailure =
           scope === "provider" || (feedback.statusCode === 429 && scope === undefined);
         if (providerFailure && feedback.statusCode !== undefined && feedback.statusCode >= 400)
-          recovery.fail(
-            permit,
-            ["provider"],
-            this.now() + (feedback.retryAfterMs ?? FAILURE_BACKOFF_MS),
-          );
+          recovery.failHttp(permit, ["provider"], this.now(), feedback);
         recovery.observe(permit, feedback.outcome, this.now());
       }
       try {

@@ -4,6 +4,7 @@ import {
   type RoutingRecovery,
   type RoutingRecoveryPermit,
   type RoutingWindow,
+  type SharedQuotaInput,
 } from "@lcode/provider";
 
 /** reserve 与 dispatch 共用同一硬门；派发前的新读数不能绕过先前保留线。 */
@@ -81,7 +82,13 @@ export function reserveSharedRecovery(
   leaseId: string,
   now: number,
   explicitPool: boolean,
+  input: SharedQuotaInput,
 ): RoutingRecoveryPermit {
+  // 私有窗口只交给对应资源的恢复许可，不能并入池余额。
+  if (input.keyWindows)
+    recovery.observeQuotaRecovery(keys[1], input.keyWindows, now, input.quotaReadStartedAt);
+  if (input.modelWindows)
+    recovery.observeQuotaRecovery(keys[2], input.modelWindows, now, input.quotaReadStartedAt);
   try {
     return recovery.reserve(keys, leaseId, now);
   } catch (error) {

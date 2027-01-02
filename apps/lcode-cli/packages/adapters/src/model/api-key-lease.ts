@@ -12,6 +12,7 @@ export interface ApiKeyLease {
   readonly canRotate: boolean;
   readonly sharedQuotaInput?: Omit<SharedQuotaInput, "providerId">;
   sharedQuotaWindows?(): readonly RoutingWindow[];
+  privateQuotaWindows?(): Pick<SharedQuotaInput, "keyWindows" | "modelWindows">;
   admit?(): Promise<boolean>;
   rollbackDispatch?(): Promise<void>;
   flushRouting?(): Promise<void>;

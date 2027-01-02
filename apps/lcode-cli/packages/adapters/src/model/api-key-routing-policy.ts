@@ -15,7 +15,11 @@ export function apiKeyRoutingPolicy(
   return policy;
 }
 
-/** 私有额度由调度器校验，文件 owner 只接收共享约束和本次实际预留的身份。 */
+export function apiKeyPoolId(key: ProviderApiKey): string {
+  return key.routing?.quotaPoolId ?? "key:" + createHash("sha256").update(key.id).digest("hex");
+}
+
+/** 私有额度由调度器校验，文件 owner 只能将 windows 作为共享约束。 */
 export function buildApiKeySharedQuotaInput(
   key: ProviderApiKey,
   context: RoutingRequest,
@@ -28,7 +32,7 @@ export function buildApiKeySharedQuotaInput(
   const { attemptId, scopeKey, modelKey, tokens, demands } = context;
   return {
     explicitPool: Boolean(poolId),
-    poolId: poolId ?? "key:" + createHash("sha256").update(key.id).digest("hex"),
+    poolId: apiKeyPoolId(key),
     reserveRules: policy?.reserveRules?.filter(
       (rule) =>
         !candidateWindows.some((window) => !window.shared && window.resourceId === rule.resourceId),

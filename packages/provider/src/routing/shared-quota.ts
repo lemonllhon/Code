@@ -4,8 +4,15 @@ import type {
   RoutingTokens,
   ProviderRoutingPolicy,
 } from "@lcode/shared/provider-routing";
+/** 私有窗口只用于核实对应资源的额度恢复。不能计入共享池或改变已记账用量。 */
+interface PrivateRecoveryWindows {
+  keyWindows?: readonly RoutingWindow[];
+  modelWindows?: readonly RoutingWindow[];
+}
 /** 共享额度 owner 的窄端口；Scheduler 不依赖任何 IO 实现。 */
-export interface SharedQuotaInput {
+export interface SharedQuotaInput extends PrivateRecoveryWindows {
+  /** 保留响应窗口首次读取的起点，重新准入不能把旧请求伪装成新读取。 */
+  quotaReadStartedAt?: number;
   providerId: string;
   poolId: string;
   /** 池名允许用户自定义，不能依赖前缀区分显式共享池与自动生成的单 Key 池。 */
@@ -61,7 +68,7 @@ export interface SharedQuotaView {
   recovery: { resource: string; revision: number; phase: string; retryAt?: number }[];
   resources: RoutingQuotaDiagnostic[];
 }
-export interface SharedQuotaFeedback {
+export interface SharedQuotaFeedback extends PrivateRecoveryWindows {
   outcome?: "success" | "failed" | "cancelled" | "unknown";
   statusCode?: number;
   /** 原响应中的明确额度业务码，不以 HTTP 400/403 本身推断余额。 */
@@ -89,6 +96,13 @@ export interface SharedQuotaCoordinator {
     poolId: string,
     windows: readonly RoutingWindow[],
     coversThroughSeq?: number,
+    readStartedAt?: number,
+  ): Promise<void>;
+  observePrivateQuota?(
+    providerId: string,
+    poolId: string,
+    keyId: string,
+    windows: readonly RoutingWindow[],
   ): Promise<void>;
   inspect(providerId: string, poolId: string): Promise<SharedQuotaView>;
 }

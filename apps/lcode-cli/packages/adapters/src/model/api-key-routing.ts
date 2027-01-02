@@ -9,6 +9,7 @@ import {
   type ProviderApiKey,
   type RoutingCandidate,
   type RoutingRequest,
+  type RoutingRecovery,
   type RoutingWindow,
   type RoutingFinish,
 } from "@lcode/provider";
@@ -20,14 +21,21 @@ import {
   buildApiKeySharedQuotaInput,
 } from "./api-key-routing-policy.js";
 import { prepareApiKeyIndex } from "./api-key-index-preparation.js";
+import { ApiKeyQuotaWindows, type ApiQuotaOwner } from "./api-key-quota-recovery.js";
 import type { ApiKeyAcquireExclusions } from "./api-key-acquisition.js";
 const WORK_QUANTUM = 4096;
 /** 原池内的投影；共享资源身份由配置明确声明，不从显示名称或 URL 猜测。 */
 export class ApiKeyRouting {
+  readonly windows: ApiKeyQuotaWindows;
+  private readonly coordinated: boolean;
   constructor(
-    private readonly coordinated = false,
-    private readonly now: () => number = Date.now,
-  ) {}
+    recovery: RoutingRecovery,
+    private readonly now: () => number,
+    quota?: ApiQuotaOwner,
+  ) {
+    this.coordinated = Boolean(quota);
+    this.windows = new ApiKeyQuotaWindows(recovery, now, quota);
+  }
   private scheduler?: RoutingScheduler;
   private signature?: string;
   private configured = false;
@@ -35,7 +43,6 @@ export class ApiKeyRouting {
   private keys: readonly ProviderApiKey[] = [];
   private readonly byId = new Map<string, ProviderApiKey>();
   private readonly pools = new Set<string>();
-  private readonly windows = new Map<string, RoutingWindow[]>();
   private revision = 0;
   private readonly cacheFacts = new Map<string, RoutingCacheFacts>();
   private catalogIds?: readonly string[];
@@ -190,24 +197,38 @@ export class ApiKeyRouting {
     }
     const chosen = this.candidate(lease.routeId, context.modelKey);
     const selectedKey = this.byId.get(lease.routeId)!;
+    const privateQuotaWindows = () => this.windows.privateWindows(selectedKey.id, context.modelKey);
     // 首次响应才可能声明账号绑定；按本租约保存，避免被同 Key 并发响应的缓存声明覆盖。
     let responseCache: RoutingCacheFacts | undefined;
+    let responseWindows: RoutingWindow[] = [];
     return {
       ...lease,
       sharedQuotaInput: this.coordinated
-        ? buildApiKeySharedQuotaInput(
-            selectedKey,
-            localContext,
-            lease.createdAt,
-            chosen.windows,
-            this.sharedWindows(selectedKey.routing?.quotaPoolId),
-            this.policyInput,
-          )
+        ? {
+            ...buildApiKeySharedQuotaInput(
+              selectedKey,
+              localContext,
+              lease.createdAt,
+              chosen.windows,
+              this.windows.sharedWindows(selectedKey.routing?.quotaPoolId),
+              this.policyInput,
+            ),
+            ...privateQuotaWindows(),
+            quotaReadStartedAt: this.windows.readStartedAt(chosen.windows),
+          }
         : undefined,
-      sharedQuotaWindows: () => this.sharedWindows(selectedKey.routing?.quotaPoolId),
+      sharedQuotaWindows: () => responseWindows,
+      privateQuotaWindows,
       observeHeaders: (headers: Headers) => {
-        responseCache =
-          this.observe(lease.routeId, headers, selectedKey, context.modelKey) ?? responseCache;
+        const result = this.observe(
+          lease.routeId,
+          headers,
+          selectedKey,
+          context.modelKey,
+          lease.createdAt,
+        );
+        responseCache = result?.cache ?? responseCache;
+        responseWindows = result?.windows ?? [];
       },
       finish: (result: RoutingFinish) =>
         lease.finish({
@@ -226,42 +247,31 @@ export class ApiKeyRouting {
     };
   }
 
-  observeQuota(input: ApiKeyQuotaSnapshot): void {
-    this.applyQuota(input);
+  observeQuota(input: ApiKeyQuotaSnapshot) {
+    return this.windows.projectShared(this.applyQuota(input));
   }
-  private applyQuota(input: ApiKeyQuotaSnapshot, retainedOwner = false, modelKey?: string): void {
+  private applyQuota(
+    input: ApiKeyQuotaSnapshot,
+    retainedOwner = false,
+    modelKey?: string,
+    readStartedAt?: number,
+  ): RoutingWindow[] {
     const snapshot = apiKeyQuotaSnapshotSchema.parse(input);
     if (!retainedOwner && snapshot.keyId && !this.byId.has(snapshot.keyId))
       throw new Error("Unknown routing key");
     if (!retainedOwner && snapshot.poolId && !this.pools.has(snapshot.poolId))
       throw new Error("Unknown routing pool");
-    const owner = JSON.stringify(
-      snapshot.poolId
-        ? ["pool", snapshot.poolId]
-        : modelKey
-          ? ["model", snapshot.keyId, modelKey]
-          : ["key", snapshot.keyId],
-    );
-    const prior = this.windows.get(owner) ?? [];
-    const next = snapshot.windows.map((window) => ({
-      ...window,
-      shared: Boolean(snapshot.poolId),
-      coordinated: Boolean(snapshot.poolId) && this.coordinated,
-      resourceId: JSON.stringify([owner, window.resourceId]),
-    }));
-    const merged = new Map(prior.map((window) => [window.resourceId, window]));
-    for (const window of next) {
-      // 同一修订重放不能改写已确认余额，否则重复快照可绕过耗尽判断。
-      if ((merged.get(window.resourceId)?.revision ?? -1) >= window.revision) continue;
-      merged.set(window.resourceId, window);
-      this.scheduler?.observeQuota(window);
-    }
-    this.windows.set(owner, [...merged.values()]);
-    if (snapshot.keyId) this.scheduler?.touchDirectory(snapshot.keyId);
-    if (snapshot.poolId) this.scheduler?.touchQuotaGroup(snapshot.poolId);
+    const key = snapshot.keyId ? this.byId.get(snapshot.keyId) : undefined;
+    return this.windows.apply(snapshot, this.scheduler, key, modelKey, readStartedAt);
   }
 
-  observe(id: string, headers: Headers, retainedKey?: ProviderApiKey, modelKey?: string) {
+  observe(
+    id: string,
+    headers: Headers,
+    retainedKey?: ProviderApiKey,
+    modelKey?: string,
+    readStartedAt?: number,
+  ) {
     const key = retainedKey ?? this.byId.get(id);
     if (!key) return;
     const cache = readRoutingCacheFacts(headers, this.now());
@@ -271,16 +281,17 @@ export class ApiKeyRouting {
     }
     // 单模型或单 Key 的 0 余量不能覆盖同池的其他候选。请求级拒绝也不是额度读数。
     const scope = readRateLimitScope(headers);
-    if (scope === "request" || (scope === "model" && !modelKey)) return cache;
+    if (scope === "request" || (scope === "model" && !modelKey)) return { cache };
     const pool = scope === "key" || scope === "model" ? undefined : key.routing?.quotaPoolId;
     const windows = readRateLimitQuotaWindows(headers, this.now(), () => ++this.revision);
-    if (windows.length)
-      this.applyQuota(
-        { ...(pool ? { poolId: pool } : { keyId: id }), windows },
-        Boolean(retainedKey),
-        scope === "model" ? modelKey : undefined,
-      );
-    return cache;
+    if (!windows.length) return { cache };
+    const updates = this.applyQuota(
+      { ...(pool ? { poolId: pool } : { keyId: id }), windows },
+      Boolean(retainedKey),
+      scope === "model" ? modelKey : undefined,
+      readStartedAt,
+    );
+    return { cache, windows: this.windows.projectShared(updates) };
   }
 
   private candidate(id: string, modelKey?: string): RoutingCandidate {
@@ -309,11 +320,6 @@ export class ApiKeyRouting {
           ? { unavailable: "route-cooling" }
           : {}),
     };
-  }
-  sharedWindows(poolId?: string): RoutingWindow[] {
-    return (this.windows.get(JSON.stringify(["pool", poolId])) ?? []).map(
-      ({ shared: _shared, coordinated: _coordinated, ...window }) => window,
-    );
   }
   recoveryResources(id: string, modelKey?: string) {
     const key = JSON.stringify(["key", id]);

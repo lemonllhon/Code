@@ -12,6 +12,7 @@ import {
   routingUsageSchema,
   type ProviderAccountRelayOpen,
 } from "@lcode/shared";
+import { readRateLimitScope } from "@lcode/provider";
 import type { ProviderAccounts } from "./providerAccounts.js";
 import type { ProviderAccountRelayService } from "./providerAccountRelay.js";
 import type { DesktopApiKeyRelay } from "./desktopApiKeyRelay.js";
@@ -130,7 +131,11 @@ export function createProviderAccountRelaySource(
           "x-zcode-routing-strategy",
           "x-zcode-routing-reason",
         ] as const) {
-          const value = response.headers.get(key);
+          // 本地允许大小写混用。直接按小写枚举过滤会让远端把明确的单账号限流当成整条渠道限流。
+          const value =
+            key === "x-lcode-rate-limit-scope"
+              ? readRateLimitScope(response.headers)
+              : response.headers.get(key);
           // 辅助事实逐字段校验；未知限流头不能让严格 DTO 拒绝原本成功的模型响应。
           const parsed = providerAccountRelayHeadSchema.shape.headers.shape[key].safeParse(
             value ?? undefined,

@@ -1,5 +1,11 @@
-import type { SharedQuotaFeedback } from "@lcode/provider";
-import { sharedRecovery, type SharedQuotaState } from "./api-key-shared-quota-state.js";
+import { quotaRecoveryHint, routingDemand, type SharedQuotaFeedback } from "@lcode/provider";
+import type { RoutingTokens } from "@lcode/shared";
+import {
+  poolRecoveryWindows,
+  sharedRecovery,
+  type SharedQuotaState,
+} from "./api-key-shared-quota-state.js";
+import { isApiQuotaFailure } from "./api-key-quota-recovery.js";
 export function applySharedRecoveryFeedback(
   state: SharedQuotaState,
   lease: SharedQuotaState["leases"][string],
@@ -41,12 +47,48 @@ export function applySharedRecoveryFeedback(
                 (observed.statusCode === 402 && !observed.rateLimitScope)
               ? "key:"
               : "model:";
-      recovery.fail(
+      recovery.failHttp(
         lease.recoveryPermit,
         Object.keys(lease.recoveryPermit.versions).filter((key) => key.startsWith(prefix)),
-        now + (observed.retryAfterMs ?? 1000),
+        now,
+        observed,
+        prefix !== "provider" && isApiQuotaFailure(observed)
+          ? quotaRecoveryHint(
+              prefix === "pool"
+                ? poolRecoveryWindows(state)
+                : prefix === "key:"
+                  ? (observed.keyWindows ?? [])
+                  : (observed.modelWindows ?? []),
+              now,
+            )
+          : undefined,
       );
     }
     recovery.observe(lease.recoveryPermit, observed.outcome, now);
+  }
+}
+export function settleSharedUsage(
+  state: SharedQuotaState,
+  lease: SharedQuotaState["leases"][string],
+  actual: Readonly<Record<string, number>>,
+  tokens?: RoutingTokens,
+) {
+  if (
+    Object.values(tokens ?? {}).some((value) => value !== undefined) ||
+    Object.keys(actual).length
+  )
+    lease.feedbackComplete = true;
+  if (tokens) {
+    const accepted = (lease.actualTokens ??= {});
+    for (const field of ["input", "output", "total"] as const)
+      if (tokens[field] !== undefined && !Object.hasOwn(accepted, field))
+        accepted[field] = tokens[field];
+  }
+  for (const key of new Set([...Object.keys(lease.demands), ...(lease.watched ?? [])])) {
+    const window = state.resources[key]!.window;
+    const value = Object.hasOwn(actual, window.resourceId)
+      ? actual[window.resourceId]
+      : routingDemand(undefined, window.resourceId, window.unit, lease.actualTokens);
+    if (value !== undefined && !Object.hasOwn(lease.actual, key)) lease.actual[key] = value;
   }
 }

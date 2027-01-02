@@ -94,6 +94,7 @@ export class ProviderAccounts implements IProviderAccountService {
       this.#refreshOwner.run(account.connectionId, operation, shared),
     preferred: new Map<string, string>(),
     closed: () => this.#disposed,
+    observeQuotaRead: (account: StoredAccount): void => this.#routing.observeQuotaRead(account),
     observeUsage: (account: StoredAccount, signal: AbortSignal) =>
       readWorkBuddyUsageObservation(account, this.options.readUsage, signal),
   };

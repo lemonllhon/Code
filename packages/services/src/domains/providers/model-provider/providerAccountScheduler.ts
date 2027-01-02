@@ -6,6 +6,7 @@ import {
   type RoutingCacheFacts,
   type RoutingCandidate,
   type ProviderRoutingPolicy,
+  type HttpCooldownFeedback,
 } from "@lcode/provider";
 import { planAccountRequest } from "./providerAccountRouting.js";
 import { routingInvocationSchema, type RoutingInvocation, type RoutingUsage } from "@lcode/shared";
@@ -20,7 +21,13 @@ import {
 import { ProviderRoutingFeedback } from "./providerRoutingFeedback.js";
 import { forgetAccountRoutingState } from "./providerAccountCleanup.js";
 import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
-import { codexCreditHint, recoverAccountCredit } from "./providerAccountCreditRecovery.js";
+import {
+  accountRecoveryKeys,
+  observeAccountQuota,
+  observeAccountQuotaRead,
+  recordAccountHttpFailure,
+} from "./providerAccountQuotaRecovery.js";
+import type { StoredAccount } from "./providerAccountStoreSchema.js";
 import {
   canFailoverOAuthRoute,
   isAccountRouteBlocked,
@@ -56,6 +63,11 @@ export class ProviderAccountScheduler {
     return true;
   }
 
+  observeQuotaRead(account: StoredAccount): void {
+    const cached = this.quotas.peek(account.connectionId, account.generation, account.routingEpoch);
+    observeAccountQuotaRead(this.recovery, account, cached, this.now());
+  }
+
   async reserve<T extends Account>(
     channel: string,
     routes: readonly Route<T>[],
@@ -84,17 +96,15 @@ export class ProviderAccountScheduler {
     const now = this.now(),
       demands: Record<string, number> = {};
     const providerKey = JSON.stringify(["provider", channel]);
-    if (routes.length && !this.recovery.available([providerKey], now))
+    const channelBlock = this.recovery.blockingInfo([providerKey], now);
+    if (routes.length && channelBlock)
       throw new RoutingError("route-cooling", {
         scope: "provider",
         phase: "admission",
         dispatch: "unsent",
-        retryAt: this.recovery.retryAt([providerKey]),
+        ...channelBlock,
       });
-    const recoveryKeys = new Map<
-      string,
-      { all: string[]; account: string; provider: string; model: string; shared: string[] }
-    >();
+    const recoveryKeys = new Map<string, ReturnType<typeof accountRecoveryKeys>>();
     const cacheKey = (id: string) =>
       JSON.stringify([
         channel,
@@ -113,7 +123,7 @@ export class ProviderAccountScheduler {
         account.generation,
         account.routingEpoch,
       );
-      const { windows, rateLimitAllowed } = providerAccountRoutingWindows(
+      const projection = providerAccountRoutingWindows(
         channel,
         account.connectionId,
         model,
@@ -121,32 +131,12 @@ export class ProviderAccountScheduler {
         demands,
         now,
       );
+      const { windows, rateLimitAllowed } = projection;
       const blocked = isBlocked(account, model, now);
-      const modelKey = JSON.stringify([
-        channel,
-        account.connectionId,
-        account.routingEpoch ?? 0,
-        model.protocol,
-        model.id,
-      ]);
-      const shared = windows
-        .filter((window) => window.shared)
-        .map((window) => JSON.stringify(["pool", window.resourceId]));
-      const accountKey = JSON.stringify([
-        "account",
-        channel,
-        account.connectionId,
-        account.routingEpoch ?? 0,
-      ]);
-      const all = [providerKey, accountKey, modelKey, ...shared];
-      recoverAccountCredit(channel, this.recovery, accountKey, cached, now);
-      recoveryKeys.set(account.connectionId, {
-        all,
-        account: accountKey,
-        provider: providerKey,
-        model: modelKey,
-        shared: shared.length ? shared : [providerKey],
-      });
+      const keys = accountRecoveryKeys(account, model, windows);
+      const { all } = keys;
+      observeAccountQuota(this.recovery, account, keys, projection, cached, now);
+      recoveryKeys.set(account.connectionId, keys);
       return {
         id: account.connectionId,
         generation: String(account.routingEpoch ?? 0),
@@ -175,6 +165,7 @@ export class ProviderAccountScheduler {
     );
     let accountFailover = false;
     let rejectionConfirmed = false;
+    let quotaHandled = false;
     let responseCache: RoutingCacheFacts | undefined;
     const original = entry.owner.reserve(candidates, input, plan.revision);
     const resources = recoveryKeys.get(original.routeId)!;
@@ -221,21 +212,24 @@ export class ProviderAccountScheduler {
         selectedAccount.generation,
         selectedAccount.routingEpoch,
       );
-    const creditFailure = (scope?: string) => {
-      const at = this.now();
-      this.recovery.fail(
+    const failHttp = (feedback: HttpCooldownFeedback) =>
+      recordAccountHttpFailure(
+        this.recovery,
         permit,
-        affected(scope ?? "key", 402),
-        at + resolveCreditFailureDelayMs(channel, undefined, at),
-        channel === "codex" && (!scope || scope === "key") ? codexCreditHint(quota()) : undefined,
+        selectedAccount,
+        selectedRoute.model,
+        resources,
+        quota(),
+        this.now(),
+        feedback,
       );
-    };
     const recordRejection = (
       account: T,
       response: Response,
       flags?: { requestRejected?: boolean; modelRefused?: boolean },
     ) => {
       rejectionConfirmed = isConfirmedAccountRejection(response);
+      quotaHandled = response.status === 429 || response.status === 402;
       recordAccountRejection({
         channel,
         account,
@@ -246,7 +240,7 @@ export class ProviderAccountScheduler {
         blocked: this.blocked,
         resources,
         affected,
-        quota,
+        failHttp,
         now: this.now(),
         flags,
       });
@@ -254,14 +248,16 @@ export class ProviderAccountScheduler {
     try {
       feedbackHandle = this.feedback.retain(JSON.stringify(context), (usage) => {
         const actualDemands = buildAccountActualDemands(selected.windows, usage);
-        if (usage.statusCode === 429 || (usage.statusCode !== undefined && usage.statusCode >= 500))
-          this.recovery.fail(
-            permit,
-            affected(usage.rateLimitScope, usage.statusCode),
-            this.now() + (usage.retryAfterMs ?? 1000),
-          );
-        if (usage.statusCode === 402 && usage.rateLimitScope !== "request")
-          creditFailure(usage.rateLimitScope);
+        // 驱动已按物理响应确认范围时，Runner 的缺省范围不能扩大冷却。保留流内业务错误的反馈。
+        const { statusCode: status, rateLimitScope: scope } = usage;
+        if (status && ((!quotaHandled && status === 429) || status >= 500)) failHttp(usage);
+        if (!quotaHandled && status === 402 && scope !== "request")
+          failHttp({
+            statusCode: 402,
+            rateLimitScope: scope ?? "key",
+            retryAfterMs:
+              usage.retryAfterMs ?? resolveCreditFailureDelayMs(channel, undefined, this.now()),
+          });
         lease.observeUsage({
           outcome: usage.outcome,
           statusCode: usage.statusCode,

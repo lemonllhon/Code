@@ -55,7 +55,7 @@ export class ApiKeyPool {
     private readonly quota?: { providerId: string; client: ApiKeySharedQuotaClient },
     private readonly recoveryNow: () => number = Date.now,
   ) {
-    this.routing = new ApiKeyRouting(Boolean(quota), this.recoveryNow);
+    this.routing = new ApiKeyRouting(this.recovery, this.recoveryNow, quota);
     this.keys = sourceKeys.filter((key) => key.enabled !== false && key.apiKey.trim().length > 0);
     this.ids = this.keys.map((key) => key.id);
     if (!this.keys.length) throw new Error("No enabled API key is configured");
@@ -142,11 +142,11 @@ export class ApiKeyPool {
     coversThroughSeq?: number,
   ): Promise<void> {
     if (!this.quota || !snapshot.poolId) throw new RoutingError("routing-capability-required");
-    this.observeRoutingQuota(snapshot);
+    const updates = this.routing.observeQuota(snapshot);
     await this.quota.client.coordinator.observe(
       this.quota.providerId,
       snapshot.poolId,
-      this.routing.sharedWindows(snapshot.poolId),
+      updates,
       coversThroughSeq,
     );
   }
@@ -245,6 +245,7 @@ export class ApiKeyPool {
         ? {
             sharedQuotaInput: reservation.sharedQuotaInput,
             sharedQuotaWindows: reservation.sharedQuotaWindows,
+            privateQuotaWindows: reservation.privateQuotaWindows,
           }
         : {}),
       ...(reservation
@@ -291,6 +292,7 @@ export class ApiKeyPool {
         if (reservation) reservation.observeHeaders(headers);
         else this.routing.observe(key.id, headers, undefined, context?.modelKey);
         if (rateObserved) return;
+        const now = this.recoveryNow();
         const decision = resolveApiKeyObservePolicy({
           status,
           headers,
@@ -298,10 +300,12 @@ export class ApiKeyPool {
           routed: Boolean(permit),
           quotaPoolId: key.routing?.quotaPoolId,
           resources,
-          now: this.recoveryNow(),
+          now,
         });
         if (!decision) return;
         rateObserved = true;
+        // 请求级拒绝也要记住已处理，防止最终回执丢失作用域后重复写成全渠道限流。
+        if (decision === "request") return;
         if (decision === "revoke") {
           rejected = true;
           this.failures.add(key.id);
@@ -310,7 +314,7 @@ export class ApiKeyPool {
         }
         if (permit) {
           if (decision.affected && !reservation?.sharedQuotaInput)
-            this.recovery.fail(permit, [decision.affected], this.recoveryNow() + decision.delayMs);
+            this.routing.windows.failHttp(permit, decision.affected, now, decision.feedback);
           if (decision.rejectedPoolId) rejectedPoolId = decision.rejectedPoolId;
           rejected = decision.rejected;
           this.routing.touch(key.id);

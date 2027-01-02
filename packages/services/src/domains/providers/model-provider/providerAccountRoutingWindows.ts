@@ -1,5 +1,6 @@
 import type { AuthModel } from "@lcode/provider-node";
 import type { RoutingWindow } from "@lcode/provider";
+import type { ProviderAccountQuotaWindow } from "@lcode/shared";
 import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
 
 function codexRateLimitAllowed(
@@ -29,81 +30,91 @@ export function providerAccountRoutingWindows(
   cached: ReturnType<ProviderAccountQuotas["peek"]>,
   demands: Record<string, number>,
   now: number,
-): { windows: RoutingWindow[]; rateLimitAllowed?: boolean } {
-  const rateLimitAllowed = codexRateLimitAllowed(channel, cached, now);
+) {
   // ZCode bucket 使用小写模型名；沿驱动同一规则匹配，避免漏掉实际限额。
   const matchesModel = (id: string) =>
     id === model.id ||
     ((channel === "zai" || channel === "bigmodel") && id.toLowerCase() === model.id.toLowerCase());
-  const windows: RoutingWindow[] = (cached?.value.windows ?? [])
-    .filter(
-      (window) =>
-        (!window.modelId || matchesModel(window.modelId)) &&
-        (!window.includedModelIds || window.includedModelIds.some(matchesModel)) &&
-        !window.excludedModelIds?.some(matchesModel) &&
-        !(
-          channel === "copilot" &&
-          (window.id === "completions" ||
-            (window.id === "premium_interactions" &&
-              model.billing?.kind === "multiplier" &&
-              model.billing.multiplier === 0 &&
-              (!model.billing.validUntil || Date.parse(model.billing.validUntil) > now)))
-        ),
-    )
-    .map((window) => {
-      const sharedPool =
-        (window.scope === "organization" || window.scope === "shared") && window.quotaPoolId;
-      const resourceId = JSON.stringify([
-        channel,
-        sharedPool ? window.scope : "account",
-        sharedPool || connectionId,
-        window.id,
-        window.unit ?? null,
-      ]);
-      if (window.unit === "requests") demands[resourceId] = 1;
-      const resetAt = window.resetAt ? Date.parse(window.resetAt) : undefined;
-      const wholeBalanceExpiring =
-        !window.expiresAt &&
-        window.expiringAt &&
-        window.expiringAmount !== undefined &&
-        window.expiringAmount > 0 &&
-        window.remaining !== undefined &&
-        window.expiringAmount === window.remaining;
-      const expiresAt = window.expiresAt
-        ? Date.parse(window.expiresAt)
-        : wholeBalanceExpiring
-          ? Date.parse(window.expiringAt!)
-          : undefined;
-      return {
-        resourceId,
-        shared: Boolean(sharedPool),
-        instanceId:
-          window.instanceId ??
-          (window.resetMode === "fixed" ? window.resetAt : undefined) ??
-          "unverified-period",
-        stableId: window.stableId ?? !/^window-|^group-|^bucket-/u.test(window.id),
-        resetMode: window.resetMode ?? "unknown",
-        revision: cached!.revision,
-        kind:
-          window.unlimited ||
-          window.id === "reset-credits" ||
-          // 只旁置与明确允许相冲突的满额百分比。原始读数仍用于展示和临界刷新。
-          (rateLimitAllowed === true && window.kind === "rate" && window.usedPercent === 100)
-            ? "informational"
-            : (window.kind ?? (wholeBalanceExpiring ? "expiring-balance" : "unknown")),
-        quality:
-          cached!.value.stale || (resetAt !== undefined && resetAt <= now)
-            ? "stale"
-            : (window.quality ?? (cached!.value.partial ? "partial" : "fresh")),
-        remaining: window.remaining,
-        limit: window.limit,
-        usedPercent: window.usedPercent,
-        unit: window.unit,
-        resetAt,
-        ...(expiresAt !== undefined && Number.isFinite(expiresAt) ? { expiresAt } : {}),
-      };
-    });
-  return { windows, rateLimitAllowed };
+  const sources = (cached?.value.windows ?? []).filter(
+    (window) =>
+      (!window.modelId || matchesModel(window.modelId)) &&
+      (!window.includedModelIds || window.includedModelIds.some(matchesModel)) &&
+      !window.excludedModelIds?.some(matchesModel) &&
+      !(
+        channel === "copilot" &&
+        (window.id === "completions" ||
+          (window.id === "premium_interactions" &&
+            model.billing?.kind === "multiplier" &&
+            model.billing.multiplier === 0 &&
+            (!model.billing.validUntil || Date.parse(model.billing.validUntil) > now)))
+      ),
+  );
+  return projectAccountWindows(channel, connectionId, sources, cached, demands, now);
+}
+
+export function projectAccountWindows(
+  channel: string,
+  connectionId: string,
+  sources: ProviderAccountQuotaWindow[],
+  cached: ReturnType<ProviderAccountQuotas["peek"]>,
+  demands: Record<string, number>,
+  now: number,
+) {
+  const rateLimitAllowed = codexRateLimitAllowed(channel, cached, now);
+  const windows: RoutingWindow[] = sources.map((window) => {
+    const sharedPool =
+      (window.scope === "organization" || window.scope === "shared") && window.quotaPoolId;
+    const resourceId = JSON.stringify([
+      channel,
+      sharedPool ? window.scope : "account",
+      sharedPool || connectionId,
+      window.id,
+      window.unit ?? null,
+    ]);
+    if (window.unit === "requests") demands[resourceId] = 1;
+    const resetAt = window.resetAt ? Date.parse(window.resetAt) : undefined;
+    const wholeBalanceExpiring =
+      !window.expiresAt &&
+      window.expiringAt &&
+      window.expiringAmount !== undefined &&
+      window.expiringAmount > 0 &&
+      window.remaining !== undefined &&
+      window.expiringAmount === window.remaining;
+    const expiresAt = window.expiresAt
+      ? Date.parse(window.expiresAt)
+      : wholeBalanceExpiring
+        ? Date.parse(window.expiringAt!)
+        : undefined;
+    return {
+      resourceId,
+      shared: Boolean(sharedPool),
+      instanceId:
+        window.instanceId ??
+        (window.resetMode === "fixed" ? window.resetAt : undefined) ??
+        "unverified-period",
+      stableId: window.stableId ?? !/^window-|^group-|^bucket-/u.test(window.id),
+      resetMode: window.resetMode ?? "unknown",
+      revision: cached!.revision,
+      kind:
+        window.unlimited ||
+        window.id === "reset-credits" ||
+        // 只旁置与明确允许相冲突的满额百分比。原始读数仍用于展示和临界刷新。
+        (rateLimitAllowed === true && window.kind === "rate" && window.usedPercent === 100)
+          ? "informational"
+          : (window.kind ?? (wholeBalanceExpiring ? "expiring-balance" : "unknown")),
+      quality:
+        cached!.value.stale || (resetAt !== undefined && resetAt <= now)
+          ? "stale"
+          : (window.quality ?? (cached!.value.partial ? "partial" : "fresh")),
+      remaining: window.remaining,
+      limit: window.limit,
+      usedPercent: window.usedPercent,
+      unit: window.unit,
+      resetAt,
+      ...(expiresAt !== undefined && Number.isFinite(expiresAt) ? { expiresAt } : {}),
+    };
+  });
+  return { windows, rateLimitAllowed, sources };
 }
 
 export interface RoutingAccount {

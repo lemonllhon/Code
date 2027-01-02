@@ -1,4 +1,4 @@
-import { readRateLimitHint, type RoutingRecovery } from "@lcode/provider";
+import { readQuotaRecoveryExtra, readRateLimitHint, type RoutingRecovery } from "@lcode/provider";
 import type { ProviderAccountQuotaWindow } from "@lcode/shared";
 import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
 
@@ -15,8 +15,8 @@ const available = (w: ProviderAccountQuotaWindow) =>
   (w.remaining !== undefined
     ? w.remaining > 0
     : w.usedPercent !== undefined && w.usedPercent < 100);
-const complete = (cached: Cached) =>
-  cached &&
+export const completeAccountQuota = (cached: Cached): cached is NonNullable<Cached> =>
+  !!cached &&
   cached.value.status === "ready" &&
   cached.value.source === "upstream" &&
   !cached.value.stale &&
@@ -33,7 +33,7 @@ export function recoverZcodePlan(
   const hint = owner.recoveryHint(key);
   if (
     !hint?.startsWith("zcode-plan:") ||
-    !complete(cached) ||
+    !completeAccountQuota(cached) ||
     !cached?.readStartedAt ||
     cached.readStartedAt <= Number(hint.slice("zcode-plan:".length))
   )
@@ -47,10 +47,11 @@ export function recoverZcodePlan(
 }
 
 /** 保存拒绝时的权威读数版本；新版本本身不证明恢复，必须存在真实的窗口/余额变化。 */
-export function codexCreditHint(cached: Cached): string | undefined {
-  if (!complete(cached)) return undefined;
+export function codexCreditHint(cached: Cached, at: number): string | undefined {
+  if (!completeAccountQuota(cached)) return undefined;
   const windows = cached!.value.windows.filter(relevant);
   const hint = JSON.stringify({
+    at,
     revision: cached!.revision,
     full: windows.filter(exhausted).map((w) => ({ id: w.id, resetAt: w.resetAt })),
     credits: windows.find((w) => w.id === "credits")?.remaining,
@@ -65,9 +66,22 @@ export function recoverCodexCredit(
   now: number,
 ): void {
   const hint = owner.recoveryHint(key);
-  if (!hint || !complete(cached)) return;
-  const baseline: { revision: number; full: { id: string; resetAt?: string }[]; credits?: number } =
-    JSON.parse(hint);
+  if (!hint || !completeAccountQuota(cached)) return;
+  // 同一个 Codex 账号也会遇到普通 429，只有 402 私有证明可按信用窗口解析。
+  const credit = readQuotaRecoveryExtra(hint) ?? hint;
+  if (!credit.startsWith("{")) return;
+  const baseline: {
+    at?: number;
+    revision: number;
+    full: { id: string; resetAt?: string }[];
+    credits?: number;
+  } = JSON.parse(credit);
+  if (
+    baseline.at !== undefined &&
+    cached.readStartedAt !== undefined &&
+    cached.readStartedAt <= baseline.at
+  )
+    return;
   if (cached!.revision <= baseline.revision) return;
   const windows = cached!.value.windows.filter(relevant);
   const renewed =
@@ -83,13 +97,13 @@ export function recoverCodexCredit(
         (!current.resetAt || Date.parse(current.resetAt) > now)
       );
     });
-  const credit = windows.find((w) => w.id === "credits")?.remaining;
+  const balance = windows.find((w) => w.id === "credits")?.remaining;
   if (
     renewed ||
     (baseline.credits !== undefined &&
-      credit !== undefined &&
-      credit > baseline.credits &&
-      credit > 0)
+      balance !== undefined &&
+      balance > baseline.credits &&
+      balance > 0)
   )
     owner.recover(key, hint);
 }
@@ -151,7 +165,7 @@ export async function codexCreditResponse(
   const headerReset =
     timestamp(Number(headers.get("x-codex-reset-at")), now) ??
     timestamp(Number(headers.get("x-lcode-quota-reset-at")), now);
-  const fullResets = complete(cached)
+  const fullResets = completeAccountQuota(cached)
     ? cached!.value.windows
         .filter((w) => relevant(w) && exhausted(w))
         .map((w) => timestamp(w.resetAt, now))
