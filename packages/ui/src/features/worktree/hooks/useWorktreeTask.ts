@@ -25,8 +25,14 @@ export function useWorktreeTask(
   const describeError = useCallback(
     (error: unknown) => {
       const message = getCheckoutOperationErrorMessage(error, directoryBusyMessage);
-      if (message.includes("Method not found: detachMissingWorkspace"))
+      if (
+        message.includes("Method not found: detachMissingWorkspace") ||
+        message === "Worktree session cleanup ports are unavailable" ||
+        (message.includes("deleteHistory") && /unrecognized_keys|unrecognized key/iu.test(message))
+      )
         return intl.formatMessage({ id: "worktree.detachUnsupported" });
+      if (message === "External worktree was already detached without history deletion")
+        return intl.formatMessage({ id: "worktree.detachLegacy" });
       if (message === "External worktree directory exists; refresh before removing the record")
         return intl.formatMessage({ id: "worktree.detachRestored" });
       if (message === "Uncommitted source changes must be explicitly excluded before integration")

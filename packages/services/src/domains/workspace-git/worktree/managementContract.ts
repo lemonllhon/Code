@@ -35,6 +35,7 @@ export interface WorktreeManagement {
       bindingId: string;
       checkoutPath: string;
       branch: string;
+      deleteHistory: true;
     },
   ): Promise<WorktreeExecutionBinding>;
 }

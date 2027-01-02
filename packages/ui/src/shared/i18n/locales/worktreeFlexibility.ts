@@ -1,11 +1,14 @@
 export const worktreeFlexibilityZhCN: Record<string, string> = {
   "worktree.detach": "从 LCode 移除",
-  "worktree.detachTitle": "从 LCode 移除此外部工作树？",
+  "worktree.detachTitle": "移除外部工作树并删除聊天？",
   "worktree.detachDescription":
-    "未找到下列目录。仅从 LCode 移除这条工作树记录，保留 Git 目录、分支和历史聊天记录。",
+    "从 LCode 移除后，将永久删除此工作树的全部历史聊天，包括同一工作树内的分叉和已隐藏的聊天，无法恢复。保留外部 Git 目录、分支和文件。",
+  "worktree.detachConfirm": "移除并删除聊天",
   "worktree.detachPending": "正在移除…",
-  "worktree.detachSuccess": "已从 LCode 移除外部工作树记录。",
-  "worktree.detachUnsupported": "当前 Host 不支持移除外部工作树记录，请更新 Host 后重试。",
+  "worktree.detachSuccess": "已移除外部工作树并永久删除关联聊天。",
+  "worktree.detachUnsupported": "当前 Host 不支持同时删除此工作树的聊天，请更新 Host 后重试。",
+  "worktree.detachUnconfirmed": "Host 未确认删除历史聊天。请更新 Host 并检查工作树状态。",
+  "worktree.detachLegacy": "旧版 LCode 已移除此工作树的登记，保留了历史聊天。",
   "worktree.detachRestored": "外部工作树目录已存在，未移除记录。请检查目录。",
   "chat.error.worktreeBinding.branch-changed":
     "任务工作树的分支已改变。请查看详情，检查未提交的修改，在该工作树目录切回登记的分支后重新发送。",
@@ -108,13 +111,18 @@ export const worktreeFlexibilityZhCN: Record<string, string> = {
 };
 export const worktreeFlexibilityEnUS: Record<string, string> = {
   "worktree.detach": "Remove from LCode",
-  "worktree.detachTitle": "Remove this external worktree from LCode?",
+  "worktree.detachTitle": "Remove this external worktree and delete its chats?",
   "worktree.detachDescription":
-    "The directory below is missing. Remove only the record from LCode and keep the Git directory, branch and chat history.",
+    "Removing this worktree from LCode will permanently delete all its chat history, including forks in this worktree and hidden chats. This cannot be undone. LCode will keep the external Git directory, branch and files.",
+  "worktree.detachConfirm": "Remove and delete chats",
   "worktree.detachPending": "Removing…",
-  "worktree.detachSuccess": "External worktree record removed from LCode.",
+  "worktree.detachSuccess": "External worktree removed and related chats permanently deleted.",
   "worktree.detachUnsupported":
-    "This Host cannot remove external worktree records. Update the Host and try again.",
+    "This Host cannot delete chats when removing a worktree. Update the Host and try again.",
+  "worktree.detachUnconfirmed":
+    "The Host did not confirm chat deletion. Update the Host and check the worktree status.",
+  "worktree.detachLegacy":
+    "An older version of LCode removed this worktree record and kept its chat history.",
   "worktree.detachRestored":
     "The external worktree directory exists. Check the directory. The record was kept.",
   "chat.error.worktreeBinding.branch-changed":

@@ -33,6 +33,10 @@ import {
 } from "@/features/sidebar/model/sidebarTaskPreferences.js";
 import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
 import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
+import {
+  persistV4ComposerDraft,
+  readV4ComposerDraft,
+} from "@/features/composer/core/composerDraftStore.js";
 import { useDraftExecutionStore } from "@/features/worktree/store/draftExecutionStore.js";
 import { createReviewWorkspaceFixture } from "./review-workspace-service.js";
 import { installSidebarMenuServices } from "./worktree-sidebar-menu-service.js";
@@ -87,6 +91,7 @@ if (query.has("external")) {
   }));
 }
 let releaseDetach: (() => void) | undefined;
+let legacyDetachResponse = false;
 let tasks = [
   { taskId: "ordinary", title: "普通任务" },
   { taskId: "root-a", title: "树 A 主会话", executionBindingId: "tree-a" },
@@ -102,6 +107,21 @@ let tasks = [
   updatedAt: 1,
   status: "completed",
 })) as LCodeTaskMeta[];
+if (query.has("external")) {
+  for (const path of [origin, "/fixture/tree-a"])
+    useLCodeSessionStore.getState().setTaskListCache(path, tasks);
+  useLCodeSessionStore.getState().setTaskListCache("/fixture/tree-a", tasks, "different-host");
+  persistV4ComposerDraft(origin, undefined, "root-a", { text: "project" });
+  persistV4ComposerDraft("/fixture/tree-a", undefined, "fork-a", { text: "fork" });
+  persistV4ComposerDraft("/fixture/tree-a", undefined, "other", { text: "unrelated" });
+  persistV4ComposerDraft("/fixture/tree-a", "different-host", "fork-a", { text: "remote" });
+}
+function cachedIds(path: string, identity?: string) {
+  return useLCodeSessionStore
+    .getState()
+    .getWorkspaceState(path, identity)
+    .taskListCache?.map((task) => task.taskId);
+}
 const calls: Array<{ method: string; params: unknown }> = [];
 let failDeletion = false;
 let managementSettings = { ...DEFAULT_WORKTREE_MANAGEMENT_SETTINGS };
@@ -220,21 +240,44 @@ const services = {
       tasks = tasks.filter((task) => task.executionBindingId !== binding.id);
       return structuredClone(binding);
     },
-    detachMissingWorkspace: async (params: { bindingId: string }) => {
+    detachMissingWorkspace: async (params: { bindingId: string; deleteHistory: true }) => {
       calls.push({ method: "detachMissingWorkspace", params });
       if (failDeletion) {
         failDeletion = false;
-        throw new Error("Method not found: detachMissingWorkspace");
+        throw new Error(
+          query.has("english")
+            ? 'Unrecognized key: "deleteHistory"'
+            : "Method not found: detachMissingWorkspace",
+        );
       }
       const binding = bindings.find((item) => item.id === params.bindingId)!;
+      if (legacyDetachResponse) {
+        legacyDetachResponse = false;
+        if (query.has("english"))
+          throw new Error("External worktree was already detached without history deletion");
+        return { ...binding, status: "deleted" };
+      }
       if (query.get("external") === "restored") {
         binding.status = "ready";
         binding.health = undefined;
         throw new Error("External worktree directory exists; refresh before removing the record");
       }
+      if (params.deleteHistory !== true) throw new Error("History deletion must be confirmed");
+      if (binding.status === "missing") {
+        binding.status = "deleting";
+        binding.health = undefined;
+        binding.deletion = {
+          requestId: `detach:${binding.id}`,
+          sessionIds: tasks
+            .filter((task) => task.executionBindingId === binding.id)
+            .map((task) => task.taskId),
+        };
+        throw new Error("fixture-detach-interrupted");
+      }
       await new Promise<void>((resolve) => {
         releaseDetach = resolve;
       });
+      tasks = tasks.filter((task) => !binding.deletion?.sessionIds?.includes(task.taskId));
       binding.status = "deleted";
       return structuredClone(binding);
     },
@@ -296,6 +339,9 @@ Object.assign(globalThis, {
       failDeletion = true;
     },
     releaseDetach: () => releaseDetach?.(),
+    legacyDetach: () => {
+      legacyDetachResponse = true;
+    },
     publishTitles: () => {
       tasks = tasks.map((task) =>
         task.taskId === "ordinary"
@@ -313,6 +359,17 @@ Object.assign(globalThis, {
     },
     facts: () => ({
       retired: useWorktreeLifecycleStore.getState().retiredExecutionKeys,
+      drafts: [
+        readV4ComposerDraft(origin, undefined, "root-a"),
+        readV4ComposerDraft("/fixture/tree-a", undefined, "fork-a"),
+        readV4ComposerDraft("/fixture/tree-a", undefined, "other"),
+        readV4ComposerDraft("/fixture/tree-a", "different-host", "fork-a"),
+      ].map((draft) => draft?.text ?? null),
+      cached: {
+        project: cachedIds(origin),
+        checkout: cachedIds("/fixture/tree-a"),
+        unrelated: cachedIds("/fixture/tree-a", "different-host"),
+      },
       bindingIds: bindings.filter((b) => b.status !== "deleted").map((b) => b.id),
       taskIds: tasks.map((task) => task.taskId),
       tasks: structuredClone(tasks),

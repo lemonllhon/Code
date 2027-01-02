@@ -8,9 +8,11 @@ export const worktreeCleanupMethods = {
       const seeds = [...new Set(input.seedSessionIds ?? input.sessionIds ?? [])];
       const exists = this.db.prepare("select id from session where id = ?");
       // 协作会话保存 executionSetRef，单树字段为空；资源仍须精确匹配 ID/path/identity，并核验 origin，不能按同目录清理。
+      // 老版单树条目可能没有执行身份。已明确写入的身份必须也匹配，避免同路径的其他身份被误删。
       const resourceMatch = `case when json_valid(e.data) then (
         (json_extract(e.data, '$.executionBindingId') = :binding
           and json_extract(e.data, '$.workspacePath') = :checkout
+          and coalesce(nullif(trim(json_extract(e.data, '$.workspaceIdentity')), ''), :identity) = :identity
           and coalesce(json_extract(e.data, '$.originWorkspacePath'), :origin) = :origin
           and coalesce(json_extract(e.data, '$.originWorkspaceIdentity'), '') = :originIdentity)
         or (:executionSet is not null

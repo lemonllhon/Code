@@ -1,6 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { useWorktreeTask } from "@/features/worktree/hooks/useWorktreeTask.js";
-import { canDetachMissingWorkspace } from "@/features/worktree/model/worktreeSidebar.js";
+import {
+  canDetachMissingWorkspace,
+  isExternalHistoryDeletionConfirmed,
+} from "@/features/worktree/model/worktreeSidebar.js";
 import { useOptionalTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
 import { isWorkspaceReadOnly } from "@/features/app-shell/store/tabStore.js";
 import { useWorkspaceServicesResolution } from "@/shared/hooks/useWorkspaceServices.js";
@@ -184,7 +187,7 @@ export function WorktreeManagementActions({
           {intl.formatMessage({ id: "worktree.archiveSuccess" })}
         </p>
       ) : null}
-      {deleted ? (
+      {deleted && (!binding.external || isExternalHistoryDeletionConfirmed(binding)) ? (
         <p role="status" data-testid="worktree-discard-success">
           {intl.formatMessage({
             id: binding.external ? "worktree.detachSuccess" : "worktree.discardSuccess",
@@ -311,7 +314,7 @@ export function WorktreeManagementActions({
           onDiscard={async () => {
             let deletedBinding: WorktreeBinding | undefined;
             const success = await task.perform(async () => {
-              // 外部树只允许移除原项目下的登记。旧 Host 缺少方法时绝不能回退到归档或永久删除。
+              // 外部树只移除登记与同树聊天，旧 Host 不支持新确认时绝不能回退到清理 Git 目录。
               if (binding.external) {
                 if (typeof worktreeService.detachMissingWorkspace !== "function")
                   throw new Error(intl.formatMessage({ id: "worktree.detachUnsupported" }));
@@ -323,7 +326,13 @@ export function WorktreeManagementActions({
                   bindingId: binding.id,
                   checkoutPath: binding.checkoutPath,
                   branch: binding.branch,
+                  deleteHistory: true,
                 });
+                if (
+                  deletedBinding?.id !== binding.id ||
+                  !isExternalHistoryDeletionConfirmed(deletedBinding)
+                )
+                  throw new Error(intl.formatMessage({ id: "worktree.detachUnconfirmed" }));
                 return;
               }
               deletedBinding = await worktreeService.archive({

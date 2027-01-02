@@ -41,6 +41,7 @@ export async function forgetMissingExternalWorktree(
     bindingId: binding.id,
     checkoutPath: binding.checkoutPath,
     branch: binding.branch,
+    deleteHistory: true,
   });
 }
 

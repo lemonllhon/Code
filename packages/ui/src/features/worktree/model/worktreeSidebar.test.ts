@@ -4,6 +4,7 @@ import type { WorktreeBinding } from "@lcode/services";
 import type { LCodeTaskMeta } from "@lcode/shared";
 import {
   canDetachMissingWorkspace,
+  isExternalHistoryDeletionConfirmed,
   isWorktreeSidebarTask,
   filterOrdinaryGroupedView,
   isWorktreeSidebarWorkspace,
@@ -54,6 +55,37 @@ test("only an independent external worktree with a missing directory can be deta
     { health: { kind: "unavailable", message: "read failed" } },
   ] satisfies Partial<WorktreeBinding>[]) {
     assert.equal(canDetachMissingWorkspace({ ...missing, ...patch }), false);
+  }
+});
+
+test("only the matching external deletion can be retried or confirm chat cleanup", () => {
+  const deleting: WorktreeBinding = {
+    ...binding,
+    external: true,
+    taskId: undefined,
+    ownerRef: { kind: "worktree", worktreeId: "external" },
+    status: "deleting",
+    deletion: { requestId: "detach:tree-a" },
+  };
+  assert.equal(canDetachMissingWorkspace(deleting), true);
+  assert.equal(canDetachMissingWorkspace({ ...deleting, deletion: undefined }), false);
+  assert.equal(canDetachMissingWorkspace({ ...deleting, external: false }), false);
+  const deleted = { ...deleting, status: "deleted" as const };
+  assert.equal(canDetachMissingWorkspace(deleted), false);
+  assert.equal(
+    isExternalHistoryDeletionConfirmed(deleted),
+    false,
+    "旧版仅移除记录的回执不能确认删除聊天",
+  );
+  for (const requestId of ["discard", "detach:tree-b"]) {
+    const deletion = { requestId, sessionIds: ["a"] };
+    assert.equal(canDetachMissingWorkspace({ ...deleting, deletion }), false);
+    assert.equal(isExternalHistoryDeletionConfirmed({ ...deleted, deletion }), false);
+  }
+  for (const sessionIds of [[], ["a", "fork"]]) {
+    const deletion = { requestId: "detach:tree-a", sessionIds };
+    assert.equal(isExternalHistoryDeletionConfirmed({ ...deleting, deletion }), false);
+    assert.equal(isExternalHistoryDeletionConfirmed({ ...deleted, deletion }), true);
   }
 });
 

@@ -3,8 +3,17 @@ import { access, mkdir, readFile, rename, symlink, unlink, writeFile } from "nod
 import { join } from "node:path";
 import test from "node:test";
 import { createWorktreeStore } from "./adapters/store.js";
-import { createWorktreeService } from "./node.js";
+import {
+  createCheckoutCoordinator,
+  createWorktreeService,
+  type WorktreeServiceOptions,
+} from "./node.js";
 import { fixture } from "./testFixture.js";
+
+const emptyHistory = {
+  collectDiscardSessions: async () => [],
+  discardSessions: async () => undefined,
+};
 
 async function attached(t: Parameters<typeof fixture>[0], workspaceIdentity?: string) {
   const f = await fixture(t);
@@ -14,11 +23,18 @@ async function attached(t: Parameters<typeof fixture>[0], workspaceIdentity?: st
   await f.command(f.repo, "worktree", "add", "-b", "external", checkoutPath);
   const attach = { ...scope, requestId: "attach", checkoutPath, expectedBranch: "external" };
   const binding = await f.service.attachWorkspace(attach);
-  const detach = { ...scope, bindingId: binding.id, checkoutPath, branch: binding.branch };
-  return { ...f, scope, attach, detach, checkoutPath, moved };
+  const detach = {
+    ...scope,
+    bindingId: binding.id,
+    checkoutPath,
+    branch: binding.branch,
+    deleteHistory: true as const,
+  };
+  const service = createWorktreeService({ ...f.options, ...emptyHistory });
+  return { ...f, service, scope, attach, detach, checkoutPath, moved };
 }
 
-test("concurrent removal preserves Git, chat aliases and request tombstones across restart and reattachment", async (t) => {
+test("concurrent removal purges only the confirmed history once and preserves Git and replay tombstones", async (t) => {
   const f = await attached(t);
   const chat = {
     ...f.scope,
@@ -27,6 +43,17 @@ test("concurrent removal preserves Git, chat aliases and request tombstones acro
     parentBinding: { bindingId: f.detach.bindingId },
   };
   await f.service.prepare(chat);
+  for (const [taskId, parentTaskId] of [
+    ["fork", chat.taskId],
+    ["nested", "fork"],
+  ] as const) {
+    await f.service.prepare({
+      ...f.scope,
+      requestId: taskId,
+      taskId,
+      parentBinding: { ...chat.parentBinding, parentTaskId },
+    });
+  }
   await writeFile(join(f.checkoutPath, "file.txt"), "external changes\n");
   await rename(f.checkoutPath, f.moved);
   const [missing] = await f.service.list(f.scope);
@@ -34,13 +61,51 @@ test("concurrent removal preserves Git, chat aliases and request tombstones acro
   assert.equal(missing?.health?.kind, "missing");
   const before = await f.command(f.repo, "worktree", "list", "--porcelain");
   const head = await f.command(f.repo, "rev-parse", "refs/heads/external");
-  const unexpected = async () =>
-    assert.fail("detaching an external record must not purge resources");
+  const store = createWorktreeStore(f.options.dataDir);
+  const coordinator = createCheckoutCoordinator(f.options);
+  const roots = [chat.taskId, "fork", "nested"].sort();
+  const history = [...roots, "hidden"].sort();
+  const calls: string[] = [];
+  let activeWriter: string | undefined;
   const service = createWorktreeService({
     ...f.options,
-    collectDiscardSessions: unexpected,
-    discardSessions: unexpected,
-    removeDirectory: unexpected,
+    coordinator: {
+      ...coordinator,
+      async acquire(params) {
+        assert.notEqual(params.mode, "shared");
+        assert.equal(params.workspacePath, f.checkoutPath);
+        assert.ok(params.missingRepository?.commonDirectory);
+        const lease = await coordinator.acquire(params);
+        activeWriter = lease.token;
+        return lease;
+      },
+      async release(params) {
+        await coordinator.release(params);
+        activeWriter = undefined;
+      },
+    },
+    collectDiscardSessions: async (binding) => {
+      calls.push("collect");
+      assert.equal(binding.id, f.detach.bindingId);
+      const saved = await store.readBinding(binding.id);
+      assert.equal(saved?.status, "deleting");
+      assert.equal(saved?.deletion?.requestId, "detach:" + binding.id);
+      assert.equal(activeWriter, undefined);
+      assert.deepEqual(binding.deletion?.sessionIds?.slice().sort(), roots);
+      // 根会话的 SQL 记录已移除，后代仍可经已验证的别名定位。
+      return ["nested", "hidden"];
+    },
+    discardSessions: async (binding, ids, writer) => {
+      calls.push("purge");
+      assert.equal(binding.id, f.detach.bindingId);
+      assert.ok(activeWriter);
+      assert.equal(writer.token, activeWriter);
+      const saved = await store.readBinding(binding.id);
+      assert.equal(saved?.status, "deleting");
+      assert.deepEqual(saved?.deletion?.sessionIds, ids);
+      assert.deepEqual(ids.slice().sort(), history);
+    },
+    removeDirectory: async () => assert.fail("must not remove external files"),
   });
   const [first, second] = await Promise.all([
     service.detachMissingWorkspace(f.detach),
@@ -49,7 +114,9 @@ test("concurrent removal preserves Git, chat aliases and request tombstones acro
   assert.equal(first.status, "deleted");
   assert.equal(first.id, f.detach.bindingId);
   assert.equal(first.external, true);
-  assert.equal(first.deletion, undefined);
+  assert.deepEqual(calls, ["collect", "purge"]);
+  assert.equal(activeWriter, undefined);
+  assert.deepEqual(first.deletion?.sessionIds?.slice().sort(), history);
   assert.equal(second.id, first.id);
   assert.equal(second.status, "deleted");
   assert.equal(second.updatedAt, first.updatedAt);
@@ -61,7 +128,7 @@ test("concurrent removal preserves Git, chat aliases and request tombstones acro
   assert.equal(await f.command(f.repo, "rev-parse", "refs/heads/external"), head);
 
   await rename(f.moved, f.checkoutPath);
-  const restarted = createWorktreeService(f.options);
+  const restarted = createWorktreeService({ ...f.options, ...emptyHistory });
   assert.equal(await restarted.getExecutionBinding(execution), null);
   await restarted.assertExecutionAdmission(execution);
   await restarted.assertFileWatchAdmission(f.checkoutPath);
@@ -97,6 +164,125 @@ test("concurrent removal preserves Git, chat aliases and request tombstones acro
     [current.id],
   );
   assert.equal(await readFile(join(f.checkoutPath, "file.txt"), "utf8"), "external changes\n");
+});
+
+test("legacy confirmation and hosts missing either cleanup port cannot start deleting history", async (t) => {
+  const f = await attached(t);
+  await rename(f.checkoutPath, f.moved);
+  const { deleteHistory: _confirmation, ...legacy } = f.detach;
+  // 旧客户端明确承诺保留历史聊天，必须在运行时拒绝其缺少删除确认的请求。
+  await assert.rejects(f.service.detachMissingWorkspace(legacy as typeof f.detach));
+  await assert.rejects(
+    f.service.detachMissingWorkspace({ ...legacy, deleteHistory: false } as never),
+  );
+  for (const ports of [
+    {},
+    { collectDiscardSessions: emptyHistory.collectDiscardSessions },
+    { discardSessions: emptyHistory.discardSessions },
+  ]) {
+    const service = createWorktreeService({ ...f.options, ...ports });
+    await assert.rejects(service.detachMissingWorkspace(f.detach));
+    const [unchanged] = await service.list(f.scope);
+    assert.equal(unchanged?.health?.kind, "missing");
+    assert.equal(unchanged?.deletion, undefined);
+  }
+});
+
+test("a pre-confirmation tombstone never triggers retroactive chat cleanup", async (t) => {
+  const f = await attached(t);
+  const store = createWorktreeStore(f.options.dataDir);
+  const binding = await store.readBinding(f.detach.bindingId);
+  assert.ok(binding);
+  await rename(f.checkoutPath, f.moved);
+  await store.saveBinding({ ...binding, status: "deleted" });
+  const collectDiscardSessions = t.mock.fn(emptyHistory.collectDiscardSessions);
+  const discardSessions = t.mock.fn(emptyHistory.discardSessions);
+  const restarted = createWorktreeService({
+    ...f.options,
+    collectDiscardSessions,
+    discardSessions,
+  });
+  assert.deepEqual(await restarted.list(f.scope), []);
+  await assert.rejects(restarted.detachMissingWorkspace(f.detach));
+  assert.equal(collectDiscardSessions.mock.callCount(), 0);
+  assert.equal(discardSessions.mock.callCount(), 0);
+  assert.equal((await store.readBinding(binding.id))?.deletion, undefined);
+});
+
+test("failed cleanup resumes only the journaled binding, retaining prior IDs after rows disappear", async (t) => {
+  const f = await attached(t, "fixture-owner");
+  const store = createWorktreeStore(f.options.dataDir);
+  const other = await f.service.prepare({ ...f.scope, taskId: "unrelated", requestId: "other" });
+  await f.service.prepare({
+    ...f.scope,
+    taskId: "chat",
+    requestId: "alias",
+    parentBinding: { bindingId: f.detach.bindingId },
+  });
+  const [alias] = await store.listAliases();
+  assert.ok(alias);
+  for (const [field, value] of [
+    ["bindingId", other.id],
+    ["originalKey", "other-project"],
+    ["executionKey", "other-host"],
+  ] as const) {
+    await store.saveAlias({ ...alias, id: store.key(field), taskId: field, [field]: value });
+  }
+  await rename(f.checkoutPath, f.moved);
+  const original = ["hidden", "chat"];
+  const expanded = [...original, "nested"];
+  let attempts = 0;
+  let collections = 0;
+  const options: WorktreeServiceOptions = {
+    ...f.options,
+    collectDiscardSessions: async (binding) => {
+      assert.equal(binding.id, f.detach.bindingId);
+      assert.equal(binding.originalWorkspaceIdentity, f.scope.workspaceIdentity);
+      assert.equal(binding.checkoutPath, f.checkoutPath);
+      assert.equal(binding.deletion?.requestId, "detach:" + binding.id);
+      if (++collections === 1) {
+        assert.deepEqual(binding.deletion?.sessionIds, ["chat"]);
+        return ["hidden"];
+      }
+      assert.deepEqual(binding.deletion?.sessionIds, collections === 2 ? original : expanded);
+      return collections === 2 ? ["hidden", "nested"] : [];
+    },
+    discardSessions: async (binding, ids) => {
+      assert.equal(binding.id, f.detach.bindingId);
+      assert.deepEqual(ids, attempts === 0 ? original : expanded);
+      assert.deepEqual((await store.readBinding(binding.id))?.deletion?.sessionIds, ids);
+      if (++attempts < 3) throw new Error("diagnostic cleanup failed after SQL purge");
+    },
+  };
+  for (const ids of [original, expanded]) {
+    const service = createWorktreeService(options);
+    await assert.rejects(service.detachMissingWorkspace(f.detach), /diagnostic cleanup failed/);
+    const unavailable = createWorktreeService({
+      ...options,
+      collectDiscardSessions: async () => {
+        throw new Error("resident still closing");
+      },
+    });
+    await assert.rejects(unavailable.detachMissingWorkspace(f.detach), /resident still closing/);
+    const pending = await store.readBinding(f.detach.bindingId);
+    assert.equal(pending?.status, "deleting");
+    assert.deepEqual(pending?.deletion?.sessionIds, ids);
+    const execution = { ...f.scope, workspacePath: f.checkoutPath };
+    await assert.rejects(service.assertExecutionAdmission(execution), /fenced/);
+    await service.assertExecutionAdmission({ ...execution, workspaceIdentity: "unrelated-host" });
+    await assert.rejects(service.detachMissingWorkspace({ ...f.detach, branch: other.branch }));
+  }
+  const restarted = createWorktreeService(options);
+  const done = await restarted.detachMissingWorkspace(f.detach);
+  assert.equal(done.status, "deleted");
+  assert.deepEqual(done.deletion?.sessionIds, expanded);
+  await restarted.detachMissingWorkspace(f.detach);
+  assert.equal(attempts, 3);
+  assert.equal(collections, 3);
+  const unaffected = await restarted.getBinding({ ...f.scope, taskId: "unrelated" });
+  assert.equal(unaffected?.id, other.id);
+  assert.equal(unaffected?.status, "ready");
+  await access(join(other.checkoutPath, "file.txt"));
 });
 
 test("missing external record requires the original workspace path, identity, directory and branch", async (t) => {
@@ -165,11 +351,12 @@ test("stale confirmations reject restored, switched, replaced and dangling linke
 
 test("the main checkout and missing managed worktrees cannot use external record removal", async (t) => {
   const f = await fixture(t);
+  const service = createWorktreeService({ ...f.options, ...emptyHistory });
   const scope = { workspacePath: f.repo };
   await assert.rejects(
     f.service.attachWorkspace({ ...scope, requestId: "main", checkoutPath: f.repo }),
   );
-  const managed = await f.service.createWorkspace({
+  const managed = await service.createWorkspace({
     ...scope,
     requestId: "owned",
     setupCommands: [],
@@ -177,12 +364,11 @@ test("the main checkout and missing managed worktrees cannot use external record
   const { checkoutPath, branch, id: bindingId } = managed;
   await f.command(f.repo, "worktree", "remove", checkoutPath);
   assert.equal((await f.service.list(scope))[0]?.health?.kind, "missing");
+  const request = { ...scope, bindingId, checkoutPath, branch, deleteHistory: true as const };
   await assert.rejects(
-    f.service.detachMissingWorkspace({ ...scope, bindingId, checkoutPath: f.repo, branch: "main" }),
+    service.detachMissingWorkspace({ ...request, checkoutPath: f.repo, branch: "main" }),
   );
-  await assert.rejects(
-    f.service.detachMissingWorkspace({ ...scope, bindingId, checkoutPath, branch }),
-  );
+  await assert.rejects(service.detachMissingWorkspace(request));
   assert.equal((await f.service.list(scope))[0]?.id, bindingId);
   const deleted = await f.service.archive({
     bindingId,
@@ -191,14 +377,9 @@ test("the main checkout and missing managed worktrees cannot use external record
   });
   assert.equal(deleted.status, "deleted");
   const restarted = createWorktreeService(f.options);
-  assert.equal(
-    (await restarted.getExecutionBinding({ workspacePath: checkoutPath }))?.id,
-    bindingId,
-  );
-  await assert.rejects(
-    restarted.assertExecutionAdmission({ workspacePath: checkoutPath }),
-    /fenced/,
-  );
+  const execution = { workspacePath: checkoutPath };
+  assert.equal((await restarted.getExecutionBinding(execution))?.id, bindingId);
+  await assert.rejects(restarted.assertExecutionAdmission(execution), /fenced/);
   await assert.rejects(restarted.assertFileWatchAdmission(checkoutPath), /fenced/);
   assert.equal(await f.command(f.repo, "branch", "--list", branch), "");
   assert.equal(await f.command(f.repo, "branch", "--show-current"), "main");

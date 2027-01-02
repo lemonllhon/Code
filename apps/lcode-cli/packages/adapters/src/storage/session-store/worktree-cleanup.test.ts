@@ -191,6 +191,57 @@ test("worktree cleanup deletes shared/hidden chats and leaves independent or sam
   }
 });
 
+test("single-tree cleanup respects latest execution identity for roots and descendants, including legacy entries", async () => {
+  const store = createSqliteSessionStore({ dbPath: ":memory:" });
+  const scope = {
+    executionBindingId: "binding",
+    originWorkspacePath: "/origin",
+    workspacePath: "/tree",
+    workspaceIdentity: "host-a",
+  };
+  try {
+    // 同目录会话行可能还保留旧身份，最新绑定已指向其他主机时，父子关系也不能授权删除。
+    for (const [id, parent, identities] of [
+      ["legacy", undefined, [undefined]],
+      ["current", undefined, ["host-b", "host-a"]],
+      ["conflict", undefined, ["host-a", "host-b"]],
+      ["conflict-child", "legacy", ["host-b"]],
+    ] as const) {
+      await store.createSession({
+        id: id as SessionId,
+        parentID: parent as SessionId,
+        projectID: "project" as ProjectId,
+        slug: id,
+        title: id,
+        directory: scope.workspacePath,
+        path: scope.workspacePath,
+        workspaceID: scope.workspaceIdentity as never,
+        version: "test",
+        initialEntries: identities.map((workspaceIdentity, index) => ({
+          id: `binding-${id}-${index}`,
+          sessionID: id as SessionId,
+          type: "runtime/worktree_binding",
+          time: { created: index + 1, updated: index + 1 },
+          data: { ...scope, workspaceIdentity },
+          touchSession: false,
+        })),
+      });
+    }
+    const { sessionIds } = await store.worktreeCleanup(scope);
+    assert.deepEqual(sessionIds, ["current", "legacy"]);
+    await assert.rejects(
+      store.worktreeCleanup({ ...scope, seedSessionIds: ["conflict-child"] }),
+      /scope/,
+    );
+    await store.worktreeCleanup({ ...scope, sessionIds });
+    for (const id of sessionIds) assert.equal(await store.getSession(id as SessionId), null);
+    for (const id of ["conflict", "conflict-child"])
+      assert.ok(await store.getSession(id as SessionId));
+  } finally {
+    store.close();
+  }
+});
+
 test("cleanup collects scoped descendants and recovers orphan children from the original journal without crossing identities or bindings", async () => {
   const store = createSqliteSessionStore({ dbPath: ":memory:" });
   const scope = {

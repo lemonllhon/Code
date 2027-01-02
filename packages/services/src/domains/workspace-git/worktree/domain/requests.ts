@@ -22,6 +22,7 @@ export const worktreeRequests = {
     bindingId: id,
     checkoutPath: text,
     branch: text,
+    deleteHistory: z.literal(true),
   }),
   getCapabilities: z.object({ ...scope, sourceFolderPaths: z.array(text).optional() }).strict(),
   prepare: worktreePrepareExecutionParamsSchema,

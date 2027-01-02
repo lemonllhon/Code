@@ -14,12 +14,25 @@ type WorkspaceScope = { workspacePath: string; workspaceIdentity?: string };
 const scopeKey = (scope: WorkspaceScope) => scope.workspaceIdentity?.trim() || scope.workspacePath;
 
 export function canDetachMissingWorkspace(binding: WorktreeBinding): boolean {
-  // 分支切换和检查失败也会投影成 missing，只有确认目录缺失的独立外部树可以移除登记。
+  // 首次移除必须确认目录缺失。清理聊天中断后不再投影健康状态，只能继续该绑定的原操作。
   return (
     binding.external === true &&
     binding.ownerRef?.kind === "worktree" &&
-    binding.status === "missing" &&
-    binding.health?.kind === "missing"
+    ((binding.status === "missing" && binding.health?.kind === "missing") ||
+      (binding.status === "deleting" && binding.deletion?.requestId === `detach:${binding.id}`))
+  );
+}
+
+export function isExternalHistoryDeletionConfirmed(binding: WorktreeBinding): boolean {
+  // 旧版移除也会返回 deleted，只有本次绑定的完整会话清单才能确认已永久删除聊天。
+  const ids = binding.deletion?.sessionIds;
+  return (
+    binding.external === true &&
+    binding.ownerRef?.kind === "worktree" &&
+    binding.status === "deleted" &&
+    binding.deletion?.requestId === `detach:${binding.id}` &&
+    Array.isArray(ids) &&
+    ids.every((id) => typeof id === "string" && id.trim().length > 0)
   );
 }
 

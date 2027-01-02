@@ -58,6 +58,7 @@ test("same-path remote worktrees use the selected Host channel and preserve iden
     bindingId: "a".repeat(32),
     checkoutPath: "/existing",
     branch: "topic",
+    deleteHistory: true as const,
   };
   await b.detachMissingWorkspace(removal);
   assert.ok(calls.slice(4).every((call) => call.host === "host-b"));
@@ -89,6 +90,7 @@ test("an old remote Host rejects unsupported worktree capabilities without a loc
       bindingId: "a".repeat(32),
       checkoutPath: "/missing",
       branch: "topic",
+      deleteHistory: true,
     }),
     (actual) => actual === error,
   );

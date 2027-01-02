@@ -40,7 +40,7 @@ export function WorktreeDiscardControl({
     <div className="space-y-2 border-t border-border pt-3">
       <Button
         type="button"
-        variant={detach ? "outline" : "destructive"}
+        variant="destructive"
         data-testid="worktree-discard"
         disabled={disabled}
         onClick={() => setOpen(true)}
@@ -118,7 +118,7 @@ export function WorktreeDiscardControl({
             </AlertDialogCancel>
             <Button
               type="button"
-              variant={detach ? "default" : "destructive"}
+              variant="destructive"
               data-testid="worktree-discard-confirm"
               disabled={disabled}
               onClick={() => {
@@ -131,7 +131,7 @@ export function WorktreeDiscardControl({
                 id: detach
                   ? pending
                     ? "worktree.detachPending"
-                    : "worktree.detach"
+                    : "worktree.detachConfirm"
                   : pending
                     ? "worktree.discardPending"
                     : "worktree.discardConfirm",

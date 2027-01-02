@@ -89,6 +89,7 @@ export function createIndependentWorktrees(
       return store.lock(params.bindingId, async () => {
         const binding = await store.readBinding(params.bindingId);
         if (
+          params.deleteHistory !== true ||
           !binding?.external ||
           binding.ownerRef?.kind !== "worktree" ||
           binding.originalWorkspacePath !== params.workspacePath ||
@@ -100,13 +101,19 @@ export function createIndependentWorktrees(
           binding.branch !== params.branch
         )
           throw new Error("External worktree removal confirmation does not match its binding");
-        if (binding.status === "deleted") return binding;
+        const requestId = `detach:${binding.id}`;
+        const confirmed = binding.deletion?.requestId === requestId;
+        if (binding.status === "deleted") {
+          // 旧版只解除登记，不能凭一次过期的重放请求补删历史或报告清理成功。
+          if (confirmed && binding.deletion?.sessionIds) return binding;
+          throw new Error("External worktree was already detached without history deletion");
+        }
         if (
-          binding.status !== "ready" ||
-          binding.consumers?.length ||
-          binding.environmentRef ||
-          binding.ownedBranch
+          !(binding.status === "ready" && !binding.deletion) &&
+          !(binding.status === "deleting" && confirmed)
         )
+          throw new Error("External worktree removal is not available");
+        if (binding.consumers?.length || binding.environmentRef || binding.ownedBranch)
           throw new Error("External worktree is in use");
         if (binding.latestIntegrationId) {
           const operation = await store.readOperation(binding.latestIntegrationId);
@@ -118,17 +125,68 @@ export function createIndependentWorktrees(
           )
             throw new Error("Finish the existing integration before removing the worktree record");
         }
-        // 列表的 missing 也可能是分支变更。锁内重新核对目录，保留已恢复的目录和断开的链接。
-        if (await store.exists(binding.checkoutPath))
-          throw new Error("External worktree directory exists; refresh before removing the record");
-        // 外部树只解除登记，绝不调用清理 Git 和会话的 discard。原别名继续指向原绑定，防止串到新会话。
-        const detached: WorktreeBinding = {
-          ...binding,
-          status: "deleted",
+        if (!context.collectDiscardSessions || !context.discardSessions)
+          throw new Error("Worktree session cleanup ports are unavailable");
+        let pending = binding;
+        if (binding.status === "ready") {
+          // 列表的 missing 也可能是分支变更。首次确认时在锁内排除已恢复的目录和断开的链接。
+          if (await store.exists(binding.checkoutPath))
+            throw new Error(
+              "External worktree directory exists; refresh before removing the record",
+            );
+          // 先阻止新会话。外部目录不归 LCode 管理，不能调用会删除 Git 资源的受管树 discard。
+          pending = {
+            ...binding,
+            status: "deleting",
+            deletion: { requestId },
+            updatedAt: new Date().toISOString(),
+          };
+          await store.saveBinding(pending);
+        }
+        const prior = pending.deletion?.sessionIds ?? [];
+        const originalKey =
+          binding.originalWorkspaceIdentity?.trim() || resolve(binding.originalWorkspacePath);
+        const executionKey = binding.workspaceIdentity?.trim() || resolve(binding.workspacePath);
+        // 根聊天可能已被旧版清掉。用同一绑定的别名找回遗留子会话，仍由 SessionStore 校验归属。
+        const aliases = (await store.listAliases())
+          .filter(
+            (alias) =>
+              alias.bindingId === binding.id &&
+              alias.originalKey === originalKey &&
+              alias.executionKey === executionKey,
+          )
+          .map((alias) => alias.taskId);
+        const seeds = [...new Set([...prior, ...aliases])];
+        const collected = await context.collectDiscardSessions({
+          ...pending,
+          deletion: { requestId, sessionIds: seeds },
+        });
+        // 正文和诊断分步删除。先保存完整范围，重试时保留已从数据库消失的 ID。
+        const sessionIds = [...new Set([...prior, ...collected, ...aliases])];
+        pending = {
+          ...pending,
+          deletion: { requestId, sessionIds },
           updatedAt: new Date().toISOString(),
         };
-        await store.saveBinding(detached);
-        return detached;
+        await store.saveBinding(pending);
+        const writer = await coordinator.acquire({
+          workspacePath: binding.checkoutPath,
+          missingRepository: { commonDirectory: binding.commonDirectory },
+          ownerId: requestId,
+          waitMs: 250,
+        });
+        try {
+          await context.discardSessions(pending, sessionIds, writer);
+          const detached: WorktreeBinding = {
+            ...pending,
+            status: "deleted",
+            updatedAt: new Date().toISOString(),
+          };
+          await store.saveBinding(detached);
+          return detached;
+        } finally {
+          await coordinator.release(writer);
+        }
       });
     },
     async attachWorkspace(params: WorktreeAttachRequest) {
@@ -146,7 +204,7 @@ export function createIndependentWorktrees(
             (params.expectedBranch !== undefined && existing.branch !== params.expectedBranch)
           )
             throw new Error("Attachment request changed");
-          if (existing.status === "deleted")
+          if (existing.status !== "ready")
             throw new Error("External worktree was detached; use a new attachment request");
           await createBindingReadiness(context)(existing);
           return existing;
