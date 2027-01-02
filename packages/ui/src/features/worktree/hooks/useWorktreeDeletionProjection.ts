@@ -12,6 +12,8 @@ export function useWorktreeDeletionProjection() {
   const tabs = useTabStoreApi();
   return useCallback(
     (binding: WorktreeBinding) => {
+      // 外部树的 deleted 只表示移除登记，历史会话、标签页和执行目录均未被删除。
+      if (binding.external) return;
       // 管理页接收 owner 的精确删除事实后才清理索引，不影响同路径的另一远端身份。
       for (const scope of [
         {

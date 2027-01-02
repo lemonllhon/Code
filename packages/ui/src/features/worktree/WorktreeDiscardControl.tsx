@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Trash2Icon } from "lucide-react";
+import { Link2Off, Trash2Icon } from "lucide-react";
 import type { WorktreeBinding, WorktreeIntegration } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -32,19 +32,21 @@ export function WorktreeDiscardControl({
 }) {
   const { intl } = useLCodeIntl();
   const [open, setOpen] = useState(defaultOpen);
+  const detach = binding.external === true;
+  const action = intl.formatMessage({ id: detach ? "worktree.detach" : "worktree.discard" });
   // 切换分支后仍只确认删除登记的任务分支。重试时健康投影可能已消失，沿用 Host 冻结的保留范围。
   const switched = binding.health?.kind === "branch-changed" || binding.deletion?.preservedCheckout;
   return (
     <div className="space-y-2 border-t border-border pt-3">
       <Button
         type="button"
-        variant="destructive"
+        variant={detach ? "outline" : "destructive"}
         data-testid="worktree-discard"
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
-        <Trash2Icon className="size-4" />
-        {intl.formatMessage({ id: "worktree.discard" })}
+        {detach ? <Link2Off className="size-4" /> : <Trash2Icon className="size-4" />}
+        {action}
       </Button>
       <AlertDialog
         open={open}
@@ -58,17 +60,21 @@ export function WorktreeDiscardControl({
         >
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {intl.formatMessage({ id: "worktree.discardTitle" })}
+              {intl.formatMessage({
+                id: detach ? "worktree.detachTitle" : "worktree.discardTitle",
+              })}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {intl.formatMessage({
-                id: switched
-                  ? "worktree.discardSwitchedDescription"
-                  : "worktree.discardDescription",
+                id: detach
+                  ? "worktree.detachDescription"
+                  : switched
+                    ? "worktree.discardSwitchedDescription"
+                    : "worktree.discardDescription",
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {binding.environmentRef ? (
+          {!detach && binding.environmentRef ? (
             <p className="text-ui-sm text-foreground-subtle">
               {intl.formatMessage({ id: "runtimeEnvironment.lifecycleData" })}
             </p>
@@ -76,17 +82,21 @@ export function WorktreeDiscardControl({
           <dl className="space-y-2 text-ui-sm">
             <div>
               <dt className="text-foreground-subtle">
-                {intl.formatMessage({ id: "worktree.discardDirectory" })}
+                {intl.formatMessage({
+                  id: detach ? "settings.worktrees.directory" : "worktree.discardDirectory",
+                })}
               </dt>
               <dd className="break-all font-mono">{binding.checkoutPath}</dd>
             </div>
             <div>
               <dt className="text-foreground-subtle">
-                {intl.formatMessage({ id: "worktree.discardBranch" })}
+                {intl.formatMessage({
+                  id: detach ? "settings.worktrees.branch" : "worktree.discardBranch",
+                })}
               </dt>
               <dd className="break-all font-mono">{binding.branch}</dd>
             </div>
-            {operation ? (
+            {!detach && operation ? (
               <div>
                 <dt className="text-foreground-subtle">
                   {intl.formatMessage({ id: "worktree.integrationDirectory" })}
@@ -108,7 +118,7 @@ export function WorktreeDiscardControl({
             </AlertDialogCancel>
             <Button
               type="button"
-              variant="destructive"
+              variant={detach ? "default" : "destructive"}
               data-testid="worktree-discard-confirm"
               disabled={disabled}
               onClick={() => {
@@ -118,7 +128,13 @@ export function WorktreeDiscardControl({
               }}
             >
               {intl.formatMessage({
-                id: pending ? "worktree.discardPending" : "worktree.discardConfirm",
+                id: detach
+                  ? pending
+                    ? "worktree.detachPending"
+                    : "worktree.detach"
+                  : pending
+                    ? "worktree.discardPending"
+                    : "worktree.discardConfirm",
               })}
             </Button>
           </AlertDialogFooter>

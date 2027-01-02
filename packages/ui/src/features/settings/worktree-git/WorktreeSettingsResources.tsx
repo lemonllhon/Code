@@ -8,6 +8,7 @@ import type {
 import { useDeleteExecutionSets } from "@/features/worktree/hooks/useDeleteExecutionSets.js";
 import { useOpenWorktreeSettings } from "@/features/settings/worktree-git/hooks/useOpenWorktreeSettings.js";
 import { filterManagementExecutionSets } from "@/features/worktree/model/worktreeManagementProjects.js";
+import { canDetachMissingWorkspace } from "@/features/worktree/model/worktreeSidebar.js";
 import { WorktreeSettingsList } from "./WorktreeSettingsList.js";
 import type { useWorktreeManagement } from "@/features/worktree/hooks/useWorktreeManagement.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -70,7 +71,10 @@ export function WorktreeSettingsResources(props: {
         onDeleteExecutionSet={(entry) => void deletion.run([entry])}
         canDeleteBinding={(binding) => {
           return (
-            !deletion.pending && !binding.external && binding.ownerRef?.kind !== "executionSet"
+            !deletion.pending &&
+            (binding.external
+              ? canDetachMissingWorkspace(binding)
+              : binding.ownerRef?.kind !== "executionSet")
           );
         }}
         onDeleteBinding={(binding) => {

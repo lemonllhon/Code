@@ -253,7 +253,9 @@ export function WorktreeSettingsList({
                   <ContextMenuItem variant="destructive" onSelect={() => onDeleteBinding(binding)}>
                     {binding.ownerRef?.kind === "executionSet"
                       ? sidebarText("deleteExecutionSet")
-                      : intl.formatMessage({ id: "worktree.discard" })}
+                      : intl.formatMessage({
+                          id: binding.external ? "worktree.detach" : "worktree.discard",
+                        })}
                   </ContextMenuItem>
                 ) : null}
               </ContextMenuContent>

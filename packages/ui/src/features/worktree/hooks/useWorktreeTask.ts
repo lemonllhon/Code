@@ -25,6 +25,10 @@ export function useWorktreeTask(
   const describeError = useCallback(
     (error: unknown) => {
       const message = getCheckoutOperationErrorMessage(error, directoryBusyMessage);
+      if (message.includes("Method not found: detachMissingWorkspace"))
+        return intl.formatMessage({ id: "worktree.detachUnsupported" });
+      if (message === "External worktree directory exists; refresh before removing the record")
+        return intl.formatMessage({ id: "worktree.detachRestored" });
       if (message === "Uncommitted source changes must be explicitly excluded before integration")
         return intl.formatMessage({ id: "worktree.preflight.exclusionRequired" });
       if (message.startsWith("Git worktree command output exceeded limit:"))

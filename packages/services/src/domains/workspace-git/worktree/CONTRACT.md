@@ -19,6 +19,12 @@ preview/confirmation follow specs/worktree-flexibility.md. Settings writes never
 new creation applies project-scoped retention. Protection and preview freshness are rechecked
 under the same retention lock before snapshot/archive.
 
+`detachMissingWorkspace` retires only an independent external attachment whose directory is
+still missing. The original project scope, binding ID, checkout path and branch must agree.
+The binding ID makes retries idempotent. The Host retains the binding and session aliases for
+historical lookups. It releases the external path for future attachments without changing Git,
+touching user files, purging sessions or weakening managed checkout fences.
+
 Branch-based external attachment sends an optional expectedBranch. The owner checks it under
 the checkout writer before recording a binding. Replay checks the branch against the persisted
 binding and verifies that checkout is still ready.

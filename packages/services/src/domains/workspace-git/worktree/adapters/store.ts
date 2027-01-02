@@ -299,6 +299,8 @@ export function createWorktreeStore(
     async findExecutionBinding(scope, resource) {
       // 文件监听只有物理路径；只在可信 Host 的资源检查中使用绑定身份，执行查询仍严格匹配传入身份。
       const matches = (binding: WorktreeBinding) =>
+        // 已解除的外部登记只供原会话按 ID 查询，不能继续占用该路径或遮住新接入。受管树仍保留删除保护。
+        !(binding.external && binding.status === "deleted") &&
         isOwnedCheckoutScope(
           binding,
           resource === "file-watch"

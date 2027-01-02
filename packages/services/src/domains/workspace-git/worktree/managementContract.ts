@@ -30,4 +30,11 @@ export interface WorktreeManagement {
   ): Promise<WorktreeCreationOptions>;
   createWorkspace(params: WorktreeCreateRequest): Promise<WorktreeExecutionBinding>;
   attachWorkspace(params: WorktreeAttachRequest): Promise<WorktreeExecutionBinding>;
+  detachMissingWorkspace(
+    params: import("./preparationContract.js").WorktreeScope & {
+      bindingId: string;
+      checkoutPath: string;
+      branch: string;
+    },
+  ): Promise<WorktreeExecutionBinding>;
 }

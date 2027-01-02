@@ -17,6 +17,12 @@ export const worktreeRequests = {
     .object({ scope: z.object(scope).strict().optional(), planToken: id.optional() })
     .strict(),
   rename: z.object({ bindingId: id, displayName: text.max(120) }).strict(),
+  detachMissingWorkspace: z.strictObject({
+    ...scope,
+    bindingId: id,
+    checkoutPath: text,
+    branch: text,
+  }),
   getCapabilities: z.object({ ...scope, sourceFolderPaths: z.array(text).optional() }).strict(),
   prepare: worktreePrepareExecutionParamsSchema,
   getBinding: worktreeGetBindingParamsSchema,

@@ -1,5 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { useWorktreeTask } from "@/features/worktree/hooks/useWorktreeTask.js";
+import { canDetachMissingWorkspace } from "@/features/worktree/model/worktreeSidebar.js";
+import { useOptionalTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
+import { isWorkspaceReadOnly } from "@/features/app-shell/store/tabStore.js";
+import { useWorkspaceServicesResolution } from "@/shared/hooks/useWorkspaceServices.js";
 import { useOpenCommitReview } from "@/features/git/hooks/useCommitReviewNavigation.js";
 import { useReviewDiffNavigation } from "@/features/git/hooks/useReviewDiffNavigation.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -96,6 +100,18 @@ export function WorktreeManagementActions({
     onSelectSession,
   );
   const { binding, operation, worktreeService } = task;
+  const readOnly = useOptionalTabStore((state) =>
+    isWorkspaceReadOnly(
+      state,
+      binding?.originalWorkspacePath ?? workspacePath,
+      binding ? binding.originalWorkspaceIdentity : workspaceIdentity,
+    ),
+  );
+  const { rpcReady } = useWorkspaceServicesResolution(
+    workspacePath,
+    workspaceRemoteSessionId,
+    workspaceIdentity,
+  );
   if (!binding || !worktreeService) {
     const content = (
       <WorktreeReadStatus loading={Boolean(renderContent) && task.loading} error={task.error} />
@@ -106,6 +122,7 @@ export function WorktreeManagementActions({
     busy || task.pending || commitMergeState(operation ?? undefined, null).sourceLocked;
   const deleted = binding.status === "deleted";
   const ownedBySet = binding.ownerRef?.kind === "executionSet";
+  const detach = canDetachMissingWorkspace(binding);
   const content = (
     <div className="space-y-3 text-ui-sm" data-testid="worktree-management-content">
       <WorktreeDetailsTable label={intl.formatMessage({ id: "settings.worktrees.details" })}>
@@ -145,7 +162,7 @@ export function WorktreeManagementActions({
           {intl.formatMessage({ id: `worktree.health.${binding.health.kind}` })}
         </p>
       ) : null}
-      {binding.external ? (
+      {binding.external && !deleted && !detach ? (
         <p className="text-ui-sm text-foreground-subtle">
           {intl.formatMessage({ id: "worktree.flex.externalHint" })}
         </p>
@@ -169,7 +186,9 @@ export function WorktreeManagementActions({
       ) : null}
       {deleted ? (
         <p role="status" data-testid="worktree-discard-success">
-          {intl.formatMessage({ id: "worktree.discardSuccess" })}
+          {intl.formatMessage({
+            id: binding.external ? "worktree.detachSuccess" : "worktree.discardSuccess",
+          })}
         </p>
       ) : null}
       {!ownedBySet ? (
@@ -281,17 +300,32 @@ export function WorktreeManagementActions({
           }
         />
       )}
-      {!ownedBySet && !deleted && !binding.external ? (
+      {!ownedBySet && !deleted && (!binding.external || detach) ? (
         <WorktreeDiscardControl
           defaultOpen={defaultDeleteOpen}
           binding={binding}
           operation={operation}
-          disabled={busy || task.pending || ownedBySet}
+          disabled={busy || task.pending || (detach && (readOnly || !rpcReady))}
           pending={task.pending}
           error={task.error}
           onDiscard={async () => {
             let deletedBinding: WorktreeBinding | undefined;
             const success = await task.perform(async () => {
+              // 外部树只允许移除原项目下的登记。旧 Host 缺少方法时绝不能回退到归档或永久删除。
+              if (binding.external) {
+                if (typeof worktreeService.detachMissingWorkspace !== "function")
+                  throw new Error(intl.formatMessage({ id: "worktree.detachUnsupported" }));
+                deletedBinding = await worktreeService.detachMissingWorkspace({
+                  workspacePath: binding.originalWorkspacePath,
+                  ...(binding.originalWorkspaceIdentity
+                    ? { workspaceIdentity: binding.originalWorkspaceIdentity }
+                    : {}),
+                  bindingId: binding.id,
+                  checkoutPath: binding.checkoutPath,
+                  branch: binding.branch,
+                });
+                return;
+              }
               deletedBinding = await worktreeService.archive({
                 bindingId: binding.id,
                 requestId: crypto.randomUUID(),

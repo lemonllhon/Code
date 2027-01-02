@@ -13,6 +13,16 @@ type SidebarTaskScope = Pick<
 type WorkspaceScope = { workspacePath: string; workspaceIdentity?: string };
 const scopeKey = (scope: WorkspaceScope) => scope.workspaceIdentity?.trim() || scope.workspacePath;
 
+export function canDetachMissingWorkspace(binding: WorktreeBinding): boolean {
+  // 分支切换和检查失败也会投影成 missing，只有确认目录缺失的独立外部树可以移除登记。
+  return (
+    binding.external === true &&
+    binding.ownerRef?.kind === "worktree" &&
+    binding.status === "missing" &&
+    binding.health?.kind === "missing"
+  );
+}
+
 export function isWorktreeSidebarWorkspace(
   scope: WorkspaceScope,
   bindings: readonly WorktreeBinding[],

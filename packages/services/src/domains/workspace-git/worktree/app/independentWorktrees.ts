@@ -1,11 +1,11 @@
 import { dirname, resolve } from "node:path";
-import { replaceRemoteWorkspaceIdentityPath } from "@lcode/shared";
+import { replaceRemoteWorkspaceIdentityPath, resolveWorkspaceKey } from "@lcode/shared";
 import type {
   WorktreeCreateRequest,
   WorktreeAttachRequest,
   WorktreeCreationOptions,
 } from "@lcode/shared";
-import type { WorktreeBinding, WorktreeScope } from "../contract.js";
+import type { IWorktreeService, WorktreeBinding, WorktreeScope } from "../contract.js";
 import type { WorktreePreparationRequest } from "../ownedBindingContract.js";
 import type { WorktreeContext } from "./ports.js";
 import { bindingKey } from "./bindingLookup.js";
@@ -83,6 +83,54 @@ export function createIndependentWorktrees(
       // 显示名在首次绑定落盘时保存；请求重放不能覆盖用户后来通过 rename 修改的名称。
       return binding;
     },
+    async detachMissingWorkspace(
+      params: Parameters<IWorktreeService["detachMissingWorkspace"]>[0],
+    ) {
+      return store.lock(params.bindingId, async () => {
+        const binding = await store.readBinding(params.bindingId);
+        if (
+          !binding?.external ||
+          binding.ownerRef?.kind !== "worktree" ||
+          binding.originalWorkspacePath !== params.workspacePath ||
+          resolveWorkspaceKey({
+            workspacePath: binding.originalWorkspacePath,
+            workspaceIdentity: binding.originalWorkspaceIdentity,
+          }) !== resolveWorkspaceKey(params) ||
+          binding.checkoutPath !== params.checkoutPath ||
+          binding.branch !== params.branch
+        )
+          throw new Error("External worktree removal confirmation does not match its binding");
+        if (binding.status === "deleted") return binding;
+        if (
+          binding.status !== "ready" ||
+          binding.consumers?.length ||
+          binding.environmentRef ||
+          binding.ownedBranch
+        )
+          throw new Error("External worktree is in use");
+        if (binding.latestIntegrationId) {
+          const operation = await store.readOperation(binding.latestIntegrationId);
+          if (
+            operation &&
+            !["published", "up-to-date", "failed", "cancelled", "source-commit-failed"].includes(
+              operation.status,
+            )
+          )
+            throw new Error("Finish the existing integration before removing the worktree record");
+        }
+        // 列表的 missing 也可能是分支变更。锁内重新核对目录，保留已恢复的目录和断开的链接。
+        if (await store.exists(binding.checkoutPath))
+          throw new Error("External worktree directory exists; refresh before removing the record");
+        // 外部树只解除登记，绝不调用清理 Git 和会话的 discard。原别名继续指向原绑定，防止串到新会话。
+        const detached: WorktreeBinding = {
+          ...binding,
+          status: "deleted",
+          updatedAt: new Date().toISOString(),
+        };
+        await store.saveBinding(detached);
+        return detached;
+      });
+    },
     async attachWorkspace(params: WorktreeAttachRequest) {
       const info = await git.inspect(params.workspacePath);
       return store.lock(store.key(`external-attachment:${info.commonDirectory}`), async () => {
@@ -98,6 +146,8 @@ export function createIndependentWorktrees(
             (params.expectedBranch !== undefined && existing.branch !== params.expectedBranch)
           )
             throw new Error("Attachment request changed");
+          if (existing.status === "deleted")
+            throw new Error("External worktree was detached; use a new attachment request");
           await createBindingReadiness(context)(existing);
           return existing;
         }

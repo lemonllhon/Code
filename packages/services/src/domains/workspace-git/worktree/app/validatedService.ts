@@ -27,6 +27,8 @@ export function validateWorktreeRequests(service: IWorktreeService): IWorktreeSe
       service.createWorkspace(worktreeCreateRequestSchema.parse(params)),
     attachWorkspace: async (params) =>
       service.attachWorkspace(worktreeAttachRequestSchema.parse(params)),
+    detachMissingWorkspace: async (params) =>
+      service.detachMissingWorkspace(schemas.detachMissingWorkspace.parse(params)),
     setProtection: async (params) => service.setProtection(schemas.protection.parse(params)),
     previewCleanup: async (params) => service.previewCleanup(schemas.cleanup.parse(params)),
     rename: async (params) => service.rename(schemas.rename.parse(params)),

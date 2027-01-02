@@ -14,6 +14,7 @@ import {
   FolderOpen,
   GitBranch,
   GitFork,
+  Link2Off,
   LoaderCircle,
   MoreHorizontal,
   Plus,
@@ -25,6 +26,7 @@ import type { LCodeTaskMeta } from "@lcode/shared";
 import { replaceRemoteWorkspaceIdentityPath } from "@lcode/shared";
 import { toast } from "@/components/ui/toast.js";
 import { useWorktreeLifecycleStore } from "@/features/worktree/store/worktreeLifecycleStore.js";
+import { canDetachMissingWorkspace } from "@/features/worktree/model/worktreeSidebar.js";
 import type { SidebarWorktreeEntry } from "@/features/sidebar/hooks/useSidebarWorktrees.js";
 import { useTaskFork } from "@/features/sidebar/hooks/useTaskFork.js";
 import { useTaskForkAvailability } from "@/features/sidebar/hooks/useTaskForkAvailability.js";
@@ -177,6 +179,7 @@ export function WorktreeSidebarRow({
     !binding.external &&
     binding.ownerRef?.kind !== "executionSet" &&
     ["cancelled", "failed"].includes(binding.status);
+  const detach = canDetachMissingWorkspace(binding);
   const items = [
     {
       id: "worktree.newTask",
@@ -229,14 +232,14 @@ export function WorktreeSidebarRow({
       action: () =>
         openSettings({ ...target, bindingId: undefined, sessionId: undefined, action: "create" }),
     },
-    // 目录缺失不代表绑定失效；删除入口按 Host 可用性开放，由既有 discard owner 核验并清理分支与会话。
     {
-      id: "worktree.discard",
-      icon: Trash2,
+      id: detach ? "worktree.detach" : "worktree.discard",
+      icon: detach ? Link2Off : Trash2,
+      hidden: binding.external && !detach,
       disabled:
         !available ||
         readOnly ||
-        binding.external === true ||
+        (detach && !resolved.rpcReady) ||
         binding.ownerRef?.kind === "executionSet",
       action: () => openSettings({ ...target, action: "delete" }),
     },

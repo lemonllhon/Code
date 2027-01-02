@@ -53,9 +53,18 @@ test("same-path remote worktrees use the selected Host channel and preserve iden
   await b.updateManagementSettings({ retainedCount: 3 }, scope);
   await b.previewCleanup({ scope });
   await b.cleanup({ scope, planToken: "preview" });
+  const removal = {
+    ...scope,
+    bindingId: "a".repeat(32),
+    checkoutPath: "/existing",
+    branch: "topic",
+  };
+  await b.detachMissingWorkspace(removal);
   assert.ok(calls.slice(4).every((call) => call.host === "host-b"));
   assert.deepEqual(calls[6]!.args, [{ retainedCount: 3 }, scope]);
   assert.deepEqual(calls[8]!.args, [{ scope, planToken: "preview" }]);
+  assert.equal(calls[9]!.method, "detachMissingWorkspace");
+  assert.deepEqual(calls[9]!.args, [removal]);
 });
 
 test("an old remote Host rejects unsupported worktree capabilities without a local fallback", async () => {
@@ -71,6 +80,16 @@ test("an old remote Host rejects unsupported worktree capabilities without a loc
   } as IChannelClient).worktreeService;
   await assert.rejects(
     service.getCapabilities({ workspacePath: "/repo", workspaceIdentity: "remote" }),
+    (actual) => actual === error,
+  );
+  await assert.rejects(
+    service.detachMissingWorkspace({
+      workspacePath: "/repo",
+      workspaceIdentity: "remote",
+      bindingId: "a".repeat(32),
+      checkoutPath: "/missing",
+      branch: "topic",
+    }),
     (actual) => actual === error,
   );
 });

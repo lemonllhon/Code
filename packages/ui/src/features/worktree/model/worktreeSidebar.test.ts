@@ -3,6 +3,7 @@ import test from "node:test";
 import type { WorktreeBinding } from "@lcode/services";
 import type { LCodeTaskMeta } from "@lcode/shared";
 import {
+  canDetachMissingWorkspace,
   isWorktreeSidebarTask,
   filterOrdinaryGroupedView,
   isWorktreeSidebarWorkspace,
@@ -30,6 +31,31 @@ const task = (taskId: string, fields: Partial<LCodeTaskMeta> = {}) =>
     updatedAt: 1,
     ...fields,
   }) as LCodeTaskMeta;
+
+test("only an independent external worktree with a missing directory can be detached", () => {
+  const missing: WorktreeBinding = {
+    ...binding,
+    external: true,
+    taskId: undefined,
+    ownerRef: { kind: "worktree", worktreeId: "external" },
+    status: "missing",
+    health: { kind: "missing", message: "missing directory" },
+  };
+  assert.equal(canDetachMissingWorkspace(missing), true);
+  for (const patch of [
+    { external: false },
+    { status: "ready" },
+    { ownerRef: undefined },
+    { ownerRef: { kind: "session", sessionId: "chat" } },
+    { ownerRef: { kind: "executionSet", executionSetId: "set", repositoryId: "repo" } },
+    { health: undefined },
+    { health: { kind: "branch-changed", message: "branch changed" } },
+    { health: { kind: "ownership-changed", message: "owner changed" } },
+    { health: { kind: "unavailable", message: "read failed" } },
+  ] satisfies Partial<WorktreeBinding>[]) {
+    assert.equal(canDetachMissingWorkspace({ ...missing, ...patch }), false);
+  }
+});
 
 test("sidebar classification uses exact bindings and identities, never path names", () => {
   assert.equal(

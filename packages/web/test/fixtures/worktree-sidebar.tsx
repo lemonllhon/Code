@@ -75,6 +75,18 @@ let bindings = ["a", "b"].map((key) => ({
   createdAt: "now",
   updatedAt: "now",
 })) as WorktreeBinding[];
+const query = new URLSearchParams(location.search);
+if (query.has("external")) {
+  bindings = bindings.map((binding) => ({
+    ...binding,
+    taskId: undefined,
+    ownerRef: { kind: "worktree", worktreeId: binding.requestId },
+    external: true,
+    status: "missing",
+    health: { kind: binding.id === "tree-a" ? "missing" : "branch-changed", message: "fixture" },
+  }));
+}
+let releaseDetach: (() => void) | undefined;
 let tasks = [
   { taskId: "ordinary", title: "普通任务" },
   { taskId: "root-a", title: "树 A 主会话", executionBindingId: "tree-a" },
@@ -208,6 +220,24 @@ const services = {
       tasks = tasks.filter((task) => task.executionBindingId !== binding.id);
       return structuredClone(binding);
     },
+    detachMissingWorkspace: async (params: { bindingId: string }) => {
+      calls.push({ method: "detachMissingWorkspace", params });
+      if (failDeletion) {
+        failDeletion = false;
+        throw new Error("Method not found: detachMissingWorkspace");
+      }
+      const binding = bindings.find((item) => item.id === params.bindingId)!;
+      if (query.get("external") === "restored") {
+        binding.status = "ready";
+        binding.health = undefined;
+        throw new Error("External worktree directory exists; refresh before removing the record");
+      }
+      await new Promise<void>((resolve) => {
+        releaseDetach = resolve;
+      });
+      binding.status = "deleted";
+      return structuredClone(binding);
+    },
   },
   gitService: createReviewWorkspaceFixture(),
   settingService: {
@@ -265,6 +295,7 @@ Object.assign(globalThis, {
     failNextDelete: () => {
       failDeletion = true;
     },
+    releaseDetach: () => releaseDetach?.(),
     publishTitles: () => {
       tasks = tasks.map((task) =>
         task.taskId === "ordinary"
@@ -281,6 +312,7 @@ Object.assign(globalThis, {
       useLCodeSessionStore.getState().bumpTaskListVersion(origin);
     },
     facts: () => ({
+      retired: useWorktreeLifecycleStore.getState().retiredExecutionKeys,
       bindingIds: bindings.filter((b) => b.status !== "deleted").map((b) => b.id),
       taskIds: tasks.map((task) => task.taskId),
       tasks: structuredClone(tasks),
@@ -487,7 +519,7 @@ createRoot(document.getElementById("root")!).render(
         },
       }}
     >
-      <LCodeIntlProvider initialLocale="zh-CN">
+      <LCodeIntlProvider initialLocale={query.has("english") ? "en-US" : "zh-CN"}>
         <StoreProvider broadcastService={broadcast}>
           <TabStoreProvider>
             <TooltipProvider>

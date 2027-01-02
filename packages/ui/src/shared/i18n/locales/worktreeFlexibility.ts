@@ -1,4 +1,12 @@
 export const worktreeFlexibilityZhCN: Record<string, string> = {
+  "worktree.detach": "从 LCode 移除",
+  "worktree.detachTitle": "从 LCode 移除此外部工作树？",
+  "worktree.detachDescription":
+    "未找到下列目录。仅从 LCode 移除这条工作树记录，保留 Git 目录、分支和历史聊天记录。",
+  "worktree.detachPending": "正在移除…",
+  "worktree.detachSuccess": "已从 LCode 移除外部工作树记录。",
+  "worktree.detachUnsupported": "当前 Host 不支持移除外部工作树记录，请更新 Host 后重试。",
+  "worktree.detachRestored": "外部工作树目录已存在，未移除记录。请检查目录。",
   "chat.error.worktreeBinding.branch-changed":
     "任务工作树的分支已改变。请查看详情，检查未提交的修改，在该工作树目录切回登记的分支后重新发送。",
   "chat.error.worktreeBinding.missing": "未找到本会话的工作树。请恢复工作树目录后重新发送。",
@@ -99,6 +107,16 @@ export const worktreeFlexibilityZhCN: Record<string, string> = {
   "worktree.health.unavailable": "工作树检查失败，请查看原因并重试。",
 };
 export const worktreeFlexibilityEnUS: Record<string, string> = {
+  "worktree.detach": "Remove from LCode",
+  "worktree.detachTitle": "Remove this external worktree from LCode?",
+  "worktree.detachDescription":
+    "The directory below is missing. Remove only the record from LCode and keep the Git directory, branch and chat history.",
+  "worktree.detachPending": "Removing…",
+  "worktree.detachSuccess": "External worktree record removed from LCode.",
+  "worktree.detachUnsupported":
+    "This Host cannot remove external worktree records. Update the Host and try again.",
+  "worktree.detachRestored":
+    "The external worktree directory exists. Check the directory. The record was kept.",
   "chat.error.worktreeBinding.branch-changed":
     "The task branch changed. Review the details and check for uncommitted changes. In the worktree directory, switch back to the registered branch and send again.",
   "chat.error.worktreeBinding.missing":
