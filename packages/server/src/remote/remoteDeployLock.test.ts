@@ -8,6 +8,7 @@ import test, { type TestContext } from "node:test";
 import type { IRemoteBackend, StdioStream } from "./backend.js";
 import { createCloseEventController } from "./closeEvent.js";
 import { acquireRemoteDeployLock, withRemoteDeployLock } from "./remoteDeployLock.js";
+import { createRemoteDeployLockStderrReporter } from "./remoteDeployLockScript.js";
 
 async function fixture(t: TestContext, ignoreDestroy = false) {
   const root = await mkdtemp(join(tmpdir(), "lcode-deploy-lock-"));
@@ -292,4 +293,64 @@ test("abort signal cancels lock waiting without disturbing another owner and rel
   );
   await bounded(f.closed[1]!);
   assert.deepEqual(await readdir(f.root), []);
+});
+
+test("lock contention and stale-lock recovery emit live console logs without exposing another owner token", async (t) => {
+  const f = await fixture(t);
+  const lockDir = join(f.root, ".deploy.lock").replaceAll("\\", "/");
+  await mkdir(lockDir);
+  const ownerPath = join(lockDir, "owner");
+  await writeFile(ownerPath, "secret-other-owner-token");
+  const staleDate = new Date(Date.now() - 10_000);
+  await utimes(ownerPath, staleDate, staleDate);
+  await utimes(lockDir, staleDate, staleDate);
+
+  const warns: string[] = [];
+  const logs: string[] = [];
+  const origWarn = console.warn;
+  const origLog = console.log;
+  console.warn = (...args: unknown[]) => warns.push(args.map(String).join(" "));
+  console.log = (...args: unknown[]) => logs.push(args.map(String).join(" "));
+  try {
+    const handle = await bounded(
+      acquireRemoteDeployLock(f.backend, {
+        lockDir,
+        ownerToken: "observing-waiter",
+        acquireTimeoutMs: 5000,
+        holderLeaseSeconds: 10,
+        staleSeconds: 3,
+      }),
+    );
+    await bounded(handle.release());
+    await bounded(f.closed[0]!);
+  } finally {
+    console.warn = origWarn;
+    console.log = origLog;
+  }
+
+  assert.equal(warns.filter((line) => line.includes("existing lock directory observed")).length, 1);
+  assert.ok(warns.some((line) => line.includes("stale lock recovery (3s)")));
+  assert.ok(warns.some((line) => line.includes("reclaimed stale lock directory")));
+  assert.ok(logs.some((line) => line.includes("acquired lock") && line.includes("after waiting")));
+  assert.ok(warns.every((line) => !line.includes("secret-other-owner-token")));
+  assert.ok(logs.every((line) => !line.includes("secret-other-owner-token")));
+});
+
+test("deploy-lock stderr reporter handles split chunks and reports contention only once", () => {
+  const warns: string[] = [];
+  const reporter = createRemoteDeployLockStderrReporter({
+    lockDir: "~/.lcode/server/.deploy.lock",
+    staleSeconds: 90,
+    onWarn: (message) => warns.push(message),
+  });
+  reporter.push("[deploy-lock] existing lock ");
+  assert.equal(warns.length, 0);
+  assert.equal(reporter.hasObservedContention(), false);
+  reporter.push("directory observed\n[deploy-lock] existing lock directory observed\n");
+  assert.equal(warns.length, 1);
+  assert.equal(reporter.hasObservedContention(), true);
+  assert.match(warns[0]!, /~\/\.lcode\/server\/\.deploy\.lock.*90s/);
+  reporter.push("[deploy-lock] stale lock directory reclaimed\n");
+  assert.equal(warns.length, 2);
+  assert.match(warns[1]!, /reclaimed stale lock directory/);
 });

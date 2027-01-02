@@ -4,6 +4,7 @@ import { REMOTE_BASE } from "@lcode/server/remote/deployShared.js";
 import {
   buildRemoteDeployLockCommand,
   createRemoteDeployLockMarkers,
+  createRemoteDeployLockStderrReporter,
 } from "@lcode/server/remote/remoteDeployLockScript.js";
 
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
@@ -34,9 +35,7 @@ export interface AcquireRemoteDeployLockOptions {
 }
 
 function createDeployLockAbortError(signal: AbortSignal): Error {
-  if (signal.reason instanceof Error) {
-    return signal.reason;
-  }
+  if (signal.reason instanceof Error) return signal.reason;
   const error = new Error("[deploy-lock] lock operation canceled");
   error.name = "AbortError";
   return error;
@@ -160,8 +159,16 @@ export async function acquireRemoteDeployLock(
     throw createDeployLockAbortError(options.signal);
   }
   let stderrText = "";
+  // 等锁期间把远端脚本首次锁冲突与过期回收输出到 Host 日志，避免连接日志 UI 静默停在资源包列表长达 90-120s。
+  const stderrReporter = createRemoteDeployLockStderrReporter({
+    lockDir,
+    staleSeconds,
+    onWarn: (message) => console.warn(message),
+  });
   const onStderr = (chunk: Buffer | string) => {
-    stderrText = `${stderrText}${chunk.toString()}`.slice(-MAX_LOCK_STDERR_LENGTH);
+    const text = chunk.toString();
+    stderrText = `${stderrText}${text}`.slice(-MAX_LOCK_STDERR_LENGTH);
+    stderrReporter.push(text);
   };
   stream.stderr.on("data", onStderr);
 
@@ -195,6 +202,9 @@ export async function acquireRemoteDeployLock(
         }
         settled = true;
         cleanup();
+        if (stderrReporter.hasObservedContention()) {
+          console.log(`[deploy-lock] acquired lock (${lockDir}) after waiting`);
+        }
         resolve();
       };
       const onTimeout = () => {

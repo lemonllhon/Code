@@ -78,6 +78,7 @@ sequenceDiagram
   - `connectRemote` 在外部 `signal` 中止时，先通过内部派生 `AbortController` 同步触发上传中止与锁释标写入，再在同 tick 内执行 `backend.dispose()` 并拒绝调用方；取消导致的部署中断保留原始取消错误，不伪报为“部署与解锁同时失败”。
 - **元数据读取不吞传输/取消错误**：
   - `readRemoteAssetComponentMeta` 仅把远端明确缺失或损坏的元数据文件视作 `null`；遇到连接中断（如 `code -1`、`ECONNRESET`、`ETIMEDOUT`）、backend 已释放或连接已取消时必须向上抛错，禁止伪装成 `remote component meta missing` 触发无效重传。
+- **等锁过程实时可观测**：`acquireRemoteDeployLock` 在等待阶段实时按行解析远端锁脚本 `stderr`：首次观测到 `[deploy-lock] existing lock directory observed` 时立即通过 Host 日志输出一条 `warn`（带锁路径与过期回收秒数，不读取或暴露当前持有者 token）；若触发过期锁回收，远端输出 `[deploy-lock] stale lock directory reclaimed` 并立即输出 `warn`；经历等锁后成功获锁时输出一条 `info`，避免连接日志界面在等锁/过期回收期间长时间静默停留在资源包选择日志。
 - **维护脚本同步**：`scripts/cleanup-remote-deploy.sh` 同步清理 `.deploy.lock.heartbeat-*` 与 `*.lock.heartbeat-*` 辅助文件。
 
 ```mermaid
@@ -113,6 +114,7 @@ sequenceDiagram
 4. 模拟 `connectRemote` / `withRemoteDeployLock` 持锁期间或等锁期间取消：外部 `signal` 触发时先向锁 `stdin` 写入 `releaseMarker` 再释放 backend，且调用方收到取消错误而非泛化解锁失败。
 5. 模拟 `readRemoteAssetComponentMeta` 遭遇 `code -1` / `ECONNRESET` / 已释放 backend：向上抛出传输错误而非返回 `null`；文件不存在（`code 1` / `ENOENT`）或损坏 JSON 仍返回 `null`。
 6. `scripts/cleanup-remote-deploy.sh` 回归验证一并清理 `.deploy.lock.heartbeat-*` 与组件 `*.lock.heartbeat-*` 文件。
+7. 等锁竞争与过期锁回收时，在超时或获锁前即可实时输出单次 `warn` 诊断（不泄露其他持有者 owner token），并在经历等待后成功获锁时输出 `info`。
 
 ## 验证记录（2026-10-14）
 

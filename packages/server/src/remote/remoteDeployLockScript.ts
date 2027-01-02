@@ -7,6 +7,50 @@ export interface RemoteDeployLockMarkers {
   releaseMarker: string;
 }
 
+export interface RemoteDeployLockStderrReporter {
+  push(chunk: string): void;
+  hasObservedContention(): boolean;
+}
+
+const LOCK_CONTENTION_STDERR = "[deploy-lock] existing lock directory observed";
+const LOCK_STALE_RECLAIMED_STDERR = "[deploy-lock] stale lock directory reclaimed";
+
+export function createRemoteDeployLockStderrReporter(params: {
+  lockDir: string;
+  staleSeconds: number;
+  onWarn: (message: string) => void;
+}): RemoteDeployLockStderrReporter {
+  let pending = "";
+  let observedContention = false;
+
+  const inspectLine = (rawLine: string) => {
+    const line = rawLine.trim();
+    if (!line) return;
+    if (line === LOCK_CONTENTION_STDERR && !observedContention) {
+      observedContention = true;
+      params.onWarn(
+        `[deploy-lock] existing lock directory observed (${params.lockDir}); waiting for active deployment to finish or stale lock recovery (${params.staleSeconds}s)...`,
+      );
+      return;
+    }
+    if (line === LOCK_STALE_RECLAIMED_STDERR) {
+      params.onWarn(`[deploy-lock] reclaimed stale lock directory (${params.lockDir})`);
+    }
+  };
+
+  return {
+    push(chunk: string) {
+      const combined = `${pending}${chunk}`;
+      const lines = combined.split(/\r?\n/u);
+      pending = lines.pop() ?? "";
+      for (const line of lines) inspectLine(line);
+    },
+    hasObservedContention() {
+      return observedContention;
+    },
+  };
+}
+
 export function createRemoteDeployLockMarkers(ownerToken: string): RemoteDeployLockMarkers {
   return {
     acquiredMarker: `lcode-deploy-lock-acquired:${ownerToken}`,
@@ -82,7 +126,7 @@ function buildRemoteDeployLockScript(params: {
     '  lock_mtime=$({ stat -c %Y "$owner_file" || stat -f %m "$owner_file" || stat -c %Y "$lock_dir" || stat -f %m "$lock_dir"; } 2>/dev/null || printf 0)',
     "  lock_now=$(date +%s)",
     `  if [ "$lock_mtime" -gt 0 ] && [ $((lock_now - lock_mtime)) -ge ${staleSeconds} ]; then`,
-    '    if command mv "$lock_dir" "$stale_dir" 2>/dev/null; then rm -rf "$stale_dir"; fi',
+    '    if command mv "$lock_dir" "$stale_dir" 2>/dev/null; then rm -rf "$stale_dir"; echo "[deploy-lock] stale lock directory reclaimed" >&2; fi',
     "    continue",
     "  fi",
     "  sleep 1",
