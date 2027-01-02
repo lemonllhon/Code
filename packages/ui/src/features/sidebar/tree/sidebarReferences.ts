@@ -1,10 +1,20 @@
-import { isProjectCombinationId, type LCodeTaskMeta, type SidebarEntryRef } from "@lcode/shared";
+import {
+  isProjectCombinationId,
+  sidebarEntryKey,
+  type LCodeTaskMeta,
+  type SidebarEntryRef,
+} from "@lcode/shared";
 import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
 import type { SidebarWorktreeEntry } from "@/features/sidebar/hooks/useSidebarWorktrees.js";
 import type { SidebarExecutionSetEntry } from "@/features/sidebar/hooks/useSidebarExecutionSets.js";
 
 type ProjectRef = Extract<SidebarEntryRef, { kind: "project" }>;
 export type SidebarProjectOwner = Omit<ProjectRef, "kind">;
+
+export function createSidebarRootIndex(rootOrders: readonly SidebarEntryRef[]) {
+  const indexes = new Map(rootOrders.map((ref, index) => [sidebarEntryKey(ref), index]));
+  return (ref: SidebarEntryRef) => indexes.get(sidebarEntryKey(ref)) ?? Number.MAX_SAFE_INTEGER;
+}
 
 function combinationOwner(scope: SidebarProjectOwner, projectId?: string): SidebarProjectOwner {
   return {
@@ -34,7 +44,7 @@ export const isTaskInSidebarProject = (task: LCodeTaskMeta, tab: WorkspaceTabSta
   scopeKey(task) === scopeKey(tab) &&
   task.projectCombinationId ===
     (isProjectCombinationId(tab.localProjectId) ? tab.localProjectId : undefined);
-export const projectRef = (tab: WorkspaceTabState): ProjectRef => ({
+export const projectRef = (tab: SidebarProjectOwner): ProjectRef => ({
   kind: "project",
   workspacePath: tab.workspacePath,
   ...(tab.workspaceIdentity ? { workspaceIdentity: tab.workspaceIdentity } : {}),

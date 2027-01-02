@@ -210,8 +210,6 @@ export function SavedHistoryFixture({
       platform,
       tabStoreApi: api,
       addTab,
-      activeWorkspacePath: null,
-      activeWorkspaceIdentity: null,
       supportsSettings: true,
       allowOpenWorkspace: true,
       preferDirectoryBrowser: false,
@@ -262,6 +260,7 @@ export function SavedHistoryFixture({
               void handleSelectProject(tab.workspacePath, { localProjectId: tab.localProjectId })
             }
             onSelectConversationWorkspace={() => {}}
+            onCreateLocalProject={handleCreateLocalProject}
             onConnectRemote={async () => "remote"}
             onSelectRemoteProject={async () => {}}
             onCancelRemoteProject={async () => {}}

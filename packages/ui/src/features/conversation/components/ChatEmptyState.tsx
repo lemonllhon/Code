@@ -13,6 +13,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -77,15 +78,6 @@ function getWorkspaceMenuTitle(path: string, homeLabel: string) {
 }
 
 function getWorkspaceListTitle(path: string, homeLabel: string) {
-  const normalizedPath = path.replace(/\\/g, "/").replace(/\/+$/, "");
-  if (/^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\/Users\/[^/]+)$/.test(normalizedPath)) {
-    return getPathLeaf(path);
-  }
-
-  return getWorkspaceMenuTitle(path, homeLabel);
-}
-
-function getWorkspaceTriggerTitle(path: string, homeLabel: string) {
   const normalizedPath = path.replace(/\\/g, "/").replace(/\/+$/, "");
   if (/^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\/Users\/[^/]+)$/.test(normalizedPath)) {
     return getPathLeaf(path);
@@ -217,14 +209,18 @@ export function ChatEmptyWorkspacePreviewMenu({
   });
   const currentWorkspaceTitle = isConversationWorkspace
     ? intl.formatMessage({ id: "chat.empty.selectProject" })
-    : (currentLocalProject?.name ?? getWorkspaceTriggerTitle(workspacePath, homeWorkspaceLabel));
+    : (currentLocalProject?.name ?? getWorkspaceListTitle(workspacePath, homeWorkspaceLabel));
   const currentSourceKind = currentWorkspaceTab?.projectSourceKind;
   const currentSourceLabel = currentSourceKind
     ? intl.formatMessage({ id: `project.source.${currentSourceKind}` })
     : null;
 
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) setWorkspaceSearchQuery("");
+      }}
+    >
       <div
         className={cn(
           "group/workspace-chip relative flex min-w-0 items-center rounded-full hover:bg-surface-hover focus-within:bg-surface-hover",
@@ -293,7 +289,7 @@ export function ChatEmptyWorkspacePreviewMenu({
       <DropdownMenuContent align="start" side="top" className="w-72 p-0">
         <div
           data-slot="command-input-wrapper"
-          className="p-1 border-b border-border"
+          className="shrink-0 border-b border-border p-1"
           onKeyDown={(event) => event.stopPropagation()}
         >
           <InputGroup className="min-h-8 border-0 !bg-transparent hover:border-input-border-hover ">
@@ -311,7 +307,7 @@ export function ChatEmptyWorkspacePreviewMenu({
             </InputGroupAddon>
           </InputGroup>
         </div>
-        <div className="p-1">
+        <DropdownMenuGroup className="min-h-10 max-h-72 overflow-y-auto overscroll-contain p-1">
           {visibleWorkspaceTabs.map((workspaceTab, index) => {
             const workspaceTitle = workspaceTab.localProjectId
               ? workspaceTab.label
@@ -367,38 +363,38 @@ export function ChatEmptyWorkspacePreviewMenu({
               {intl.formatMessage({ id: "chat.empty.workspaceSearchEmpty" })}
             </div>
           ) : null}
-
-          {showCreateProjectItem || showConversationWorkspaceItem ? (
-            <DropdownMenuSeparator />
-          ) : null}
-          {showCreateProjectItem ? (
-            <DropdownMenuItem onSelect={() => setCreateProjectDialogOpen(true)}>
-              <FolderPlus className="size-4 text-foreground-subtle" />
-              <span>{intl.formatMessage({ id: "chat.empty.createProject.menu" })}</span>
-            </DropdownMenuItem>
-          ) : null}
-          {showConversationWorkspaceItem ? (
-            <DropdownMenuCheckboxItem
-              data-testid={TID_COMPOSER_WORK_OUTSIDE_PROJECT}
-              checked={isConversationWorkspace}
-              onSelect={() =>
-                void runUserActionAsync({
-                  input: {
-                    featureId: "workspace.project_binding",
-                    action: "work_outside_project",
-                    trigger: "menu",
-                  },
-                  operation: () => Promise.resolve(onSelectConversationWorkspace()),
-                  completed: { resultSource: "optimistic_projection" },
-                  failureStage: "project_detach",
-                })
-              }
-            >
-              <MessageCircle className="size-4 text-foreground-subtle" />
-              <span>{intl.formatMessage({ id: "chat.empty.workOutsideProject" })}</span>
-            </DropdownMenuCheckboxItem>
-          ) : null}
-        </div>
+        </DropdownMenuGroup>
+        {showCreateProjectItem || showConversationWorkspaceItem ? (
+          <DropdownMenuSeparator className="m-0 shrink-0" />
+        ) : null}
+        {showCreateProjectItem ? (
+          <DropdownMenuItem className="mx-1 mb-1" onSelect={() => setCreateProjectDialogOpen(true)}>
+            <FolderPlus className="size-4 text-foreground-subtle" />
+            <span>{intl.formatMessage({ id: "chat.empty.createProject.menu" })}</span>
+          </DropdownMenuItem>
+        ) : null}
+        {showConversationWorkspaceItem ? (
+          <DropdownMenuCheckboxItem
+            className="mx-1 mb-1"
+            data-testid={TID_COMPOSER_WORK_OUTSIDE_PROJECT}
+            checked={isConversationWorkspace}
+            onSelect={() =>
+              void runUserActionAsync({
+                input: {
+                  featureId: "workspace.project_binding",
+                  action: "work_outside_project",
+                  trigger: "menu",
+                },
+                operation: () => Promise.resolve(onSelectConversationWorkspace()),
+                completed: { resultSource: "optimistic_projection" },
+                failureStage: "project_detach",
+              })
+            }
+          >
+            <MessageCircle className="size-4 text-foreground-subtle" />
+            <span>{intl.formatMessage({ id: "chat.empty.workOutsideProject" })}</span>
+          </DropdownMenuCheckboxItem>
+        ) : null}
       </DropdownMenuContent>
       {onCreateLocalProject ? (
         <ChatEmptyCreateProjectDialog

@@ -22,7 +22,13 @@ import { unavailableSidebarGroup } from "./SidebarUnavailableEntry.js";
 import { WorktreeSidebarRow } from "./WorktreeSidebarRow.js";
 import { Button } from "@/components/ui/button.js";
 import { useSidebarText } from "./sidebarText.js";
-import { scopeKey, projectRef, treeRef, executionSetRef } from "./sidebarReferences.js";
+import {
+  createSidebarRootIndex,
+  scopeKey,
+  projectRef,
+  treeRef,
+  executionSetRef,
+} from "./sidebarReferences.js";
 import { ExecutionSetSidebarRow } from "./ExecutionSetSidebarRow.js";
 import type { UnifiedSidebarTreeProps } from "./UnifiedSidebarTree.js";
 import type { SidebarContentFocus } from "@/features/sidebar/model/sidebarTaskPreferences.js";
@@ -99,11 +105,7 @@ export function useUnifiedSidebarProjection(params: UnifiedSidebarProjectionPara
       />
     );
   };
-  const rootIndexes = new Map(
-    organization.snapshot.rootOrders.map((ref, index) => [sidebarEntryKey(ref), index]),
-  );
-  const rootIndex = (ref: SidebarEntryRef) =>
-    rootIndexes.get(sidebarEntryKey(ref)) ?? Number.MAX_SAFE_INTEGER;
+  const rootIndex = createSidebarRootIndex(organization.snapshot.rootOrders);
   const buildGroups = (queriedTasks: LCodeTaskMeta[]): SidebarTimelineGroup[] => {
     const groups: SidebarTimelineGroup[] = [];
     const projected = projectSidebarFocus(

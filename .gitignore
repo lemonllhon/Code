@@ -143,6 +143,7 @@ nul
 !/packages/web/test/task-handoff-cases.mjs
 !/packages/web/test/context-capsule-composer.test.mjs
 !/packages/web/test/mixed-project-menu.test.mjs
+!/packages/web/test/composer-project-menu.test.mjs
 !/packages/web/test/draft-execution-set-selection.test.mjs
 !/packages/web/test/draft-git-location.test.mjs
 !/packages/web/test/mixed-project-devices.test.mjs

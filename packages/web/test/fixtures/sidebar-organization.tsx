@@ -18,6 +18,7 @@ import {
   SidebarSectionLimitError,
 } from "../../../services/src/domains/workspace-git/sidebar-organization/domain/transition.js";
 import { WorkspaceSidebar } from "@/features/sidebar/WorkspaceSidebar.js";
+import { SidebarOrganizationProvider } from "@/features/sidebar/hooks/useSidebarOrganization.js";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
 import { TabStoreProvider, useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
@@ -690,7 +691,7 @@ Object.assign(globalThis, {
       useRemoteWorkspaceSessionStore.getState().registerBaseServices({
         ...services,
         sidebarOrganizationService: {
-          ...services.sidebarOrganizationService,
+          ...services.sidebarOrganizationService!,
           getSnapshot: async () => structuredClone(replacement),
           onDidChange: subscribe,
           apply: async (raw: unknown) => {
@@ -872,7 +873,9 @@ createRoot(document.getElementById("root")!).render(
           <LCodeIntlProvider initialLocale={params.has("english") ? "en-US" : "zh-CN"}>
             <TooltipProvider>
               {savedHistory ? (
-                <SavedHistoryFixture services={services} content={Fixture} />
+                <SidebarOrganizationProvider isDesktop={params.has("desktop")}>
+                  <SavedHistoryFixture services={services} content={Fixture} />
+                </SidebarOrganizationProvider>
               ) : (
                 <Fixture />
               )}

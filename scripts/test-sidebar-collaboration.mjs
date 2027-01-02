@@ -36,6 +36,7 @@ const backend = [
   "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/resource-release-close.test.ts",
 ];
 const browser = [
+  "composer-project-menu",
   "mixed-project-menu",
   "mixed-project-reopen",
   "sidebar-organization",

@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
 import { resolveWorkspaceRemoteSessionId } from "@/features/app-shell/model/workspaceServiceResolver.js";
 import { formatRemoteWorkspaceTargetSubtitle } from "@/features/remote-connection/model/remoteWorkspaceHistory.js";
+import { useSidebarOrganization } from "@/features/sidebar/hooks/useSidebarOrganization.js";
+import { createSidebarRootIndex, projectRef } from "@/features/sidebar/tree/sidebarReferences.js";
 import {
   isWorkspaceMenuTabVisibleInEmptyState,
   type WorkspaceProjectMenuTab,
@@ -27,6 +29,13 @@ export function useVisibleWorkspaceMenuTabs({
   getListTitle: (workspacePath: string) => string;
   searchQuery: string;
 }) {
+  const rootOrders = useSidebarOrganization()?.snapshot.rootOrders;
+  const orderedTabs = useMemo(() => {
+    // 注册表顺序可能与侧栏拖拽后的顺序不同。按同一项目引用排序，未排序的候选保留原序。
+    if (!rootOrders?.some((entry) => entry.kind === "project")) return workspaceTabs;
+    const rootIndex = createSidebarRootIndex(rootOrders);
+    return [...workspaceTabs].sort((a, b) => rootIndex(projectRef(a)) - rootIndex(projectRef(b)));
+  }, [workspaceTabs, rootOrders]);
   const sessionsById = useRemoteWorkspaceSessionStore((state) => state.sessionsById);
   const sessionIdByWorkspaceIdentity = useRemoteWorkspaceSessionStore(
     (state) => state.sessionIdByWorkspaceIdentity,
@@ -41,7 +50,8 @@ export function useVisibleWorkspaceMenuTabs({
       sessionIdByWorkspaceIdentity,
       sessionIdByWorkspacePath,
     };
-    return workspaceTabs
+    // 截取前五项会让后续项目和搜索结果无法选择。只限制菜单滚动区的高度。
+    return orderedTabs
       .filter((workspaceTab) =>
         isWorkspaceMenuTabVisibleInEmptyState(
           workspaceTab,
@@ -60,10 +70,9 @@ export function useVisibleWorkspaceMenuTabs({
           .join(" ")
           .toLowerCase()
           .includes(normalizedQuery);
-      })
-      .slice(0, 5);
+      });
   }, [
-    workspaceTabs,
+    orderedTabs,
     getListTitle,
     searchQuery,
     sessionsById,
