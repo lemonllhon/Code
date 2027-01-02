@@ -5,13 +5,8 @@ import { runBranchPickerCases } from "./branch-picker-cases.mjs";
 import assert from "node:assert/strict";
 import { runWorktreeDeletionCases } from "./worktree-deletion-cases.mjs";
 import { runWorktreeDiscardPendingCase } from "./worktree-discard-pending-cases.mjs";
-import { spawn } from "node:child_process";
-import { createServer } from "node:net";
-import { once } from "node:events";
-import { fileURLToPath } from "node:url";
-import { stripVTControlCharacters } from "node:util";
+import { startDraftBrowser } from "./draft-browser.mjs";
 import test from "node:test";
-import { chromium } from "playwright-core";
 import {
   runWorktreeWorkflowCases,
   runWorktreeManagementCases,
@@ -33,71 +28,7 @@ test("工作树选择、策略、生命周期与实际文件目录交互", { tim
         ? runCase(name, ...args)
         : runCase(name, { skip: "focused regression" }, async () => {});
   }
-  const socket = createServer();
-  socket.listen(0, "127.0.0.1");
-  await once(socket, "listening");
-  const port = socket.address().port;
-  await new Promise((resolve) => socket.close(resolve));
-  const server = spawn(
-    process.execPath,
-    [
-      fileURLToPath(new URL("./bin/vite.js", import.meta.resolve("vite/package.json"))),
-      "--host",
-      "127.0.0.1",
-      "--port",
-      String(port),
-      "--strictPort",
-    ],
-    {
-      cwd: fileURLToPath(new URL("../", import.meta.url)),
-      windowsHide: true,
-      stdio: "pipe",
-    },
-  );
-  let output = "";
-  server.stdout.on("data", (data) => {
-    output += data.toString();
-  });
-  server.stderr.on("data", (data) => {
-    output += data.toString();
-  });
-  let browser;
-  t.after(async () => {
-    await browser?.close();
-    if (process.platform === "win32") {
-      const stop = spawn("taskkill", ["/PID", String(server.pid), "/T", "/F"], {
-        windowsHide: true,
-        stdio: "ignore",
-      });
-      await once(stop, "exit");
-    } else {
-      server.kill("SIGTERM");
-      if (server.exitCode === null) await once(server, "exit");
-    }
-  });
-  const ready = await new Promise((resolve) => {
-    const timeout = setTimeout(() => resolve(false), 45_000);
-    const check = () => {
-      // Vite 在支持颜色的终端中会在 Local 与冒号之间插入 ANSI，不能误判已启动服务。
-      if (stripVTControlCharacters(output).includes("Local:")) {
-        clearTimeout(timeout);
-        resolve(true);
-      }
-    };
-    server.stdout.on("data", check);
-    server.once("exit", () => {
-      clearTimeout(timeout);
-      resolve(false);
-    });
-    check();
-  });
-  assert.ok(ready, output);
-  browser = await chromium.launch({
-    headless: true,
-    ...(process.env.LCODE_TEST_BROWSER_PATH
-      ? { executablePath: process.env.LCODE_TEST_BROWSER_PATH }
-      : {}),
-  });
+  const { browser, port } = await startDraftBrowser(t);
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const errors = [];
   page.on("pageerror", (error) => {

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir } from "node:fs/promises";
-import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+import { startDraftBrowser } from "./draft-browser.mjs";
 
 test(
   "execution priorities and fixed project choices agree with actual first-send envelopes",
   { timeout: 120_000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     const url = `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?projectless&execution-priority`;
     for (const width of [1280, 390]) {
       const page = await browser.newPage({ viewport: { width, height: 850 } });
@@ -117,7 +117,7 @@ test(
   "empty and loading workset modes stay hidden and reappear when ready",
   { timeout: 90000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     for (const mobile of [false, true]) {
       const page = await browser.newPage({ viewport: { width: mobile ? 390 : 1280, height: 850 } });
       page.setDefaultTimeout(10000);
@@ -196,7 +196,7 @@ test(
   "new chat can select and leave a shared execution set before admission",
   { timeout: 90000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     for (const mobile of [false, true]) {
       const page = await browser.newPage({ viewport: { width: mobile ? 390 : 1280, height: 850 } });
       page.setDefaultTimeout(10000);
@@ -291,7 +291,7 @@ test(
   "workset choices handle empty, failed and archived lists without replacing the draft",
   { timeout: 90000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     const page = await browser.newPage();
     page.setDefaultTimeout(10000);
     await page.goto(
@@ -338,7 +338,7 @@ test(
   "late local workset results cannot enter another workspace identity",
   { timeout: 90000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     const page = await browser.newPage();
     page.setDefaultTimeout(10000);
     await page.goto(

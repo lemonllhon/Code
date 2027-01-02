@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir } from "node:fs/promises";
-import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+import { startDraftBrowser } from "./draft-browser.mjs";
 
 test(
   "a separate project reuses an occupied workset member branch without switching source",
   { timeout: 90000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     for (const width of [1280, 390]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       await page.goto(
@@ -38,7 +38,7 @@ test(
   "location menu only lists execution modes and clears an active worktree reuse when switching back to source",
   { timeout: 90000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     for (const width of [1280, 390]) {
       const english = width === 390;
       const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -95,7 +95,7 @@ test(
   "draft branch selection reuses an occupied managed worktree without switching the source branch",
   { timeout: 90000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     await mkdir(".artifacts/worktree-existing-chat", { recursive: true });
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10000);
@@ -166,7 +166,7 @@ test(
   "source mode keeps execution options and an inline branch while reusing a worktree",
   { timeout: 90000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     for (const mobile of [false, true]) {
       const page = await browser.newPage({
         viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 },
@@ -259,7 +259,7 @@ test(
   "branch lookup cannot modify a draft after switching workspace identity",
   { timeout: 90000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     const page = await browser.newPage();
     page.setDefaultTimeout(10000);
     page.setDefaultNavigationTimeout(45000);
@@ -314,7 +314,7 @@ test(
   "registered external worktrees are directly selectable in branch switcher without cluttering execution mode menu",
   { timeout: 90000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     for (const width of [1280, 390]) {
       const page = await browser.newPage({ viewport: { width, height: 844 } });
       page.setDefaultTimeout(10000);

@@ -150,6 +150,13 @@ function DraftExecutionControls({
     supportedRepository ||
     sets.ready.length > 0 ||
     (!frozen && resolution.mode !== "local" && resolution.status !== "ready");
+  const checkoutIntent = intl.formatMessage({
+    id: executionSetId
+      ? "worktree.flex.reuseExecutionSet"
+      : selection?.existingBinding
+        ? "worktree.flex.reuseCheckout"
+        : "worktree.flex.createFromBranch",
+  });
   return (
     <div
       className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1"
@@ -158,7 +165,7 @@ function DraftExecutionControls({
     >
       <div
         // 源目录的分支入口空间不足时可换行；检查提示和工作集名称留在同行。
-        className={`flex min-w-0 flex-1 items-center gap-2 ${!checkingLocation ? "flex-wrap gap-y-1" : ""}`}
+        className={`flex min-w-0 flex-1 items-center gap-2 ${!checkingLocation && displayMode === "local" ? "flex-wrap gap-y-1" : ""}`}
         data-testid="draft-execution-location"
       >
         {showMode && (
@@ -294,15 +301,10 @@ function DraftExecutionControls({
         {selection?.existingBinding || executionSetId || worktree ? (
           <span
             data-testid="draft-checkout-intent"
-            className="pointer-events-none min-w-0 text-ui-sm text-foreground-subtle"
+            className="min-w-0 truncate text-ui-sm text-foreground-subtle"
+            title={checkoutIntent}
           >
-            {intl.formatMessage({
-              id: executionSetId
-                ? "worktree.flex.reuseExecutionSet"
-                : selection?.existingBinding
-                  ? "worktree.flex.reuseCheckout"
-                  : "worktree.flex.createFromBranch",
-            })}
+            {checkoutIntent}
           </span>
         ) : null}
       </div>

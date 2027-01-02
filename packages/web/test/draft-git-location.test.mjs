@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+import { startDraftBrowser } from "./draft-browser.mjs";
 
 test(
   "draft actions and first send follow the current Host Git and workset capabilities",
   { timeout: 120_000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     for (const width of [390, 1280]) {
       const page = await browser.newPage({ viewport: { width, height: 850 } });
       page.setDefaultTimeout(12_000);
@@ -89,7 +89,7 @@ test(
   "a new collaboration workset with managed project defaults requires a local choice for this draft",
   { timeout: 90_000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     const page = await browser.newPage();
     try {
       await page.goto(
@@ -122,7 +122,7 @@ test(
 );
 
 test("a split draft reads its own repository before first send", { timeout: 90_000 }, async (t) => {
-  const { browser, port } = await startWorkflowProgressBrowser(t);
+  const { browser, port } = await startDraftBrowser(t);
   const page = await browser.newPage();
   try {
     await page.goto(

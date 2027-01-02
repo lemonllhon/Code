@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir } from "node:fs/promises";
-import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+import { startDraftBrowser } from "./draft-browser.mjs";
 
 async function assertInlineSettingsRows(panel) {
   await panel.evaluate(async (element) =>
@@ -42,7 +42,7 @@ test(
   "draft settings are compact, centered over their trigger and bounded on mobile",
   { timeout: 120000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     await mkdir(".artifacts/worktree-draft-settings", { recursive: true });
     for (const mobile of [false, true]) {
       const page = await browser.newPage({
@@ -150,7 +150,7 @@ test(
   "reusing a collaboration set removes an already open creation settings panel",
   { timeout: 90000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     const page = await browser.newPage();
     page.setDefaultTimeout(10000);
     page.setDefaultNavigationTimeout(45000);
@@ -179,7 +179,7 @@ test(
   "pending capability reads never show unsupported and keep the settings anchor stable",
   { timeout: 120000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     for (const unsupported of [false, true]) {
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       page.setDefaultTimeout(10000);
@@ -244,7 +244,7 @@ test(
   "late negative capability results cannot replace a different workspace identity",
   { timeout: 90000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     const page = await browser.newPage();
     page.setDefaultTimeout(10000);
     page.setDefaultNavigationTimeout(45000);
@@ -280,7 +280,7 @@ test(
   "cross-device remote projects block external-host worktree probes and enable worktree once limited to one remote device",
   { timeout: 120000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const { browser, port } = await startDraftBrowser(t);
     for (const mobile of [false, true]) {
       const page = await browser.newPage({
         viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 },
